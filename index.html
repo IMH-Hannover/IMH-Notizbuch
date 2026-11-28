@@ -995,8 +995,11 @@ const Sync = {
   },
   async pushNotes(ids) {
     for (const m of await Store.all("meta")) {
-      if (!m.dirty) continue;
       const rec = await Store.get("notes", m.id); if (!rec) continue;
+      if (!m.dirty) { // Vorschaubilder für übernommene/fremde Notizen nachreichen
+        if (!rec.deleted && rec.drive && rec.drive.id && !(rec.drive.prev && Object.keys(rec.drive.prev).length)) { await this.pushPreviews(ids, rec); await Store.put("notes", m.id, rec); }
+        continue;
+      }
       const stamp = rec.updated;
       if (rec.deleted) {
         if (rec.drive && rec.drive.id) { try { await Drive.patchMeta(rec.drive.id, { trashed: true }); } catch (e) { if (e.code !== "http404") throw e; } for (const p of Object.values(rec.drive.prev || {})) { try { await Drive.patchMeta(p.fid, { trashed: true }); } catch {} } }
