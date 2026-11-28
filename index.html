@@ -435,6 +435,84 @@ body{-webkit-touch-callout:none}
 .minibar.on{display:flex}
 .minibar .tool{width:38px;height:38px}
 .minibar .tool.expand{background:var(--accent);color:var(--panel)}
+
+/* ================= Feinschliff: ruhiger, hochwertiger Gesamteindruck ================= */
+:root{--ease:cubic-bezier(.2,.8,.2,1);--ring:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent);
+  --shadow-pop:0 1px 1px rgba(30,24,16,.04),0 4px 10px -2px rgba(30,24,16,.08),0 18px 44px -16px rgba(30,24,16,.30);
+  --glass:color-mix(in srgb,var(--panel) 84%,transparent)}
+*{-webkit-tap-highlight-color:transparent}
+body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;font-feature-settings:"ss01","cv11"}
+button,.btn,.tool,.srow,.card,.itile,input,select,textarea{transition:background-color .16s var(--ease),border-color .16s var(--ease),color .16s var(--ease),box-shadow .2s var(--ease),transform .12s var(--ease),opacity .16s var(--ease)}
+button:not(:disabled):active,.btn:active,.card:active{transform:scale(.97)}
+.tool:not(:disabled):active{transform:scale(.9)}
+:focus-visible{outline:none;box-shadow:var(--ring)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)!important;box-shadow:var(--ring)}
+::selection{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--muted) 40%,transparent) transparent}
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--muted) 35%,transparent);border-radius:8px}
+
+/* Werkzeugleiste: Glas, feine Haarlinie, ruhige Kreise */
+.tbar{background:var(--glass);backdrop-filter:saturate(1.4) blur(16px);-webkit-backdrop-filter:saturate(1.4) blur(16px);border-bottom:0;box-shadow:0 1px 0 color-mix(in srgb,var(--line) 85%,transparent),0 6px 18px -14px rgba(30,24,16,.35)}
+.tool{width:40px;height:40px;color:color-mix(in srgb,var(--fg) 78%,transparent)}
+.tool:hover{background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.tool.on{background:var(--accent);color:var(--panel);box-shadow:0 2px 6px -1px color-mix(in srgb,var(--accent) 55%,transparent)}
+.tool svg{width:21px;height:21px}
+.sep{height:22px;opacity:.7}
+.sw{width:24px;height:24px;border:0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+.tool.on .sw{box-shadow:0 0 0 2px var(--panel),0 0 0 3.5px var(--accent)}
+.titlein{letter-spacing:-.005em}
+
+/* Seiten-Chip: nur beim Blättern sichtbar */
+.chip{opacity:0;transform:translateX(-50%) translateY(6px);transition:opacity .25s var(--ease),transform .25s var(--ease);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 4px 14px -4px rgba(0,0,0,.3)}
+.chip.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* Einblendungen */
+@keyframes popIn{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes sheetIn{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes barIn{from{opacity:0;transform:translateX(-50%) translateY(8px)}to{opacity:1;transform:translateX(-50%)}}
+@keyframes toastIn{from{opacity:0;transform:translateX(-50%) translateY(-8px)}to{opacity:1;transform:translateX(-50%)}}
+.menu{animation:popIn .18s var(--ease);transform-origin:top center;border:0;box-shadow:0 0 0 1px color-mix(in srgb,var(--line) 70%,transparent),var(--shadow-pop);border-radius:16px}
+.menu button{border-radius:10px}
+.scrim{animation:fadeIn .18s ease;background:rgba(18,16,12,.32);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.sheet{animation:sheetIn .24s var(--ease);border-radius:20px;box-shadow:0 0 0 1px color-mix(in srgb,var(--line) 60%,transparent),0 30px 80px -24px rgba(20,14,8,.45);padding:24px}
+.sheet h2{letter-spacing:-.01em}
+.toast{animation:toastIn .22s var(--ease);border-radius:14px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 8px 24px -8px rgba(0,0,0,.35);font-weight:500;line-height:1.35}
+.selbar,.freshbar,.recbar,.playbar,.mpanel{background:var(--glass);backdrop-filter:saturate(1.4) blur(16px);-webkit-backdrop-filter:saturate(1.4) blur(16px);border:0;box-shadow:0 0 0 1px color-mix(in srgb,var(--line) 70%,transparent),var(--shadow-pop)}
+.selbar{animation:popIn .16s var(--ease);border-radius:12px}
+.freshbar,.recbar,.playbar{animation:barIn .22s var(--ease)}
+.freshbar{animation-name:toastIn}
+
+/* Schaltflächen & Felder */
+.btn{border-radius:12px;min-height:44px;font-weight:600;letter-spacing:.005em}
+.btn.primary{box-shadow:0 1px 0 rgba(255,255,255,.12) inset,0 4px 12px -4px color-mix(in srgb,var(--accent) 60%,transparent)}
+.sheet input,.sheet select,.sheet textarea{border-radius:12px;background:color-mix(in srgb,var(--bg) 70%,var(--panel))}
+.sheet label{font-weight:600;letter-spacing:.01em}
+
+/* Bibliothek */
+.card .thumb{box-shadow:0 0 0 1px color-mix(in srgb,var(--line) 80%,transparent),0 2px 4px -1px rgba(30,24,16,.06),0 10px 22px -14px rgba(30,24,16,.28);border:0}
+.card:hover .thumb{box-shadow:0 0 0 1.5px var(--accent),0 14px 30px -16px rgba(30,24,16,.4)}
+.card .t{letter-spacing:-.005em}
+.srow{border-radius:12px}
+.empty{border:0;box-shadow:0 0 0 1px color-mix(in srgb,var(--line) 80%,transparent);border-radius:16px}
+.fab,.newfab{transition:transform .16s var(--ease),box-shadow .2s var(--ease)}
+.fab:active,.newfab:active{transform:scale(.94)}
+
+/* Kachelmenü */
+.menu.imenu button.itile{border:0;background:color-mix(in srgb,var(--bg) 65%,var(--panel));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--line) 70%,transparent)}
+.menu.imenu button.itile:hover{background:color-mix(in srgb,var(--accent) 7%,var(--panel));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
+
+/* Feine Haarlinien auf hochauflösenden Displays */
+@media (min-resolution:2dppx){
+  .sep{width:.5px}
+  .menu.imenu .ifoot{border-top-width:.5px}
+}
+/* Schalter statt Kästchen */
+.toggle input{appearance:none;-webkit-appearance:none;width:36px;height:22px;border-radius:999px;background:color-mix(in srgb,var(--muted) 35%,transparent);position:relative;cursor:pointer;flex:none;margin:0}
+.toggle input::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .18s var(--ease)}
+.toggle input:checked{background:var(--accent)}
+.toggle input:checked::after{transform:translateX(14px)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 
 </head>
@@ -1114,32 +1192,47 @@ function drawItem(ctx, it, s) {
     for (let i = 1; i < n; i++) ctx.lineTo(p[i * 3] * s, p[i * 3 + 1] * s);
     ctx.stroke(); ctx.restore(); return;
   }
-  // Segmente gleicher Breite in einem Pfad bündeln
-  let cur = -1;
-  ctx.beginPath();
+  // geglättet: Kurven durch die Mittelpunkte, Segmente gleicher Breite in einem Pfad gebündelt
+  let cur = -1, cx = p[0] * s, cy = p[1] * s;
+  ctx.beginPath(); ctx.moveTo(cx, cy);
   for (let i = 1; i < n; i++) {
-    const lw = segW(it.w, p[i * 3 - 1], p[i * 3 + 2], s, it.pt);
-    if (lw !== cur) { if (cur >= 0) ctx.stroke(); ctx.beginPath(); ctx.lineWidth = cur = lw; ctx.moveTo(p[i * 3 - 3] * s, p[i * 3 - 2] * s); }
-    ctx.lineTo(p[i * 3] * s, p[i * 3 + 1] * s);
+    const lw = segW(it.w, p[i * 3 - 1], p[i * 3 + 2], s, it.pt), x = p[i * 3] * s, y = p[i * 3 + 1] * s;
+    const last = i === n - 1, ex = last ? x : (x + p[i * 3 + 3] * s) / 2, ey = last ? y : (y + p[i * 3 + 4] * s) / 2;
+    if (lw !== cur) { if (cur >= 0) { ctx.stroke(); ctx.beginPath(); ctx.moveTo(cx, cy); } ctx.lineWidth = cur = lw; }
+    if (last) ctx.lineTo(ex, ey); else ctx.quadraticCurveTo(x, y, ex, ey);
+    cx = ex; cy = ey;
   }
   ctx.stroke();
+}
+// Live-Zeichnen: genau dieselben Kurvenstücke wie drawItem (k = Index des Kontrollpunkts; tail = letztes gerades Stück)
+function liveSeg(ctx, pg, st, k, tail) {
+  const p = st.p, n = p.length / 3; if (k < 1 || k >= n) return;
+  const sx = (k === 1 ? p[0] : (p[k * 3 - 3] + p[k * 3]) / 2), sy = (k === 1 ? p[1] : (p[k * 3 - 2] + p[k * 3 + 1]) / 2);
+  const [ax, ay] = E.toScreen(pg, sx, sy), [kx, ky] = E.toScreen(pg, p[k * 3], p[k * 3 + 1]);
+  ctx.beginPath(); ctx.moveTo(ax, ay);
+  if (tail) ctx.lineTo(kx, ky);
+  else { const [bx, by] = E.toScreen(pg, (p[k * 3] + p[k * 3 + 3]) / 2, (p[k * 3 + 1] + p[k * 3 + 4]) / 2); ctx.quadraticCurveTo(kx, ky, bx, by); }
+  ctx.lineWidth = segW(st.w, p[k * 3 - 1], p[k * 3 + 2], E.z, st.pt); ctx.stroke();
 }
 function drawTemplate(ctx, pg, s, v, o = {}) {
   const T = TPL[pg.tpl || "grid"]; if (!T) return;
   if (T.form) { drawForm(ctx, T.form, s, o); return; }
-  const w = PW * s, h = pg.h * s, U = PW / 210;
-  ctx.strokeStyle = ctx.fillStyle = o.gridColor || "#d2dbe5";
-  ctx.lineWidth = o.gridWidth || Math.max(0.6, Math.min(1.4, 0.9 * s));
+  const w = PW * s, h = pg.h * s, U = PW / 210, P = o.px;
+  // Bildschirm: Linien auf ganze Gerätepixel legen und 1 Gerätepixel dünn zeichnen → fein und gestochen scharf
+  const ax = P ? (X) => (Math.round((X + P.sx) * P.d) + 0.5) / P.d - P.sx : (X) => X, ay = P ? (Y) => (Math.round((Y + P.sy) * P.d) + 0.5) / P.d - P.sy : (Y) => Y;
+  ctx.strokeStyle = ctx.fillStyle = o.gridColor || (P ? (P.d >= 1.5 ? "#c6d1dc" : "#d3dce6") : "#d2dbe5");
+  ctx.lineWidth = o.gridWidth || (P ? (s > 3.2 ? 2 : 1) / P.d : Math.max(0.6, Math.min(1.4, 0.9 * s)));
   if (T.g) {
     const G = T.g * U; ctx.beginPath();
     const gx0 = Math.max(1, Math.floor(v[0] / G)), gx1 = Math.min(Math.ceil(PW / G) - 1, Math.ceil(v[2] / G));
     const gy0 = Math.max(1, Math.floor(v[1] / G)), gy1 = Math.min(Math.ceil(pg.h / G) - 1, Math.ceil(v[3] / G));
-    for (let i = gx0; i <= gx1; i++) { const X = i * G * s; if (X < w) { ctx.moveTo(X, Math.max(0, v[1] * s)); ctx.lineTo(X, Math.min(h, v[3] * s)); } }
-    for (let i = gy0; i <= gy1; i++) { const Y = i * G * s; if (Y < h) { ctx.moveTo(Math.max(0, v[0] * s), Y); ctx.lineTo(Math.min(w, v[2] * s), Y); } }
+    const y0 = Math.max(0, v[1] * s), y1 = Math.min(h, v[3] * s), x0 = Math.max(0, v[0] * s), x1 = Math.min(w, v[2] * s);
+    for (let i = gx0; i <= gx1; i++) { const X = ax(i * G * s); if (X < w) { ctx.moveTo(X, y0); ctx.lineTo(X, y1); } }
+    for (let i = gy0; i <= gy1; i++) { const Y = ay(i * G * s); if (Y < h) { ctx.moveTo(x0, Y); ctx.lineTo(x1, Y); } }
     ctx.stroke();
   } else if (T.ly) {
     const L = T.ly * U, top = 18 * U; ctx.beginPath();
-    for (let y = top; y < pg.h - 8 * U; y += L) { if (y < v[1] - 2 || y > v[3] + 2) continue; const Y = Math.round(y * s) + 0.5; ctx.moveTo(Math.max(0, v[0] * s), Y); ctx.lineTo(Math.min(w, v[2] * s), Y); }
+    for (let y = top; y < pg.h - 8 * U; y += L) { if (y < v[1] - 2 || y > v[3] + 2) continue; const Y = P ? ay(y * s) : Math.round(y * s) + 0.5; ctx.moveTo(Math.max(0, v[0] * s), Y); ctx.lineTo(Math.min(w, v[2] * s), Y); }
     ctx.stroke();
   } else if (T.d) {
     const D = T.d * U, r = Math.max(0.6, Math.min(1.8, 0.9 * s));
@@ -3819,7 +3912,7 @@ const E = {
 };
 E.attach = function (stage) {
   E.stage = stage; E.cv = $("#cv", stage);
-  E.ctx = E.cv.getContext("2d", { alpha: false });
+  E.ctx = E.cv.getContext("2d", { alpha: false, desynchronized: true }); // geringe Stift-Latenz
   E.deskColor = getComputedStyle(document.documentElement).getPropertyValue("--desk").trim() || "#dfe4ea";
   E.fitted = false; E.snap = null; E.sel = null; E.hide = null; E.extra = null; E.hold = false;
   E.W = 0; E.H = 0; E.dpr = 0; // neue Zeichenfläche: Größe immer neu setzen
@@ -3865,7 +3958,7 @@ E.requestDraw = function (fast) {
   if (fast) {
     if (!E.snap) E.takeSnap();
     clearTimeout(E.settle);
-    if (!E.hold) E.settle = setTimeout(E.endFast, 200);
+    if (!E.hold) E.settle = setTimeout(E.endFast, 140);
   }
   if (!E.raf) E.raf = requestAnimationFrame(() => { E.raf = 0; E.draw(); });
 };
@@ -3887,7 +3980,7 @@ E.maybeAppend = function () {
   }
 };
 E.holdStart = () => { E.hold = true; clearTimeout(E.settle); };
-E.holdEnd = () => { E.hold = false; if (E.snap) { clearTimeout(E.settle); E.settle = setTimeout(E.endFast, 200); } };
+E.holdEnd = () => { E.hold = false; if (E.snap) { clearTimeout(E.settle); E.settle = setTimeout(E.endFast, 110); } };
 E.draw = function () {
   E.drawCount = (E.drawCount || 0) + 1;
   const n = state.note; if (!n || !E.stage) return;
@@ -3921,7 +4014,7 @@ E.draw = function () {
       pageShadow(ctx, sx, sy, PW * z, pg.h * z);
       ctx.beginPath(); ctx.rect(sx, sy, PW * z, pg.h * z); ctx.clip();
       ctx.translate(sx, sy);
-      paintPage(ctx, pg, z, { view: [vx0, vy0 - pg.y, vx1, vy1 - pg.y], hide: E.hide, extra: E.extra && E.extra.pg === pg ? E.extra.items : null });
+      paintPage(ctx, pg, z, { px: { d, sx, sy }, view: [vx0, vy0 - pg.y, vx1, vy1 - pg.y], hide: E.hide, extra: E.extra && E.extra.pg === pg ? E.extra.items : null });
       ctx.restore();
     }
     drawFreshOverlay(ctx); drawAudioOverlay(ctx);
@@ -3934,16 +4027,29 @@ E.draw = function () {
   positionTextEditor();
   positionSelBar();
 };
+let SHADOW = null;
 function pageShadow(ctx, x, y, w, h) {
-  ctx.save(); ctx.fillStyle = "#fffdf9";
-  ctx.shadowColor = "rgba(48,36,24,.16)"; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6; ctx.fillRect(x, y, w, h);
-  ctx.shadowColor = "rgba(48,36,24,.12)"; ctx.shadowBlur = 2; ctx.shadowOffsetY = 1; ctx.fillRect(x, y, w, h);
-  ctx.restore();
+  const PAD = 30, A = 44; // Rand des Schattens bzw. Eckstück in CSS-Pixeln
+  if (!SHADOW) {
+    const k = 2, S = PAD * 2 + 60, c = document.createElement("canvas"); c.width = c.height = S * k;
+    const g = c.getContext("2d"); g.scale(k, k); g.fillStyle = "#fff";
+    g.shadowColor = "rgba(40,32,22,.13)"; g.shadowBlur = 22; g.shadowOffsetY = 8; g.fillRect(PAD, PAD, 60, 60);
+    g.shadowColor = "rgba(40,32,22,.10)"; g.shadowBlur = 3; g.shadowOffsetY = 1; g.fillRect(PAD, PAD, 60, 60);
+    g.shadowColor = "transparent"; g.globalCompositeOperation = "destination-out"; g.fillRect(PAD, PAD, 60, 60); // Innenfläche frei
+    SHADOW = { c, k, S };
+  }
+  const { c, k, S } = SHADOW, X0 = x - PAD, Y0 = y - PAD, W = w + PAD * 2, H = h + PAD * 2;
+  if (W < A * 2 || H < A * 2) return;
+  const sx = [0, A, S - A, S], dx = [X0, X0 + A, X0 + W - A, X0 + W], sy = sx, dy = [Y0, Y0 + A, Y0 + H - A, Y0 + H];
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+    if (i === 1 && j === 1) continue;
+    ctx.drawImage(c, sx[i] * k, sy[j] * k, (sx[i + 1] - sx[i]) * k, (sy[j + 1] - sy[j]) * k, dx[i], dy[j], dx[i + 1] - dx[i], dy[j + 1] - dy[j]);
+  }
 }
 function buildThumb(pg) {
   const W = Math.round(Math.min(1100, PW * E.fitZoom() * E.dpr)), s = W / PW;
   const c = document.createElement("canvas"); c.width = W; c.height = Math.max(1, Math.round(pg.h * s));
-  paintPage(c.getContext("2d"), pg, s, {});
+  paintPage(c.getContext("2d"), pg, s, { gridWidth: 1, gridColor: "#c6d1dc" });
   if (pg.bg && !getImg(pg.bg)) return c; // Bild noch nicht geladen: nicht zwischenspeichern
   pg.thumb = c;
   E.thumbs = E.thumbs.filter((p) => p !== pg); E.thumbs.push(pg);
@@ -3962,6 +4068,8 @@ E.updateChip = function () {
   const last = n.pages[n.pages.length - 1];
   const t = E.overscroll() > 0.28 && last && (last.items.length || last.bg) ? "Loslassen für neue Seite" : `Seite ${E.currentPageIndex() + 1} / ${n.pages.length}`;
   if (chip.textContent !== t) chip.textContent = t;
+  const key = Math.round(E.oy) + ":" + E.z.toFixed(3) + ":" + n.pages.length;
+  if (key !== E.chipKey || t.startsWith("Los")) { E.chipKey = key; chip.classList.add("show"); clearTimeout(E.chipT); E.chipT = setTimeout(() => chip.classList.remove("show"), 1400); }
   const zb = $("#t-zoom"); const zt = Math.round(E.z / E.fitZoom() * 100) + " %"; if (zb && zb.textContent !== zt) zb.textContent = zt;
 };
 E.zoomAt = function (sx, sy, z) {
@@ -4234,12 +4342,10 @@ function attachInput(stage) {
     for (const ev of list) {
       const [x, y] = pos(ev); let [px, py] = E.toPage(pg, x, y); const q = pressure(ev);
       if (live.rside != null) { const [wx, wy] = rulerProject(px, py + pg.y, live.rside); px = wx; py = wy - pg.y; }
-      const lx = p[p.length - 3], ly = p[p.length - 2], lq = p[p.length - 1];
+      const lx = p[p.length - 3], ly = p[p.length - 2];
       if (Math.hypot(px - lx, py - ly) * z < 0.6) continue;
       p.push(px, py, q);
-      const [ax, ay] = E.toScreen(pg, lx, ly), [bx, by] = E.toScreen(pg, px, py);
-      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
-      ctx.lineWidth = segW(st.w, lq, q, z, st.pt); ctx.stroke();
+      const k = p.length / 3 - 2; if (k >= 1) liveSeg(ctx, pg, st, k);
     }
     ctx.restore();
     { const [hx, hy] = pos(e); holdTrack(live, hx, hy); }
@@ -4359,6 +4465,11 @@ function attachInput(stage) {
     pushOp({ page: L.pg.id, removed: [], added: [st] });
     markDirty(L.pg);
     if (st.t !== 0 || st.ds || L.shape || L.snapped || state.penStraight || E.snap || L.dc0 !== E.drawCount) { if (E.snap && !E.hold) E.snap = null; E.requestDraw(); }
+    else if (st.p.length >= 6) { // letztes Stück bis zum Endpunkt nachzeichnen
+      const ctx = E.ctx, pg = L.pg; ctx.setTransform(E.dpr, 0, 0, E.dpr, 0, 0); ctx.save();
+      const [px0, py0] = E.toScreen(pg, 0, 0); ctx.beginPath(); ctx.rect(px0, py0, PW * E.z, pg.h * E.z); ctx.clip();
+      ctx.strokeStyle = inkColor(st); ctx.lineCap = "round"; ctx.lineJoin = "round"; liveSeg(ctx, pg, st, st.p.length / 3 - 1, true); ctx.restore();
+    }
   };
   stage.addEventListener("pointerup", end);
   stage.addEventListener("pointercancel", end);
