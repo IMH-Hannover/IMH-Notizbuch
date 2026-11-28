@@ -335,6 +335,13 @@ body{-webkit-touch-callout:none}
 .menu.imenu button.ilink.danger{color:var(--danger,#b3261e)}
 .card .snip{display:block;font-size:.78rem;color:var(--muted);line-height:1.35;margin-top:2px;text-align:left;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 .card .snip mark{background:color-mix(in srgb,#f3c84b 55%,transparent);color:inherit;border-radius:3px;padding:0 1px}
+.dropov{position:fixed;inset:0;z-index:90;display:grid;place-items:center;background:rgba(18,16,12,.28);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);pointer-events:none;animation:fadeIn .15s ease}
+.dropbox{display:flex;flex-direction:column;align-items:center;gap:8px;padding:34px 48px;border-radius:22px;background:var(--panel);border:2px dashed var(--accent);box-shadow:var(--shadow-pop);color:var(--accent)}
+.dropbox b{font-size:1.15rem;color:var(--fg)}.dropbox small{color:var(--muted)}.dropbox svg{width:40px;height:40px}
+.drvrow{flex-direction:row!important;align-items:center!important;gap:12px!important}
+.drvic{color:var(--accent);flex:none;display:grid;place-items:center}
+.drvt{display:flex;flex-direction:column;min-width:0}.drvt b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drvlist{max-height:min(52vh,420px)}
 .trhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px;flex-wrap:wrap}.trhead .phint{margin:0}
 .trashcard{cursor:default}.trashcard .thumb{opacity:.7}
 .trrow{display:flex;gap:6px;justify-content:center;margin-top:6px;flex-wrap:wrap}
@@ -553,6 +560,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)!
 <input type="file" id="f-camera" class="hiddenfile" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
 <input type="file" id="f-image" class="hiddenfile" accept="image/*" multiple tabindex="-1" aria-hidden="true">
 <input type="file" id="f-pdf" class="hiddenfile" accept="application/pdf,.pdf" tabindex="-1" aria-hidden="true">
+<input type="file" id="f-any" class="hiddenfile" accept="application/pdf,.pdf,image/*" multiple tabindex="-1" aria-hidden="true">
+<input type="file" id="f-any-new" class="hiddenfile" accept="application/pdf,.pdf,image/*" multiple tabindex="-1" aria-hidden="true">
 <input type="file" id="f-pdf-new" class="hiddenfile" accept="application/pdf,.pdf" tabindex="-1" aria-hidden="true">
 
 <script>
@@ -2087,7 +2096,8 @@ function renderLib() {
     main.append(el("div", { class: "lmenu", role: "menu" },
       el("button", { disabled: !state.ready, onclick: () => { libUi.menu = false; openDialog({ kind: "newFolder" }); } }, el("span", { html: ICON.newfolder }), isFolderId(state.folder) ? "Unterordner anlegen" : "Neuer Ordner"),
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); openFormPicker((k, f) => createNote(f.name + " " + new Date().toLocaleDateString("de-DE"), formPages(k))); } }, el("span", { html: ICON.tpl }), "Neue Notiz aus Vorlage …"),
-      el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); $("#f-pdf-new").click(); } }, el("span", { html: ICON.pdf }), "PDF als Notiz importieren"),
+      el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); $("#f-any-new").click(); } }, el("span", { html: ICON.pdf }), "PDF oder Bilder als Notiz …"),
+      el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); openDriveDialog("lib"); } }, el("span", { html: DRIVE_ICON }), "Aus Google Drive öffnen …"),
       isFolderId(state.folder) ? el("button", { onclick: () => { libUi.menu = false; openDialog({ kind: "folder", id: state.folder }); } }, el("span", { html: ICON.pen }), "Ordner bearbeiten") : null));
   }
   const scroll = el("div", { class: "mainscroll", id: "libscroll" });
@@ -2475,6 +2485,92 @@ $("#f-pdf-new").addEventListener("change", async (e) => {
     await createNote(file.name.replace(/\.pdf$/i, "") || "PDF", pages);
   } catch (err) { state.importing = false; state.notice = importErr(err); render(); }
 });
+
+/* ================= Dateien: Drag & Drop, Zwischenablage, Google Drive ================= */
+const DRIVE_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M8.5 3.5h7l6 10.5-3.5 6h-12L2.5 14z"/><path d="M8.5 3.5l6 10.5h7M2.5 14h12l-3.5 6"/></svg>';
+const isPdf = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name || "");
+const isImg = (f) => (f.type || "").startsWith("image/") || /\.(jpe?g|png|webp|gif|heic)$/i.test(f.name || "");
+// Neue Notiz speichern, ohne sie zu öffnen (für mehrere Dateien auf einmal)
+async function storeNewNote(title, pages) {
+  const id = uid(), now = Date.now(), folder = isFolderId(state.folder) ? state.folder : "";
+  const rec = { id, title, folder, created: now, updated: now, pinned: false, dirty: true, deleted: false, pages: pages.map((p) => ({ ...pageMetaOf(newPage(p)), id: p.id, items: [] })) };
+  await Store.put("notes", id, rec); const m = metaOf(rec); await Store.put("meta", id, m); state.notes.set(id, m); Sync.soon();
+  return id;
+}
+// mode "lib": jede PDF wird eine eigene Notiz, Bilder zusammen eine Notiz · mode "edit": in die offene Notiz einfügen
+async function importAny(files, mode) {
+  const pdfs = files.filter(isPdf), imgs = files.filter((f) => !isPdf(f) && isImg(f)), other = files.length - pdfs.length - imgs.length;
+  const say = mode === "edit" ? (t, ms) => toast(t, ms) : (t) => { state.notice = t; render(); };
+  if (!pdfs.length && !imgs.length) { say("Nur PDF-Dateien und Bilder können eingefügt werden.", 4000); if (mode !== "edit") setTimeout(() => { state.notice = ""; render(); }, 4000); return; }
+  if (mode === "edit" && state.note) {
+    for (const f of pdfs) await importFiles([f], "pdf");
+    if (imgs.length) await importFiles(imgs, "img");
+    if (other) toast(`${other} Datei(en) übersprungen – nur PDF und Bilder.`, 4000);
+    return;
+  }
+  state.importing = true; let last = null;
+  try {
+    for (const f of pdfs) { const pages = await pdfToPages(f, (i, n) => say(`„${f.name}“: Seite ${i} von ${n} …`)); last = await storeNewNote(f.name.replace(/\.pdf$/i, "") || "PDF", pages); }
+    if (imgs.length) { const pages = []; let i = 0; for (const f of imgs) { say(`Bild ${++i} von ${imgs.length} …`); pages.push(await imageToPage(f)); } last = await storeNewNote(imgs.length === 1 ? imgs[0].name.replace(/\.[^.]+$/, "") : "Bilder " + new Date().toLocaleDateString("de-DE"), pages); }
+    state.importing = false; state.notice = ""; render();
+    const n = pdfs.length + (imgs.length ? 1 : 0);
+    if (n === 1 && last) openNote(last); else toastLib(`${n} Notizen angelegt.` + (other ? ` ${other} Datei(en) übersprungen.` : ""));
+  } catch (err) { state.importing = false; state.notice = importErr(err); render(); }
+}
+// Ziehen & Ablegen überall in der App
+(() => {
+  let depth = 0, ov = null;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  const show = () => { if (ov) return; ov = el("div", { class: "dropov" }, el("div", { class: "dropbox" }, el("span", { html: ICON.pdf }), el("b", { text: state.view === "edit" && state.note ? "In diese Notiz einfügen" : "Als neue Notiz anlegen" }), el("small", { text: "PDF-Dateien und Bilder hier ablegen" }))); document.body.append(ov); };
+  const hide = () => { depth = 0; ov?.remove(); ov = null; };
+  window.addEventListener("dragenter", (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth++; show(); });
+  window.addEventListener("dragover", (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
+  window.addEventListener("dragleave", (e) => { if (!hasFiles(e)) return; if (--depth <= 0) hide(); });
+  window.addEventListener("drop", (e) => { if (!hasFiles(e)) return; e.preventDefault(); hide(); const files = [...e.dataTransfer.files]; if (files.length && state.ready) importAny(files, state.view === "edit" && state.note ? "edit" : "lib"); });
+  // Strg+V: Bild als Seite, Text als Textfeld
+  window.addEventListener("paste", (e) => {
+    if (state.view !== "edit" || !state.note || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+    const files = [...(e.clipboardData?.files || [])];
+    if (files.length) { e.preventDefault(); importAny(files, "edit"); return; }
+    const t = e.clipboardData?.getData("text/plain"); if (!t || !t.trim()) return;
+    e.preventDefault(); const pg = state.note.pages[E.currentPageIndex()]; if (!pg) return;
+    const it = { t: 2, x: 80, y: Math.max(20, Math.min(pg.h - 80, E.oy - pg.y + 80)), w: 640, z: TXT[state.textSize], c: state.penColor, txt: t.trim().slice(0, 5000), hw: false };
+    pg.items.push(it); pushOp({ page: pg.id, removed: [], added: [it] }); markDirty(pg); E.requestDraw(); toast("Text eingefügt – mit Lasso verschiebbar.", 2500);
+  });
+})();
+// Dateien direkt aus Google Drive (inkl. geteilter Ablagen) öffnen
+function openDriveDialog(mode) {
+  if (!Auth.email) { (mode === "edit" ? toast : toastLib)("Für Google Drive bitte zuerst anmelden.", 4000); return; }
+  const q = el("input", { type: "search", placeholder: "Dateiname suchen …", autocomplete: "off" });
+  const list = el("div", { class: "pdlist drvlist" }, el("p", { class: "phint", text: "Lade zuletzt geänderte Dateien …" }));
+  let seq = 0, timer = 0;
+  const load = async () => {
+    const my = ++seq, t = q.value.trim().replace(/['\\]/g, "");
+    const query = `(mimeType='application/pdf' or mimeType contains 'image/') and trashed=false${t ? ` and name contains '${t}'` : ""}`;
+    try {
+      const u = `${DRIVE}/files?q=${encodeURIComponent(query)}&orderBy=modifiedTime desc&pageSize=40&fields=files(id,name,mimeType,modifiedTime,size,driveId,parents)&supportsAllDrives=true&includeItemsFromAllDrives=true&corpora=allDrives`;
+      const r = await Drive.json(u); if (my !== seq) return;
+      const own = new Set(); for (const ids of [Sync.ids, ...(Sync.spaces || []).map((x) => x.ids)]) if (ids) { own.add(ids.img); own.add(ids.prev); }
+      const fs = (r.files || []).filter((f) => !(f.parents || []).some((x) => own.has(x)) && !/^L[a-z0-9]{8,}\.jpg$/.test(f.name) && !/ \[[a-z0-9]{8,}\]\.jpg$/.test(f.name)).slice(0, 30);
+      list.replaceChildren(...(fs.length ? fs.map((f) => el("button", { type: "button", class: "pdrow drvrow", onclick: () => pick(f) },
+        el("span", { class: "drvic", html: f.mimeType === "application/pdf" ? ICON.pdf : ICON.image }),
+        el("span", { class: "drvt" }, el("b", { text: f.name }), el("span", { text: new Date(f.modifiedTime).toLocaleDateString("de-DE") + (f.size ? " · " + (f.size > 1e6 ? (f.size / 1e6).toFixed(1).replace(".", ",") + " MB" : Math.round(f.size / 1e3) + " KB") : "") + (f.driveId ? " · geteilte Ablage" : "") })))) : [el("p", { class: "phint", text: "Keine PDF-Datei oder kein Bild gefunden." })]));
+    } catch (e) { if (my === seq) list.replaceChildren(el("p", { class: "phint", style: "color:var(--danger)", text: navigator.onLine === false ? "Keine Internetverbindung." : "Drive nicht erreichbar (" + (e?.code || "Fehler") + ")." })); }
+  };
+  const pick = async (f) => {
+    list.replaceChildren(el("p", { class: "phint", text: `„${f.name}“ wird geladen …` }));
+    try {
+      const blob = await (await Drive.download(f.id)).blob();
+      scrim.remove(); await importAny([new File([blob], f.name, { type: f.mimeType })], mode);
+    } catch (e) { list.replaceChildren(el("p", { class: "phint", style: "color:var(--danger)", text: "Datei konnte nicht geladen werden (" + (e?.code || "Fehler") + ")." })); }
+  };
+  q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 300); });
+  const sheet = el("div", { class: "sheet pdsheet" }, el("h2", { text: mode === "edit" ? "Aus Google Drive einfügen" : "Aus Google Drive öffnen" }), q, list,
+    el("p", { class: "phint", text: mode === "edit" ? "PDF-Seiten und Bilder werden hinter der aktuellen Seite eingefügt." : "Jede PDF wird zu einer eigenen Notiz zum Beschriften." }),
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() })));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim); load(); setTimeout(() => q.focus(), 60);
+}
 
 /* ================= Notiz anlegen / öffnen ================= */
 async function createNote(title, pages) {
@@ -2883,8 +2979,8 @@ function toggleInsertMenu(anchor) {
       tile(ICON.page, "Neue Seite", () => insertPages([blankLike(n.pages[E.currentPageIndex()])])),
       tile(ICON.tpl, "Vorlage", () => openFormPicker((k) => insertPages(formPages(k)))),
       tile(ICON.camera, "Foto", () => $("#f-camera").click()),
-      tile(ICON.image, "Galerie", () => $("#f-image").click()),
-      tile(ICON.pdf, "PDF", () => $("#f-pdf").click())),
+      tile(ICON.image, "Datei", () => $("#f-any").click()),
+      tile(DRIVE_ICON, "Drive", () => openDriveDialog("edit"))),
     sec("Aufgaben & Team",
       tile(IC.list, "To-dos", openTaskList, open),
       tile(ICON.task, "Google-Aufgabe", () => openTaskDialog({ notes: noteRef() })),
@@ -2942,6 +3038,8 @@ async function importFiles(files, kind, src) {
 $("#f-camera").addEventListener("change", (e) => { const f = [...e.target.files]; e.target.value = ""; importFiles(f, "img", "camera"); });
 $("#f-image").addEventListener("change", (e) => { const f = [...e.target.files]; e.target.value = ""; importFiles(f, "img", "gallery"); });
 $("#f-pdf").addEventListener("change", (e) => { const f = [...e.target.files]; e.target.value = ""; importFiles(f, "pdf"); });
+$("#f-any").addEventListener("change", (e) => { const f = [...e.target.files]; e.target.value = ""; importAny(f, "edit"); });
+$("#f-any-new").addEventListener("change", (e) => { const f = [...e.target.files]; e.target.value = ""; importAny(f, "lib"); });
 
 function openPageOverview() {
   const n = state.note, stage = $("#stage"); if (!n || !stage) return;
