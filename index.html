@@ -283,6 +283,15 @@ body{-webkit-touch-callout:none}
 .libtoast{position:fixed;top:calc(16px + env(safe-area-inset-top,0px));z-index:120}
 .updbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:120;display:flex;align-items:center;gap:12px;background:var(--chip);color:var(--chip-fg);padding:10px 12px 10px 18px;border-radius:999px;box-shadow:0 10px 30px rgba(0,0,0,.25);font-weight:600;font-size:.9rem;max-width:calc(100% - 24px)}
 .updbar button{border:0;border-radius:999px;padding:8px 14px;background:var(--gold);color:#1d1f24;font-weight:700}
+
+/* ---------- Vorlagen-Auswahl ---------- */
+.pclose{border:0;width:34px;height:34px;border-radius:50%;background:var(--bg);display:inline-flex;align-items:center;justify-content:center;padding:0;flex:none}
+.sheet.picker{width:min(760px,100%);max-height:calc(100% - 32px);overflow:auto;gap:12px}
+.pickgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:14px}
+.pickgrid button{display:flex;flex-direction:column;gap:6px;align-items:center;border:2px solid transparent;background:transparent;border-radius:10px;padding:6px;font-size:.8rem;font-weight:600;text-align:center}
+.pickgrid button:hover{border-color:var(--accent);background:var(--accent-soft)}
+.pickgrid canvas{width:100%;height:auto;border-radius:4px;box-shadow:var(--shadow)}
+.newfab{position:absolute;right:calc(96px + env(safe-area-inset-right,0px));bottom:calc(30px + env(safe-area-inset-bottom,0px));z-index:4;border-radius:999px;padding:10px 16px;border:1px solid var(--line);background:var(--panel);box-shadow:var(--shadow);font-weight:700;display:flex;gap:8px;align-items:center}
 </style>
 
 </head>
@@ -375,6 +384,133 @@ const ICON = {
   sync: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 13a8 8 0 0 0 14.6 4.5"/><path d="M5 3v4h4M19 21v-4h-4"/></svg>',
   trash: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
 };
+
+/* ================= Formular-Vorlagen (Maße in mm auf A4) ================= */
+// Bausteine: t=Text, h=Linie waagrecht, v=Linie senkrecht, r=Rahmen, cb=Kästchen, f=Feld mit Beschriftung
+const FB = {
+  head: (title, sub) => [["t", 15, 17, title, 7, 600, "ink"], ["h", 15, 195, 21.5, 0.5, "acc"], ...(sub ? [["t", 15, 27, sub, 3, 500]] : [])],
+  field: (x, y, w, label) => [["t", x, y, label, 2.8, 600], ["h", x, x + w, y + 6.5]],
+  lines: (x1, x2, y1, y2, step = 8) => { const o = []; for (let y = y1; y <= y2; y += step) o.push(["h", x1, x2, y]); return o; },
+  box: (x, y, w, h, label) => [["r", x, y, w, h], ...(label ? [["t", x + 2.5, y + 5, label, 2.8, 600]] : [])],
+  table: (x, y, cols, headers, rowH, rows) => {
+    const W = cols.reduce((a, b) => a + b, 0), o = [["r", x, y, W, rowH * (rows + 1)], ["rf", x, y, W, rowH]];
+    let cx = x; cols.forEach((c, i) => { if (headers[i]) o.push(["t", cx + 1.8, y + rowH * 0.66, headers[i], 2.7, 600]); cx += c; if (i < cols.length - 1) o.push(["v", cx, y, y + rowH * (rows + 1)]); });
+    for (let r = 1; r <= rows; r++) o.push(["h", x, x + W, y + rowH * r]);
+    return o;
+  },
+  checks: (x, y, labels, gap = 7.5) => labels.flatMap((l, i) => [["cb", x, y + i * gap], ["t", x + 6, y + i * gap + 3.2, l, 3]]),
+  rate: (x, y, label) => [["t", x, y + 3.2, label, 3], ...["gut", "mittel", "schlecht"].flatMap((l, i) => [["cb", x + 40 + i * 20, y], ["t", x + 46 + i * 20, y + 3.2, l, 2.6]]), ["h", x + 102, 195, y + 4]],
+};
+const FORMS = {
+  besichtigung: { name: "Besichtigungsprotokoll", group: "Immobilien & Bau", pages: [
+    [...FB.head("Besichtigungsprotokoll"), ...FB.field(15, 32, 115, "Objekt / Adresse"), ...FB.field(140, 32, 55, "Datum / Uhrzeit"),
+     ...FB.field(15, 46, 85, "Teilnehmer"), ...FB.field(110, 46, 85, "Eigentümer / Makler"),
+     ["t", 15, 66, "Zustand", 4, 600, "ink"],
+     ...["Dach", "Fassade", "Fenster", "Keller / Feuchtigkeit", "Heizung", "Elektrik", "Sanitär", "Treppenhaus", "Außenanlage"].flatMap((l, i) => FB.rate(15, 72 + i * 9, l)),
+     ["t", 15, 160, "Allgemeiner Eindruck", 4, 600, "ink"], ...FB.lines(15, 195, 170, 210),
+     ["t", 15, 222, "Fotos / Skizze", 4, 600, "ink"], ["r", 15, 226, 180, 58]],
+    [...FB.head("Besichtigungsprotokoll", "Räume"), ...FB.table(15, 32, [38, 20, 32, 90], ["Raum", "m²", "Zustand", "Mängel / Notizen"], 9, 18),
+     ["t", 15, 214, "Fazit / Nächste Schritte", 4, 600, "ink"], ...FB.lines(15, 195, 224, 256),
+     ["h", 15, 90, 280], ["t", 15, 285, "Ort, Datum", 2.6], ["h", 120, 195, 280], ["t", 120, 285, "Unterschrift", 2.6]]] },
+  steckbrief: { name: "Objekt-Steckbrief", group: "Immobilien & Bau", pages: [
+    [...FB.head("Objekt-Steckbrief"), ...FB.field(15, 32, 180, "Adresse"),
+     ...[["Baujahr", "Wohnfläche (m²)"], ["Grundstück (m²)", "Einheiten"], ["Heizung", "Energieausweis / Klasse"], ["Kaufpreis (€)", "Preis pro m² (€)"], ["Ist-Miete p. a. (€)", "Soll-Miete p. a. (€)"], ["Bruttorendite (%)", "Faktor"], ["Leerstand", "Sanierungsbedarf"]]
+       .flatMap(([a, b], i) => [...FB.field(15, 48 + i * 15, 85, a), ...FB.field(110, 48 + i * 15, 85, b)]),
+     ["t", 15, 160, "Lage / Besonderheiten", 4, 600, "ink"], ...FB.lines(15, 195, 170, 210),
+     ["t", 15, 222, "Bewertung", 4, 600, "ink"], ...FB.checks(15, 228, ["weiterverfolgen", "Besichtigung vereinbaren", "absagen"]), ...FB.lines(80, 195, 234, 280)]] },
+  aufmass: { name: "Aufmaß", group: "Immobilien & Bau", pages: [
+    [...FB.head("Aufmaß"), ...FB.field(15, 32, 120, "Objekt"), ...FB.field(145, 32, 50, "Datum"),
+     ...FB.table(15, 48, [36, 20, 20, 22, 18, 18, 46], ["Raum", "Länge m", "Breite m", "Fläche m²", "Fenster", "Türen", "Bemerkung"], 9, 24),
+     ["t", 15, 287, "Summe Fläche:", 3.4, 600, "ink"], ["h", 45, 100, 288]]] },
+  uebergabe: { name: "Übergabeprotokoll", group: "Immobilien & Bau", pages: [
+    [...FB.head("Übergabeprotokoll"), ...FB.field(15, 32, 115, "Objekt / Wohnung"), ...FB.field(140, 32, 55, "Datum"),
+     ...FB.field(15, 46, 85, "Übergeber"), ...FB.field(110, 46, 85, "Übernehmer"),
+     ["t", 15, 66, "Zählerstände", 4, 600, "ink"], ...FB.table(15, 70, [50, 65, 65], ["Zähler", "Zählernummer", "Stand"], 9, 5),
+     ["t", 19, 85, "Strom", 3], ["t", 19, 94, "Gas", 3], ["t", 19, 103, "Wasser kalt", 3], ["t", 19, 112, "Wasser warm", 3], ["t", 19, 121, "Heizung", 3],
+     ["t", 15, 136, "Schlüssel", 4, 600, "ink"], ...FB.table(15, 140, [120, 60], ["Art", "Anzahl"], 9, 4),
+     ["t", 15, 194, "Mängel / Bemerkungen", 4, 600, "ink"], ...FB.lines(15, 195, 204, 260),
+     ["h", 15, 95, 280], ["t", 15, 285, "Unterschrift Übergeber", 2.6], ["h", 115, 195, 280], ["t", 115, 285, "Unterschrift Übernehmer", 2.6]]] },
+  maengel: { name: "Mängelliste / Bautagebuch", group: "Immobilien & Bau", pages: [
+    [...FB.head("Mängelliste / Bautagebuch"), ...FB.field(15, 32, 120, "Objekt"), ...FB.field(145, 32, 50, "Stand"),
+     ...FB.table(15, 48, [10, 22, 30, 76, 24, 18], ["Nr.", "Datum", "Gewerk", "Mangel / Tätigkeit", "Frist", "erledigt"], 9.5, 24),
+     ...Array.from({ length: 24 }, (_, i) => ["cb", 189, 48 + 9.5 * (i + 1) + 3])]] },
+  kalkulation: { name: "Kalkulation / Finanzierung", group: "Immobilien & Bau", pages: [
+    [...FB.head("Kalkulation / Finanzierung"), ...FB.field(15, 32, 180, "Objekt"),
+     ["t", 15, 52, "Kaufnebenkosten", 4, 600, "ink"],
+     ...["Kaufpreis", "Grunderwerbsteuer", "Notar & Grundbuch", "Makler", "Sanierung / Modernisierung", "Gesamtinvestition"].flatMap((l, i) => [["t", 15, 62 + i * 9, l, 3.2, i === 5 ? 700 : 500], ["h", 120, 190, 63 + i * 9], ["t", 191, 62 + i * 9, "€", 3]]),
+     ["t", 15, 126, "Finanzierung", 4, 600, "ink"],
+     ...["Eigenkapital", "Darlehen 1 (Bank)", "Darlehen 2 (KfW)", "Zinssatz (%)", "Tilgung (%)", "Monatsrate"].flatMap((l, i) => [["t", 15, 136 + i * 9, l, 3.2], ["h", 120, 190, 137 + i * 9], ["t", 191, 136 + i * 9, i === 3 || i === 4 ? "%" : "€", 3]]),
+     ["t", 15, 200, "Ertrag & Cashflow (monatlich)", 4, 600, "ink"],
+     ...["Kaltmiete", "Bewirtschaftung / Rücklagen", "Kapitaldienst", "Cashflow"].flatMap((l, i) => [["t", 15, 210 + i * 9, l, 3.2, i === 3 ? 700 : 500], ["h", 120, 190, 211 + i * 9], ["t", 191, 210 + i * 9, "€", 3]]),
+     ["t", 15, 254, "Notizen", 4, 600, "ink"], ...FB.lines(15, 195, 264, 288)]] },
+  besprechung: { name: "Besprechungsprotokoll", group: "Organisation", pages: [
+    [...FB.head("Besprechungsprotokoll"), ...FB.field(15, 32, 115, "Thema"), ...FB.field(140, 32, 55, "Datum"),
+     ...FB.field(15, 46, 85, "Ort"), ...FB.field(110, 46, 85, "Teilnehmer"),
+     ["t", 15, 66, "Tagesordnung / Notizen", 4, 600, "ink"], ...FB.lines(15, 195, 76, 148),
+     ["t", 15, 160, "Beschlüsse", 4, 600, "ink"], ...FB.lines(15, 195, 170, 194),
+     ["t", 15, 206, "Aufgaben", 4, 600, "ink"], ...FB.table(15, 210, [10, 100, 40, 30], ["", "Aufgabe", "Verantwortlich", "Frist"], 9, 8),
+     ...Array.from({ length: 8 }, (_, i) => ["cb", 18, 210 + 9 * (i + 1) + 2.8])]] },
+  telefon: { name: "Telefonnotiz", group: "Organisation", pages: [
+    [...FB.head("Telefonnotiz"), ...FB.field(15, 32, 85, "Datum / Uhrzeit"), ...FB.field(110, 32, 85, "Anrufer"),
+     ...FB.field(15, 46, 85, "Firma"), ...FB.field(110, 46, 85, "Telefon / E-Mail"),
+     ["t", 15, 66, "Anliegen", 4, 600, "ink"], ...FB.lines(15, 195, 76, 132),
+     ...FB.checks(15, 142, ["Rückruf erbeten", "ruft wieder an", "erledigt"]),
+     ["t", 15, 176, "Notizen", 4, 600, "ink"], ...FB.lines(15, 195, 186, 288)]] },
+  todo: { name: "To-do-Liste", group: "Organisation", pages: [
+    [...FB.head("To-do-Liste"), ...FB.field(140, 30, 55, "Datum"),
+     ...Array.from({ length: 28 }, (_, i) => [["cb", 15, 47 + i * 8.6], ["h", 22, 195, 51 + i * 8.6]]).flat()]] },
+  woche: { name: "Wochenplaner", group: "Organisation", pages: [
+    [...FB.head("Wochenplaner"), ...FB.field(140, 30, 55, "KW / Datum"),
+     ...["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag / Sonntag"].flatMap((d, i) => { const x = i % 2 ? 107 : 15, y = 46 + Math.floor(i / 2) * 64; return [["r", x, y, 88, 58], ["t", x + 3, y + 6, d, 3.2, 700, "ink"], ...FB.lines(x + 3, x + 85, y + 15, y + 55, 8)]; }),
+     ["t", 15, 248, "Wichtig diese Woche", 4, 600, "ink"], ...FB.lines(15, 195, 258, 288)]] },
+  tag: { name: "Tagesplan", group: "Organisation", pages: [
+    [...FB.head("Tagesplan"), ...FB.field(140, 30, 55, "Datum"),
+     ...Array.from({ length: 14 }, (_, i) => [["t", 15, 52 + i * 12, (7 + i) + ":00", 3, 600], ["h", 30, 120, 53 + i * 12], ["h", 30, 120, 59 + i * 12, 0.15]]).flat(),
+     ["r", 128, 44, 67, 80], ["t", 131, 51, "Top 3 Prioritäten", 3.2, 700, "ink"], ...FB.checks(131, 58, ["", "", ""], 16),
+     ["r", 128, 132, 67, 80], ["t", 131, 139, "Anrufe / E-Mails", 3.2, 700, "ink"], ...FB.lines(131, 192, 148, 206),
+     ["r", 128, 220, 67, 68], ["t", 131, 227, "Notizen", 3.2, 700, "ink"]]] },
+  zeitplan: { name: "Zeitplan / Projektplan", group: "Organisation", pages: [
+    [...FB.head("Zeitplan / Projektplan"), ...FB.field(15, 32, 120, "Projekt"), ...FB.field(145, 32, 50, "Start"),
+     ...FB.table(15, 48, [40, ...Array(10).fill(14)], ["Gewerk / Aufgabe", ...Array.from({ length: 10 }, (_, i) => "KW " + "  ".slice(0, 0))], 10, 22),
+     ["t", 15, 288, "Tipp: KW-Nummern oben eintragen, Zeiträume mit dem Textmarker einfärben.", 2.6]]] },
+  cornell: { name: "Cornell-Notizen", group: "Allgemein", pages: [
+    [...FB.head("Notizen"), ...FB.field(140, 30, 55, "Datum"),
+     ["v", 62, 40, 240], ["t", 15, 46, "Stichworte / Fragen", 2.8, 600], ["t", 66, 46, "Notizen", 2.8, 600],
+     ...FB.lines(15, 195, 54, 238, 8), ["h", 15, 195, 242, 0.5], ["t", 15, 249, "Zusammenfassung", 2.8, 600], ...FB.lines(15, 195, 258, 288, 8)]] },
+};
+for (const [k, f] of Object.entries(FORMS)) f.pages.forEach((ops, i) => { TPL[`f_${k}_${i}`] = { form: ops }; });
+function drawForm(ctx, ops, s, o = {}) {
+  const U = PW / 210, k = U * s, line = o.gridColor || "#a7b4c3", ink = "#2c3a50", acc = "#a8844f";
+  ctx.save(); ctx.lineCap = "butt"; ctx.textBaseline = "alphabetic";
+  for (const op of ops) {
+    const [t] = op;
+    if (t === "t") { const [, x, y, txt, size = 3, wt = 500, col] = op; if (!txt) continue; ctx.fillStyle = col === "ink" ? ink : "#5d6878"; ctx.font = `${wt} ${size * k}px Manrope, "Segoe UI", system-ui, sans-serif`; ctx.fillText(txt, x * k, y * k); }
+    else if (t === "h") { const [, x1, x2, y, w = 0.25, col] = op; ctx.strokeStyle = col === "acc" ? acc : line; ctx.lineWidth = Math.max(0.6, w * k); ctx.beginPath(); ctx.moveTo(x1 * k, y * k); ctx.lineTo(x2 * k, y * k); ctx.stroke(); }
+    else if (t === "v") { const [, x, y1, y2] = op; ctx.strokeStyle = line; ctx.lineWidth = Math.max(0.6, 0.25 * k); ctx.beginPath(); ctx.moveTo(x * k, y1 * k); ctx.lineTo(x * k, y2 * k); ctx.stroke(); }
+    else if (t === "r") { const [, x, y, w, h] = op; ctx.strokeStyle = line; ctx.lineWidth = Math.max(0.6, 0.3 * k); ctx.strokeRect(x * k, y * k, w * k, h * k); }
+    else if (t === "rf") { const [, x, y, w, h] = op; ctx.fillStyle = "rgba(36,58,94,.06)"; ctx.fillRect(x * k, y * k, w * k, h * k); }
+    else if (t === "cb") { const [, x, y] = op; ctx.strokeStyle = "#7d8a9c"; ctx.lineWidth = Math.max(0.6, 0.3 * k); ctx.strokeRect(x * k, y * k, 4 * k, 4 * k); }
+  }
+  ctx.restore();
+}
+// Auswahlfenster für Vorlagen
+function openFormPicker(onPick) {
+  const groups = {};
+  for (const [k, f] of Object.entries(FORMS)) (groups[f.group] = groups[f.group] || []).push([k, f]);
+  const sheet = el("div", { class: "sheet picker" }, el("div", { class: "phead" }, el("b", { text: "Vorlage wählen" }), el("button", { type: "button", class: "pclose", "aria-label": "Schließen", html: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>', onclick: () => scrim.remove() })));
+  for (const [g, list] of Object.entries(groups)) {
+    sheet.append(el("div", { class: "psub", text: g }));
+    sheet.append(el("div", { class: "pickgrid" }, ...list.map(([k, f]) => {
+      const c = el("canvas"); c.width = 240; c.height = 340;
+      const ctx = c.getContext("2d"); ctx.fillStyle = "#fffdf9"; ctx.fillRect(0, 0, 240, 340);
+      drawForm(ctx, f.pages[0], 240 / PW, { gridColor: "#b6c2cf" });
+      return el("button", { type: "button", onclick: () => { scrim.remove(); onPick(k, f); } }, c, el("span", { text: f.name + (f.pages.length > 1 ? ` (${f.pages.length} S.)` : "") }));
+    })));
+  }
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim);
+}
+const formPages = (k) => FORMS[k].pages.map((_, i) => ({ id: uid(), h: A4H, bg: null, tpl: `f_${k}_${i}`, paper: state.paper }));
 
 /* ================= Codierung ================= */
 function encNum(v) {
@@ -649,6 +785,7 @@ function drawItem(ctx, it, s) {
 }
 function drawTemplate(ctx, pg, s, v, o = {}) {
   const T = TPL[pg.tpl || "grid"]; if (!T) return;
+  if (T.form) { drawForm(ctx, T.form, s, o); return; }
   const w = PW * s, h = pg.h * s, U = PW / 210;
   ctx.strokeStyle = ctx.fillStyle = o.gridColor || "#d2dbe5";
   ctx.lineWidth = o.gridWidth || Math.max(0.6, Math.min(1.4, 0.9 * s));
@@ -1317,11 +1454,12 @@ function renderLib() {
   if (libUi.menu) {
     main.append(el("div", { class: "lmenu", role: "menu" },
       el("button", { disabled: !state.ready, onclick: () => { libUi.menu = false; openDialog({ kind: "newFolder" }); } }, el("span", { html: ICON.newfolder }), isFolderId(state.folder) ? "Unterordner anlegen" : "Neuer Ordner"),
+      el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); openFormPicker((k, f) => createNote(f.name + " " + new Date().toLocaleDateString("de-DE"), formPages(k))); } }, el("span", { html: ICON.tpl }), "Neue Notiz aus Vorlage …"),
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); $("#f-pdf-new").click(); } }, el("span", { html: ICON.pdf }), "PDF als Notiz importieren"),
       isFolderId(state.folder) ? el("button", { onclick: () => { libUi.menu = false; openDialog({ kind: "folder", id: state.folder }); } }, el("span", { html: ICON.pen }), "Ordner bearbeiten") : null));
   }
   const scroll = el("div", { class: "mainscroll", id: "libscroll" });
-  main.append(scroll, el("button", { class: "fab", title: "Neue Notiz", "aria-label": "Neue Notiz", html: ICON.newnote, disabled: !state.ready || busy, onclick: () => createNote() }));
+  main.append(scroll, el("button", { class: "newfab", title: "Neue Notiz aus Vorlage", disabled: !state.ready || busy, onclick: () => openFormPicker((k, f) => createNote(f.name + " " + new Date().toLocaleDateString("de-DE"), formPages(k))) }, el("span", { html: ICON.tpl }), "Vorlage"), el("button", { class: "fab", title: "Neue Notiz", "aria-label": "Neue Notiz", html: ICON.newnote, disabled: !state.ready || busy, onclick: () => createNote() }));
   app.append(el("div", { class: "lib" }, side, narrow() && libUi.side ? el("div", { class: "scrimside", onclick: () => { libUi.side = false; render(); } }) : null, main));
   renderGrid();
 }
@@ -1859,6 +1997,7 @@ function toggleInsertMenu(anchor) {
   } }, el("span", { html: ICON.trash }), document.createTextNode("Aktuelle Seite löschen"));
   const menu = el("div", { class: "menu", id: "insmenu", role: "menu" },
     el("button", { onclick: () => { menu.remove(); insertPages([blankLike(state.note.pages[E.currentPageIndex()])]); } }, el("span", { html: ICON.page }), "Neue Seite"),
+    el("button", { onclick: () => { menu.remove(); openFormPicker((k) => insertPages(formPages(k))); } }, el("span", { html: ICON.tpl }), "Seiten aus Vorlage …"),
     el("button", { disabled: noAssets, onclick: () => { menu.remove(); $("#f-camera").click(); } }, el("span", { html: ICON.camera }), "Foto aufnehmen"),
     el("button", { disabled: noAssets, onclick: () => { menu.remove(); $("#f-image").click(); } }, el("span", { html: ICON.image }), "Bild aus Galerie"),
     el("button", { disabled: noAssets, onclick: () => { menu.remove(); $("#f-pdf").click(); } }, el("span", { html: ICON.pdf }), "PDF einfügen"),
