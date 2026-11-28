@@ -286,6 +286,11 @@ body{-webkit-touch-callout:none}
 
 /* ---------- Vorlagen-Auswahl ---------- */
 .pclose{border:0;width:34px;height:34px;border-radius:50%;background:var(--bg);display:inline-flex;align-items:center;justify-content:center;padding:0;flex:none}
+.thumb .tkbadge{position:absolute;left:6px;bottom:6px;display:flex;align-items:center;gap:3px;padding:2px 7px 2px 4px;border-radius:999px;background:#2b5797;color:#fff;font-size:.72rem;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.thumb .tkbadge svg{width:14px;height:14px}
+.tkrow{display:flex;align-items:center;gap:10px;text-align:left;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:#1f3f6e;font-size:.95rem}
+.tkrow.done{color:#2e7d4f}.tkrow.done .tkt{text-decoration:line-through}
+.tkrow .tkt{flex:1}.tkrow .tkp{font-size:.8rem;color:var(--muted)}
 .sheet.rnd{width:min(560px,100%);max-height:calc(100% - 32px);overflow:auto;gap:12px}
 .rndtop{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .rndgrid{display:grid;grid-template-columns:1fr auto 72px;gap:6px 8px;align-items:center;font-size:.9rem}
@@ -796,7 +801,7 @@ function decNums(str, start) {
 // Format v3: Stift "q"+Art+Stil+Farbe(6)+Breite*10+Punkte, Marker "k"+Farbe(6)+Breite*10+Punkte (Punkte: 1/20 Einheit, Druck 0..63, Deltas)
 function encodeItem(it) {
   if (it.t === 3) return "M" + JSON.stringify({ k: it.k, p: it.p.map((v) => Math.round(v * 10) / 10) });
-  if (it.t === 2) return "T" + JSON.stringify({ x: Math.round(it.x * 10) / 10, y: Math.round(it.y * 10) / 10, w: Math.round(it.w), z: Math.round(it.z * 10) / 10, c: it.c, txt: it.txt, ...(it.hw ? { hw: 1 } : {}) });
+  if (it.t === 2) return "T" + JSON.stringify({ x: Math.round(it.x * 10) / 10, y: Math.round(it.y * 10) / 10, w: Math.round(it.w), z: Math.round(it.z * 10) / 10, c: it.c, txt: it.txt, ...(it.hw ? { hw: 1 } : {}), ...(it.task ? { task: { id: it.task.id, l: it.task.l, ...(it.task.due ? { due: it.task.due } : {}), ...(it.task.done ? { done: 1 } : {}) } } : {}) });
   let s = (it.t === 1 ? "k" : "q" + (it.pt || 0) + (it.ds || 0)) + it.c.slice(1, 7) + encNum(Math.max(1, Math.round(it.w * 10)));
   let px = 0, py = 0, pp = 0;
   for (let i = 0; i < it.p.length; i += 3) {
@@ -809,7 +814,7 @@ function encodeItem(it) {
 function decodeItem(s) {
   try {
     if (s[0] === "M") { const o = JSON.parse(s.slice(1)); return Array.isArray(o.p) && o.p.length >= 4 ? { t: 3, k: o.k === "a" ? "a" : "d", p: o.p.map(Number) } : null; }
-    if (s[0] === "T") { const o = JSON.parse(s.slice(1)); return { t: 2, x: +o.x || 0, y: +o.y || 0, w: +o.w || 300, z: +o.z || 22, c: isHex(o.c) ? o.c : (PEN[o.c] || PEN[0]), txt: String(o.txt || ""), hw: !!o.hw }; }
+    if (s[0] === "T") { const o = JSON.parse(s.slice(1)); return { t: 2, x: +o.x || 0, y: +o.y || 0, w: +o.w || 300, z: +o.z || 22, c: isHex(o.c) ? o.c : (PEN[o.c] || PEN[0]), txt: String(o.txt || ""), hw: !!o.hw, ...(o.task && typeof o.task.id === "string" ? { task: { id: o.task.id, l: String(o.task.l || "@default"), due: o.task.due ? String(o.task.due) : "", done: !!o.task.done } } : {}) }; }
     if (s[0] === "q" || s[0] === "k") {
       const t = s[0] === "k" ? 1 : 0, off = t ? 1 : 3, c = "#" + s.slice(off, off + 6);
       const n = decNums(s, off + 6), p = [];
@@ -1000,7 +1005,7 @@ document.fonts?.ready?.then(() => { layoutCache = new WeakMap(); E.requestDraw?.
 const bboxCache = new WeakMap();
 function bbox(it) {
   let b = bboxCache.get(it); if (b) return b;
-  if (it.t === 2) { const L = layoutText(it); b = [it.x, it.y, it.x + Math.max(L.w, 10), it.y + L.h]; }
+  if (it.t === 2) { const L = layoutText(it); b = it.task ? [it.x - it.z * 1.6, it.y - it.z * 0.35, it.x + Math.max(L.w, 10) + it.z * 0.6, it.y + L.h + it.z * 0.25] : [it.x, it.y, it.x + Math.max(L.w, 10), it.y + L.h]; }
   else if (it.t === 3) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let i = 0; i < it.p.length; i += 2) { x0 = Math.min(x0, it.p[i]); x1 = Math.max(x1, it.p[i]); y0 = Math.min(y0, it.p[i + 1]); y1 = Math.max(y1, it.p[i + 1]); } b = [x0 - 30, y0 - 30, x1 + 30, y1 + 30]; }
   else {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -1018,8 +1023,10 @@ function drawItem(ctx, it, s) {
   if (it.t === 3) { drawMeasure(ctx, it, s, PAINT_PG); return; }
   if (it.t === 2) {
     const L = layoutText(it);
-    ctx.fillStyle = it.c; ctx.font = FONT(it.z * s, it.hw); ctx.textBaseline = "top";
+    if (it.task) drawTaskChip(ctx, it, L, s);
+    ctx.fillStyle = it.task ? (it.task.done ? "#2e7d4f" : "#1f3f6e") : it.c; ctx.font = FONT(it.z * s, it.hw); ctx.textBaseline = "top";
     L.lines.forEach((ln, i) => ctx.fillText(ln, it.x * s, (it.y + i * it.z * 1.3 + it.z * 0.12) * s));
+    if (it.task?.done) { ctx.strokeStyle = "#2e7d4f"; ctx.lineWidth = Math.max(1, it.z * 0.08 * s); L.lines.forEach((ln, i) => { const yy = (it.y + i * it.z * 1.3 + it.z * 0.68) * s; ctx.beginPath(); ctx.moveTo(it.x * s, yy); ctx.lineTo((it.x + mctx.measureText(ln).width) * s, yy); ctx.stroke(); }); }
     return;
   }
   const p = it.p, n = p.length / 3;
@@ -1166,7 +1173,7 @@ const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeo
 const retry = (fn) => fn();
 const kvGet = (k) => Store.get("kv", k).catch(() => undefined), kvPut = (k, v) => Store.put("kv", k, v).catch(() => {});
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
-const metaOf = (r) => ({ id: r.id, title: r.title, folder: r.folder || "", created: r.created, updated: r.updated, pages: r.pages.map((p) => p.id), dirty: !!r.dirty, deleted: !!r.deleted, pinned: !!r.pinned });
+const metaOf = (r) => ({ id: r.id, title: r.title, folder: r.folder || "", created: r.created, updated: r.updated, pages: r.pages.map((p) => p.id), dirty: !!r.dirty, deleted: !!r.deleted, pinned: !!r.pinned, tk: r.pages.reduce((a, p) => a + (p.items || []).filter((x) => typeof x === "string" && x[0] === "T" && x.includes('"task":') && !x.includes('"done":1')).length, 0) });
 
 async function initApp() {
   try {
@@ -1727,6 +1734,7 @@ function noteCard(id, n) {
   const ds = d.toDateString() === today.toDateString() ? d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
     : d.toLocaleDateString("de-DE", d.getFullYear() === today.getFullYear() ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
   if (n.pinned) thumb.append(el("span", { class: "pin", title: "Angeheftet", html: ICON.star }));
+  if (n.tk) thumb.append(el("span", { class: "tkbadge", title: `${n.tk} offene Aufgabe${n.tk > 1 ? "n" : ""} in Google Aufgaben`, html: ICON.task + `<b>${n.tk}</b>` }));
   const card = el("button", { class: "card" + ((n.pages || []).length > 1 ? " stack" : ""), "aria-label": "Öffnen: " + (n.title || "Notiz") }, thumb,
     el("span", { class: "t", text: n.title || "Notiz" }),
     el("span", { class: "d" + (up ? " up" : ""), text: up ? "nicht hochgeladen" : ds }));
@@ -2151,6 +2159,7 @@ async function openNote(id, preset, fresh) {
   if (!n.pages.length) n.pages.push(newPage(blankLike(null)));
   render();
   if (fresh) { n.ver++; saveNote(n); }
+  setTimeout(() => refreshTaskChips(n), 1500);
   setTimeout(() => { loadPdfJs().catch(() => {}); }, 3000); // PDF-Leser vorladen
 }
 async function closeNote() {
@@ -2482,6 +2491,7 @@ function toggleInsertMenu(anchor) {
     el("button", { onclick: () => { menu.remove(); insertPages([blankLike(state.note.pages[E.currentPageIndex()])]); } }, el("span", { html: ICON.page }), "Neue Seite"),
     el("button", { onclick: () => { menu.remove(); openFormPicker((k) => insertPages(formPages(k))); } }, el("span", { html: ICON.tpl }), "Seiten aus Vorlage …"),
     el("button", { onclick: () => { menu.remove(); openTaskDialog({ notes: noteRef() }); } }, el("span", { html: ICON.task }), "Google-Aufgabe anlegen …"),
+    el("button", { onclick: () => { menu.remove(); openTaskList(); } }, el("span", { html: ICON.task }), (() => { const c = state.note.pages.reduce((a, p) => a + p.items.filter((it) => it.task && !it.task.done).length, 0); return "Aufgaben dieser Notiz" + (c ? ` (${c} offen)` : ""); })()),
     el("button", { onclick: () => { menu.remove(); openRndCalc(); } }, el("span", { html: ICON.tpl }), "RND-Rechner (ImmoWertV) …"),
     el("button", { disabled: noAssets, onclick: () => { menu.remove(); $("#f-camera").click(); } }, el("span", { html: ICON.camera }), "Foto aufnehmen"),
     el("button", { disabled: noAssets, onclick: () => { menu.remove(); $("#f-image").click(); } }, el("span", { html: ICON.image }), "Bild aus Galerie"),
@@ -2761,8 +2771,10 @@ async function openTaskDialog(prefill = {}) {
     try {
       const body = { title: title.value.trim(), notes: notes.value.trim() || undefined };
       if (due.value) body.due = due.value + "T00:00:00.000Z";
-      await Drive.json(`${TASKS}/lists/${encodeURIComponent(list.value)}/tasks`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      scrim.remove(); toast("Aufgabe in Google Aufgaben angelegt ✓", 3000);
+      const r = await Drive.json(`${TASKS}/lists/${encodeURIComponent(list.value)}/tasks`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      scrim.remove();
+      const placed = r?.id && placeTaskChip(prefill.anchor, { id: r.id, l: list.value, due: due.value || "", done: false }, body.title);
+      toast(placed ? "Aufgabe angelegt ✓ – als Plakette auf der Seite markiert" : "Aufgabe in Google Aufgaben angelegt ✓", 3500);
     } catch (e2) {
       save.disabled = false; save.textContent = "Aufgabe anlegen"; err.hidden = false;
       err.textContent = navigator.onLine === false ? "Keine Internetverbindung – bitte später erneut versuchen." : e2?.code === "http403" ? "Google Aufgaben ist für dieses Konto nicht freigegeben (Tasks API im Google-Projekt aktivieren)." : "Anlegen fehlgeschlagen (" + (e2?.code || "Fehler") + ").";
@@ -2779,11 +2791,81 @@ async function openTaskDialog(prefill = {}) {
 }
 function taskFromSelection() {
   const S = E.sel; if (!S) { openTaskDialog({ notes: noteRef() }); return; }
-  const typed = S.items.filter((it) => it.t === 2).map((it) => it.txt).join(" ").trim();
-  const go = (t) => openTaskDialog({ title: t, notes: noteRef() });
+  const typed = S.items.filter((it) => it.t === 2 && !it.task).map((it) => it.txt).join(" ").trim();
+  const anchor = S.pg ? { pg: S.pg, x: S.box[2] + 30, y: S.box[1] } : null;
+  const go = (t) => openTaskDialog({ title: t, notes: noteRef(), anchor });
   if (typed) return go(typed);
   if (S.items.some((it) => it.t === 0)) { recognizeItems(S.items).then((t) => go(t || "")).catch(() => go("")); return; }
   go("");
+}
+const fmtDue = (d) => d ? new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) : "";
+const taskLabel = (title, due) => title + (due ? ` · fällig ${fmtDue(due)}` : "");
+function drawTaskChip(ctx, it, L, s) {
+  const z = it.z, x0 = (it.x - z * 1.6) * s, y0 = (it.y - z * 0.35) * s, w = (Math.max(L.w, 10) + z * 2.2) * s, h = (L.h + z * 0.6) * s, done = it.task.done;
+  ctx.save(); ctx.fillStyle = done ? "rgba(46,125,79,.10)" : "rgba(43,87,151,.10)"; ctx.strokeStyle = done ? "rgba(46,125,79,.55)" : "rgba(43,87,151,.55)"; ctx.lineWidth = Math.max(1, s);
+  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x0, y0, w, h, Math.min(h / 2, z * 0.9 * s)) : ctx.rect(x0, y0, w, h); ctx.fill(); ctx.stroke();
+  const cx = (it.x - z * 0.8) * s, cy = (it.y + z * 0.65) * s, r = z * 0.45 * s;
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.lineWidth = Math.max(1, z * 0.09 * s);
+  if (done) { ctx.fillStyle = "#2e7d4f"; ctx.fill(); ctx.strokeStyle = "#fff"; } else ctx.strokeStyle = "#2b5797";
+  if (!done) ctx.stroke();
+  if (done) { ctx.beginPath(); ctx.moveTo(cx - r * 0.5, cy); ctx.lineTo(cx - r * 0.1, cy + r * 0.4); ctx.lineTo(cx + r * 0.5, cy - r * 0.35); ctx.stroke(); }
+  ctx.restore();
+}
+function placeTaskChip(anchor, task, title) {
+  const n = state.note; if (!n) return false;
+  const pg = anchor?.pg && n.pages.includes(anchor.pg) ? anchor.pg : n.pages[E.currentPageIndex()]; if (!pg) return false;
+  const z = 18, w = 400;
+  let x = anchor?.pg === pg ? anchor.x : 80, y = anchor?.pg === pg ? anchor.y : (E.oy - pg.y) + 70;
+  if (x + w > PW - 15) x = Math.max(45, PW - 15 - w);
+  y = Math.max(15, Math.min(pg.h - 60, y));
+  const it = { t: 2, x, y, w, z, c: "#1f3f6e", txt: taskLabel(title, task.due), hw: false, task };
+  pg.items.push(it); pushOp({ page: pg.id, removed: [], added: [it] }); markDirty(pg); E.requestDraw();
+  return true;
+}
+function setTaskDone(pg, it, done) {
+  if (!pg.items.includes(it)) return;
+  it.task = { ...it.task, done }; bboxCache.delete?.(it); markDirty(pg); E.requestDraw();
+}
+async function openTaskInfo(pg, it) {
+  const T = it.task, url = `${TASKS}/lists/${encodeURIComponent(T.l)}/tasks/${encodeURIComponent(T.id)}`;
+  const st = el("p", { class: "phint", text: Auth.email ? "Status wird abgerufen …" : "Offline / nicht angemeldet – zuletzt bekannter Stand." });
+  const toggle = el("button", { type: "button", class: "btn primary", text: T.done ? "Wieder öffnen" : "Als erledigt markieren", onclick: async () => {
+    const nd = !it.task.done; toggle.disabled = true;
+    try { await Drive.json(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(nd ? { status: "completed" } : { status: "needsAction", completed: null }) }); setTaskDone(pg, it, nd); scrim.remove(); toast(nd ? "Aufgabe erledigt ✓" : "Aufgabe wieder geöffnet", 2500); }
+    catch (e) { toggle.disabled = false; st.textContent = navigator.onLine === false ? "Keine Internetverbindung." : "Ändern fehlgeschlagen (" + (e?.code || "Fehler") + ")."; }
+  } });
+  const sheet = el("div", { class: "sheet" },
+    el("h2", { text: "Google-Aufgabe" }), el("p", { text: it.txt }), st,
+    el("div", { class: "row split" },
+      el("button", { type: "button", class: "btn ghost", text: "Plakette entfernen", onclick: () => { scrim.remove(); replaceItems(pg, [it], []); E.requestDraw(); toast("Plakette entfernt – die Aufgabe bleibt in Google Aufgaben.", 3500); } }),
+      el("span", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }), toggle)));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim);
+  if (!Auth.email) return;
+  try {
+    const r = await Drive.json(url); const done = r.status === "completed";
+    st.textContent = (done ? "Erledigt" : "Offen") + (r.due ? ` · fällig ${fmtDue(r.due)}` : "") + " · in Google Aufgaben gespeichert ✓";
+    if (done !== !!it.task.done) { setTaskDone(pg, it, done); toggle.textContent = done ? "Wieder öffnen" : "Als erledigt markieren"; }
+  } catch (e) { st.textContent = e?.code === "http404" ? "Diese Aufgabe wurde in Google Aufgaben gelöscht." : "Status nicht abrufbar (offline?)."; }
+}
+// beim Öffnen einer Notiz: Erledigt-Status mit Google abgleichen
+async function refreshTaskChips(n) {
+  if (!Auth.email || navigator.onLine === false) return;
+  for (const pg of n.pages) for (const it of pg.items) {
+    if (!it.task || state.note !== n) continue;
+    try { const r = await Drive.json(`${TASKS}/lists/${encodeURIComponent(it.task.l)}/tasks/${encodeURIComponent(it.task.id)}`); const done = r.status === "completed"; if (done !== !!it.task.done) setTaskDone(pg, it, done); } catch {}
+  }
+}
+function openTaskList() {
+  const n = state.note; if (!n) return;
+  const found = []; n.pages.forEach((pg, i) => pg.items.forEach((it) => { if (it.task) found.push({ pg, i, it }); }));
+  const sheet = el("div", { class: "sheet" }, el("h2", { text: "Aufgaben in dieser Notiz" }));
+  if (!found.length) sheet.append(el("p", { class: "phint", text: "Noch keine Aufgaben. Lasso um Text ziehen → „Aufgabe“, oder Menü „+“ → „Google-Aufgabe anlegen“. Jede angelegte Aufgabe erscheint als blaue Plakette auf der Seite." }));
+  for (const f of found) sheet.append(el("button", { type: "button", class: "tkrow" + (f.it.task.done ? " done" : ""), onclick: () => { scrim.remove(); E.scrollToPage(f.i); } },
+    el("span", { html: ICON.task }), el("span", { class: "tkt", text: f.it.txt }), el("span", { class: "tkp", text: "S. " + (f.i + 1) })));
+  sheet.append(el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() })));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim);
 }
 const noteRef = () => { const n = state.note; return n ? `Aus der Notiz „${n.title}“, Seite ${E.currentPageIndex() + 1}` : ""; };
 
@@ -2934,6 +3016,7 @@ function drawSelOverlay(ctx) {
 let textEd = null; // {pg, item, x, y, w, z, c, ta}
 function openTextEditor(pg, item, x, y) {
   commitText();
+  if (item?.task) { openTaskInfo(pg, item); return; }
   const z = item ? item.z : TXT[state.textSize];
   const c = item ? item.c : state.penColor, hw = item ? !!item.hw : !!state.textHw;
   const w = item ? item.w : Math.max(120, Math.min(520, PW - x - 16));
