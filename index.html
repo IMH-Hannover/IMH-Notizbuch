@@ -2313,7 +2313,7 @@ function syncToolbar() {
       const cur = hl ? state.hlColor : state.penColor, base = hl ? HL_QUICK : PEN_QUICK;
       const list = base.includes(cur) ? base : [...base, cur];
       cols.replaceChildren(...list.map((c) => el("button", { class: "tool" + (c === cur && !E.sel ? " on" : ""), title: "Farbe", "aria-label": "Farbe " + c,
-        onclick: () => { if (E.sel && state.tool === "select") { recolorSelection(c); return; } setColor(c); } },
+        onclick: () => { if (E.sel && (state.tool === "select" || state.tool === "shape")) { recolorSelection(c); return; } setColor(c); } },
         el("span", { class: "sw" + (hl ? " hl" : ""), style: "background:" + c }))));
     }
   }
@@ -2986,16 +2986,37 @@ function lassoPick(pg, poly, partial = state.selPartial) {
     return n && (partial ? inside > 0 : inside / n >= 0.97);
   });
 }
-function transformItem(it, f, ox, oy, dx, dy) {
-  if (it.t === 3) return { ...it, p: it.p.map((v, i) => i % 2 ? oy + (v - oy) * f + dy : ox + (v - ox) * f + dx) };
+function transformItem(it, f, ox, oy, dx, dy, fy = f) {
+  if (it.t === 3) return { ...it, p: it.p.map((v, i) => i % 2 ? oy + (v - oy) * fy + dy : ox + (v - ox) * f + dx) };
   if (it.t === 2) return { ...it, x: ox + (it.x - ox) * f + dx, y: oy + (it.y - oy) * f + dy, w: it.w * f, z: it.z * f };
   const p = new Array(it.p.length);
-  for (let i = 0; i < it.p.length; i += 3) { p[i] = ox + (it.p[i] - ox) * f + dx; p[i + 1] = oy + (it.p[i + 1] - oy) * f + dy; p[i + 2] = it.p[i + 2]; }
-  return { ...it, w: it.w * f, p };
+  for (let i = 0; i < it.p.length; i += 3) { p[i] = ox + (it.p[i] - ox) * f + dx; p[i + 1] = oy + (it.p[i + 1] - oy) * fy + dy; p[i + 2] = it.p[i + 2]; }
+  return { ...it, w: fy === f ? it.w * f : it.w, p };
+}
+// Element unter einem Tipp finden (für Formen: Umriss oder Innenfläche geschlossener Formen)
+function pickAt(pg, x, y) {
+  const tol = Math.max(10, 14 / E.z);
+  for (let i = pg.items.length - 1; i >= 0; i--) {
+    const it = pg.items[i];
+    if (it.t === 2) { const b = bbox(it); if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]) return it; continue; }
+    if (it.t !== 0 && it.t !== 1) continue;
+    const b = bbox(it); if (x < b[0] - tol || x > b[2] + tol || y < b[1] - tol || y > b[3] + tol) continue;
+    const p = it.p, n = p.length / 3, r = tol + it.w / 2;
+    for (let k = 0; k < n; k++) {
+      const ax = p[k * 3], ay = p[k * 3 + 1], bx = k + 1 < n ? p[k * 3 + 3] : ax, by = k + 1 < n ? p[k * 3 + 4] : ay;
+      const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy, t = L2 ? clamp(((x - ax) * dx + (y - ay) * dy) / L2, 0, 1) : 0;
+      if (Math.hypot(x - ax - t * dx, y - ay - t * dy) <= r) return it;
+    }
+    if (it.t === 0 && n > 3 && Math.hypot(p[0] - p[(n - 1) * 3], p[1] - p[(n - 1) * 3 + 1]) < Math.max(20, (b[2] - b[0] + b[3] - b[1]) * 0.08)) {
+      const poly = []; for (let k = 0; k < n; k++) poly.push([p[k * 3], p[k * 3 + 1]]);
+      if (pointInPoly(x, y, poly)) return it;
+    }
+  }
+  return null;
 }
 function selectItems(pg, items, poly) {
   clearSel(); if (!items.length) return;
-  E.sel = { pg, items, box: unionBox(items, 8), poly: poly || null };
+  E.sel = { pg, items, box: unionBox(items, 8), poly: poly || null, stretch: items.every((it) => it.t === 0 || it.t === 1 || it.t === 3) };
   const bar = el("div", { class: "selbar", id: "selbar" },
     el("span", { class: "selinfo", text: (items.length === 1 ? "1 Element" : items.length + " Elemente") + " · ziehen zum Verschieben" }),
     el("button", { type: "button", class: "txtbtn", text: "In Text", title: "Handschrift in Text umwandeln", onclick: selectionToText }),
@@ -3009,7 +3030,7 @@ function clearSel() { if (!E.sel) return; E.sel = null; $("#selbar")?.remove(); 
 function deleteSelection() { const S = E.sel; if (!S) return; clearSel(); replaceItems(S.pg, S.items, []); E.requestDraw(); }
 function recolorSelection(c) {
   const S = E.sel; if (!S) return;
-  const news = S.items.map((it) => it.t === 1 ? it : { ...it, c });
+  const news = S.items.map((it) => it.t === 1 || it.task ? it : { ...it, c });
   replaceItems(S.pg, S.items, news); selectItems(S.pg, news, S.poly);
 }
 function positionSelBar() {
@@ -3027,6 +3048,9 @@ function drawSelOverlay(ctx) {
   ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); ctx.setLineDash([]);
   ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(x1, y1, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(x1 - 4, y1 - 4); ctx.lineTo(x1 + 4, y1 + 4); ctx.stroke();
+  if (S.stretch) for (const [hx, hy, w, h] of [[x1, (y0 + y1) / 2, 8, 22], [(x0 + x1) / 2, y1, 22, 8]]) {
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(hx - w / 2, hy - h / 2, w, h, 4) : ctx.rect(hx - w / 2, hy - h / 2, w, h); ctx.fill(); ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -3301,7 +3325,7 @@ function attachInput(stage) {
         if (!live) startPinch();
         return;
       }
-      if (!live && state.tool === "select" && E.sel) { const k = selHit(x, y); if (k) { live = { kind: k, id: e.pointerId, x0: x, y0: y, moved: false, touch: true }; return; } }
+      if (!live && (state.tool === "select" || state.tool === "shape") && E.sel) { const k = selHit(x, y); if (k) { live = { kind: k, id: e.pointerId, x0: x, y0: y, moved: false, touch: true }; return; } }
       if (!live && E.ruler) { const k = rulerHit(x, y); if (k) { live = { kind: "ruler", mode: k === "rot" ? "rot" : "move", id: e.pointerId, x0: x, y0: y, r0: { ...E.ruler }, touch: true }; return; } }
       if (state.penOnly || live) { startPan(e.pointerId, x, y); return; }
     } else if (e.pointerType === "mouse" && e.button === 1) { startPan(e.pointerId, x, y); capture(e.pointerId); return; }
@@ -3310,7 +3334,7 @@ function attachInput(stage) {
     const touch = e.pointerType === "touch";
     if (E.ruler) { const k = rulerHit(x, y); if (k === "rot" || k === "move") { live = { kind: "ruler", mode: k, id: e.pointerId, x0: x, y0: y, r0: { ...E.ruler }, touch }; capture(e.pointerId); e.preventDefault(); return; } }
     // Auswahl: Griff oder Inneres der Auswahl (großzügige Greiffläche)
-    if (state.tool === "select" && E.sel) {
+    if ((state.tool === "select" || state.tool === "shape") && E.sel) {
       const k = selHit(x, y);
       if (k) { live = { kind: k, id: e.pointerId, x0: x, y0: y, moved: false, touch }; capture(e.pointerId); e.preventDefault(); return; }
       clearSel();
@@ -3414,13 +3438,16 @@ function attachInput(stage) {
       ctx.save(); ctx.translate(sx, sy); drawMeasure(ctx, { t: 3, k: "d", p: [ax, ay, bx, by] }, E.z, live.cal ? null : pg); ctx.restore();
       return;
     }
-    if (live.kind === "selmove" || live.kind === "selscale") {
+    if (live.kind === "selmove" || live.kind === "selscale" || live.kind === "selsx" || live.kind === "selsy") {
       const S = E.sel; if (!S) return;
       const [x, y] = pos(e);
       if (!live.moved && Math.hypot(x - live.x0, y - live.y0) > 4) live.moved = true;
       if (!live.moved) return;
-      let f = 1, dx = 0, dy = 0;
-      if (live.kind === "selmove") {
+      let f = 1, dx = 0, dy = 0, fy;
+      if (live.kind === "selsx" || live.kind === "selsy") {
+        const [qx, qy] = E.toPage(S.pg, x, y), w0 = Math.max(1, S.box[2] - S.box[0]), h0 = Math.max(1, S.box[3] - S.box[1]);
+        if (live.kind === "selsx") { f = clamp((qx - S.box[0]) / w0, 0.05, 20); fy = 1; } else { f = 1; fy = clamp((qy - S.box[1]) / h0, 0.05, 20); }
+      } else if (live.kind === "selmove") {
         dx = clamp((x - live.x0) / E.z, -S.box[0], PW - S.box[2]);
         dy = clamp((y - live.y0) / E.z, -S.box[1], S.pg.h - S.box[3]);
       } else {
@@ -3428,10 +3455,11 @@ function attachInput(stage) {
         const d0 = Math.hypot(bx - ax, by - ay) || 1, d1 = Math.hypot(x - ax, y - ay);
         f = clamp(d1 / d0, 0.1, 10);
       }
-      live.tf = [f, dx, dy];
+      if (fy === undefined) fy = f;
+      live.tf = [f, dx, dy, fy];
       E.hide = new Set(S.items);
-      E.extra = { pg: S.pg, items: S.items.map((it) => transformItem(it, f, S.box[0], S.box[1], dx, dy)) };
-      E.selPreviewBox = [S.box[0] + dx, S.box[1] + dy, S.box[0] + (S.box[2] - S.box[0]) * f + dx, S.box[1] + (S.box[3] - S.box[1]) * f + dy];
+      E.extra = { pg: S.pg, items: S.items.map((it) => transformItem(it, f, S.box[0], S.box[1], dx, dy, fy)) };
+      E.selPreviewBox = [S.box[0] + dx, S.box[1] + dy, S.box[0] + (S.box[2] - S.box[0]) * f + dx, S.box[1] + (S.box[3] - S.box[1]) * fy + dy];
       E.requestDraw(); return;
     }
     if (live.kind === "lasso") {
@@ -3490,6 +3518,10 @@ function attachInput(stage) {
     if (G && G.type === "pan" && e.pointerId === G.id) {
       const wasTap = !G.moved && e.type === "pointerup";
       G = null; E.holdEnd();
+      if (wasTap && e.pointerType === "touch" && (state.tool === "shape" || state.tool === "select")) {
+        const [x, y] = pos(e), h = E.hit(x, y), it = h && pickAt(h.pg, h.x, h.y);
+        if (it) { selectItems(h.pg, [it]); E.requestDraw(); return; }
+      }
       if (wasTap && e.pointerType === "touch" && state.tool === "text") {
         const [x, y] = pos(e), h = E.hit(x, y);
         if (h) openTextEditor(h.pg, textAt(h.pg, h.x, h.y), h.x, h.y);
@@ -3518,17 +3550,21 @@ function attachInput(stage) {
     const L = live; live = null;
     if (e.type === "pointercancel" && (L.kind === "stroke" || L.kind === "lasso")) { E.requestDraw(); return; }
     if (L.kind === "erase") { finishEraseFor(L); return; }
-    if (L.kind === "selmove" || L.kind === "selscale") {
+    if (L.kind === "selmove" || L.kind === "selscale" || L.kind === "selsx" || L.kind === "selsy") {
       const S = E.sel; E.hide = null; E.extra = null; E.selPreviewBox = null;
       if (S && L.moved && L.tf) {
-        const [f, dx, dy] = L.tf;
-        const news = S.items.map((it) => transformItem(it, f, S.box[0], S.box[1], dx, dy));
+        const [f, dx, dy, fy] = L.tf;
+        const news = S.items.map((it) => transformItem(it, f, S.box[0], S.box[1], dx, dy, fy));
         replaceItems(S.pg, S.items, news);
-        selectItems(S.pg, news, S.poly && S.poly.map(([px, py]) => [S.box[0] + (px - S.box[0]) * f + dx, S.box[1] + (py - S.box[1]) * f + dy]));
+        selectItems(S.pg, news, S.poly && S.poly.map(([px, py]) => [S.box[0] + (px - S.box[0]) * f + dx, S.box[1] + (py - S.box[1]) * fy + dy]));
       } else E.requestDraw();
       return;
     }
-    if (L.kind === "lasso") { const items = lassoPick(L.pg, L.poly); E.requestDraw(); selectItems(L.pg, items, L.poly); return; }
+    if (L.kind === "lasso") {
+      let ext = 0; for (const [px, py] of L.poly) ext = Math.max(ext, Math.hypot(px - L.start[0], py - L.start[1]));
+      if (ext * E.z < 8) { const it = pickAt(L.pg, L.start[0], L.start[1]); E.requestDraw(); if (it) selectItems(L.pg, [it]); return; }
+      const items = lassoPick(L.pg, L.poly); E.requestDraw(); selectItems(L.pg, items, L.poly); return;
+    }
     if (L.kind === "ruler") { E.requestDraw(); return; }
     if (L.kind === "medit") {
       E.hide = null; E.extra = null;
@@ -3555,6 +3591,10 @@ function attachInput(stage) {
       return;
     }
     const st = L.st;
+    if (L.shape && e.type === "pointerup") {
+      let ext = 0; for (let i = 0; i < st.p.length; i += 3) ext = Math.max(ext, Math.hypot(st.p[i] - st.p[0], st.p[i + 1] - st.p[1]));
+      if (ext * E.z < 8) { const it = pickAt(L.pg, st.p[0], st.p[1]); E.requestDraw(); if (it) selectItems(L.pg, [it]); else clearSel(); return; }
+    }
     if (L.shape) { const sh = recognizeShape(st.p); if (sh) st.p = sh; }
     else if (st.t === 0 && state.penStraight) { const ln = straightLine(st.p); if (ln) st.p = ln; }
     L.pg.items.push(st);
@@ -3585,6 +3625,11 @@ function selHit(x, y) {
   const S = E.sel; if (!S) return null;
   const [hx, hy] = E.toScreen(S.pg, S.box[2], S.box[3]);
   if (Math.hypot(x - hx, y - hy) < 32) return "selscale";
+  if (S.stretch) {
+    const [ax, ay] = E.toScreen(S.pg, S.box[0], S.box[1]);
+    if (Math.abs(x - hx) < 22 && Math.abs(y - (ay + hy) / 2) < 30) return "selsx";
+    if (Math.abs(y - hy) < 22 && Math.abs(x - (ax + hx) / 2) < 30) return "selsy";
+  }
   const [px, py] = E.toPage(S.pg, x, y), m = 30 / E.z;
   if (px >= S.box[0] - m && px <= S.box[2] + m && py >= S.box[1] - m && py <= S.box[3] + m) return "selmove";
   if (S.poly && S.poly.length > 2 && pointInPoly(px, py, S.poly)) return "selmove";
