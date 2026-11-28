@@ -1344,7 +1344,7 @@ const Sync = {
     } else if (f) lib.version = f.version;
     await kvPut(libKey, lib);
   },
-  // Neues geteiltes Notizbuch anlegen und für Kolleg:innen freigeben
+  // Neues geteiltes Notizbuch anlegen und für Kollegen freigeben
   async createSpace(name, emails) {
     const ids = await this.ensureFolders();
     const folder = await Drive.json(`${DRIVE}/files?supportsAllDrives=true&fields=id`, { method: "POST", headers: { "Content-Type": "application/json" },
@@ -1578,7 +1578,7 @@ function renderLib() {
   walk("", 0, false);
   sc.append(el("div", { class: "flabel sharedlabel" }, el("span", { text: "Geteilte Notizbücher" }),
     el("button", { class: "ibtn small", title: "Geteiltes Notizbuch anlegen", "aria-label": "Geteiltes Notizbuch anlegen", html: ICON.plus, onclick: () => openDialog({ kind: "newSpace" }) })));
-  if (![...state.folders.values()].some((f) => f.isSpace)) sc.append(el("div", { class: "sharedhint", text: Auth.email ? "Noch keins. Mit + anlegen und Kolleg:innen einladen." : "Nach der Google-Anmeldung verfügbar." }));
+  if (![...state.folders.values()].some((f) => f.isSpace)) sc.append(el("div", { class: "sharedhint", text: Auth.email ? "Noch keins. Mit + anlegen und Kollegen einladen." : "Nach der Google-Anmeldung verfügbar." }));
   walk("", 0, true);
   side.append(el("div", { class: "sidehead" }, el("div", { class: "brand" }, el("i"), "IMH Notizbuch"),
     el("button", { class: "ibtn", title: "Neuer Ordner", "aria-label": "Neuer Ordner", html: ICON.newfolder, disabled: !state.ready, onclick: () => openDialog({ kind: "newFolder" }) })), sc);
