@@ -1669,7 +1669,8 @@ const Sync = {
     const spaces = [];
     for (const f of found) {
       const o = old.get(f.id);
-      const sp = { id: f.id, name: f.appProperties?.spaceName || f.name.replace(/^IMH Notizbuch – /, ""), owned: !!f.ownedByMe, canEdit: f.capabilities?.canEdit !== false, canShare: !!f.capabilities?.canShare, ids: o && o.ids };
+      const sp = { id: f.id, name: f.appProperties?.spaceName || f.name.replace(/^IMH Notizbuch – /, ""), owned: !!f.ownedByMe, canEdit: f.capabilities?.canEdit !== false, canShare: !!f.capabilities?.canShare, ids: o && o.ids,
+        akte: f.appProperties?.akte === "1", cust: f.appProperties?.custFolder || "", custName: f.appProperties?.custName || "", props: f.appProperties || {} };
       if (!sp.ids) sp.ids = { root: f.id, img: await Drive.folder("Bilder", f.id), prev: await Drive.folder("Vorschau", f.id) };
       spaces.push(sp);
     }
@@ -1696,6 +1697,7 @@ const Sync = {
           if (sp) await this.syncLibrary(sids, sp); // Ordnerliste zuerst, damit Notizen in Unterordnern bleiben
           await this.pullNotes(sids, sp);
           await this.pushNotes(sids, sp);
+          if (sp) await this.akte(sp).catch((e) => { if (e && (e.code === "auth" || e.code === "offline")) throw e; });
           await this.syncLibrary(sids, sp);
         } catch (e) { if (sp === "" || e.code === "auth" || e.code === "offline") throw e; if (e.code === "http404") { await Store.del("kv", "spaces").catch(() => {}); } }
       }
@@ -1767,7 +1769,7 @@ const Sync = {
         const cv = await Drive.json(`${DRIVE}/files/${rec.drive.id}?fields=version&supportsAllDrives=true`).catch((e) => { if (e.code === "auth" || e.code === "offline") throw e; return null; });
         if (cv && String(cv.version) !== String(rec.drive.version)) { this.again = true; continue; }
       }
-      const body = JSON.stringify({ v: 3, id: rec.id, title: rec.title, folder: rec.folder || "", created: rec.created, updated: rec.updated, pinned: !!rec.pinned, ...(rec.pd?.length ? { pd: rec.pd } : {}), ...(rec.au?.length ? { au: rec.au } : {}), ...(rec.trashed ? { trashed: rec.trashed } : {}), pages: rec.pages });
+      const body = JSON.stringify({ v: 3, id: rec.id, title: rec.title, folder: rec.folder || "", created: rec.created, updated: rec.updated, pinned: !!rec.pinned, ...(rec.pd?.length ? { pd: rec.pd } : {}), ...(rec.au?.length ? { au: rec.au } : {}), ...(rec.trashed ? { trashed: rec.trashed } : {}), ...(rec.cust ? { cust: true } : {}), ...(rec.by ? { by: rec.by } : {}), pages: rec.pages });
       const res = rec.drive && rec.drive.id ? await Drive.update(rec.drive.id, body, "application/json", { description: rec.title })
         : await Drive.create({ name: "notiz_" + rec.id + ".json", appProperties: { noteId: rec.id }, description: rec.title, parents: [ids.root], mimeType: "application/json" }, body, "application/json");
       const drive = { ...(rec.drive || {}), id: res.id, version: res.version, space: sp, base: { pages: rec.pages.map((p) => p.id), items: Object.fromEntries(rec.pages.map((p) => [p.id, p.items])) } };
@@ -1783,6 +1785,69 @@ const Sync = {
     const f = (await Drive.list(`'${ids.img}' in parents and name='${bg}.jpg' and trashed=false`, "id"))[0]
       || await Drive.create({ name: bg + ".jpg", parents: [ids.img], mimeType: "image/jpeg" }, blob, "image/jpeg");
     await kvPut(key, f.id);
+  },
+  // Kundenakte: Google-Doc + PDFs im internen Notizbuch-Ordner, freigegebene Notizen zusätzlich im Kundenordner
+  akteWarn: {}, akteChecked: {},
+  async akteSafe(space) { // niemand außerhalb der Firma darf den internen Ordner sehen
+    const c = this.akteChecked[space.id]; if (c && Date.now() - c.t < 10 * 60000) return c.ok;
+    const r = await Drive.json(`${DRIVE}/files/${space.id}/permissions?supportsAllDrives=true&fields=permissions(type,emailAddress,domain)`);
+    const own = (Auth.email.split("@")[1] || "").toLowerCase(), okDom = new Set(["imh-hannover.de", "imh-finance.de", "fintera.de", own]);
+    const ext = (r.permissions || []).filter((p) => p.type === "anyone" || (p.type === "domain" && !okDom.has(String(p.domain || "").toLowerCase())) || ((p.type === "user" || p.type === "group") && !okDom.has(String(p.emailAddress || "").split("@")[1]?.toLowerCase())))
+      .map((p) => p.emailAddress || p.domain || "jeder mit Link");
+    this.akteChecked[space.id] = { t: Date.now(), ok: !ext.length };
+    if (ext.length) { const first = !this.akteWarn[space.id]; this.akteWarn[space.id] = ext; if (first) toastLib(`Kundenakte „${space.name}“ NICHT geschrieben: Der Ordner ist extern freigegeben (${ext.slice(0, 3).join(", ")}).`); }
+    else delete this.akteWarn[space.id];
+    return !ext.length;
+  },
+  async akte(spId) {
+    const space = (this.spaces || []).find((x) => x.id === spId); if (!space || !space.akte || !space.canEdit) return;
+    if (!(await this.akteSafe(space))) return;
+    const recs = [];
+    for (const m of await Store.all("meta")) { if (m.deleted || m.tr) continue; const r = await Store.get("notes", m.id); if (!r || r.deleted || r.trashed || r.dirty) { if (r && r.dirty && this.noteSpace(r) === spId) return; continue; } if ((r.drive?.space || "") === spId) recs.push(r); }
+    recs.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+    const pdfName = (r) => `${(r.title || "Notiz").replace(/[\\/:*?"<>|#]/g, "-").slice(0, 80)} [${r.id}].pdf`;
+    const hOf = (r) => hashStr(JSON.stringify([r.title, r.pages]));
+    const fk = "aktef:" + spId; let folder = await kvGet(fk); if (!folder) { folder = await Drive.folder("Kundenakte PDF", spId); await kvPut(fk, folder); }
+    const have = new Map((await Drive.list(`'${folder}' in parents and trashed=false`, "id,name,appProperties")).map((f) => [f.appProperties?.imhNote, f]));
+    const pdfMemo = new Map(), getPdf = async (r) => { if (!pdfMemo.has(r.id)) pdfMemo.set(r.id, (await notePdfFile(r.id, () => {}))?.blob || null); return pdfMemo.get(r.id); };
+    let made = 0, more = false;
+    for (const r of recs) {
+      const h = hOf(r), ex = have.get(r.id); have.delete(r.id);
+      if (ex && ex.appProperties?.h === h) continue;
+      if (made >= 3) { more = true; continue; }
+      const blob = await getPdf(r); if (!blob) continue; made++;
+      const meta = { name: pdfName(r), appProperties: { imhNote: r.id, h } };
+      if (ex) await Drive.update(ex.id, blob, "application/pdf", meta); else await Drive.create({ ...meta, parents: [folder], mimeType: "application/pdf" }, blob, "application/pdf");
+    }
+    for (const [k, f] of have) if (k) await Drive.patchMeta(f.id, { trashed: true }).catch(() => {}); // Notiz gelöscht → PDF entfernen
+    // Für den Kunden freigegebene Notizen in den Kundenordner
+    if (space.cust) {
+      try {
+        const cur = new Map((await Drive.list(`'${space.cust}' in parents and appProperties has { key='imhSpace2' and value='${spId}' } and trashed=false`, "id,name,appProperties")).map((f) => [f.appProperties?.imhNote, f]));
+        for (const r of recs) {
+          const ex = cur.get(r.id); cur.delete(r.id);
+          if (!r.cust) { if (ex) await Drive.patchMeta(ex.id, { trashed: true }); continue; }
+          const h = hOf(r); if (ex && ex.appProperties?.h === h) continue;
+          const blob = await getPdf(r); if (!blob) continue;
+          const meta = { name: `${new Date(r.created || r.updated).toLocaleDateString("de-DE", { year: "numeric", month: "2-digit", day: "2-digit" }).split(".").reverse().join("-")} ${(r.title || "Notiz").replace(/[\\/:*?"<>|#]/g, "-").slice(0, 80)}.pdf`, appProperties: { imhNote: r.id, imhSpace2: spId, h } };
+          if (ex) await Drive.update(ex.id, blob, "application/pdf", meta); else await Drive.create({ ...meta, parents: [space.cust], mimeType: "application/pdf" }, blob, "application/pdf");
+        }
+        for (const [k, f] of cur) if (k) await Drive.patchMeta(f.id, { trashed: true });
+        delete this.akteWarn["c" + spId];
+      } catch (e) { if (e && (e.code === "auth" || e.code === "offline")) throw e; if (!this.akteWarn["c" + spId]) toastLib(`Kundenordner von „${space.name}“ nicht erreichbar – Freigaben für den Kunden wurden nicht aktualisiert.`); this.akteWarn["c" + spId] = [e?.code || "Fehler"]; }
+    }
+    // Google-Doc (HTML wird von Drive umgewandelt)
+    const html = akteHtml(space, recs, folder), h = hashStr(html), name = "Kundenakte Notizbuch – " + space.name;
+    const doc = (await Drive.list(`'${spId}' in parents and appProperties has { key='imhAkte' and value='1' } and trashed=false`, "id,name,appProperties"))[0];
+    if (!doc) await Drive.create({ name, parents: [spId], mimeType: "application/vnd.google-apps.document", appProperties: { imhAkte: "1", h } }, html, "text/html");
+    else if (doc.appProperties?.h !== h || doc.name !== name) await Drive.update(doc.id, html, "text/html", { name, appProperties: { imhAkte: "1", h } });
+    if (more) this.again = true;
+  },
+  async saveSpaceProps(space, patch) {
+    const props = { ...(space.props || {}), imhSpace: "1", spaceName: space.props?.spaceName || space.name, ...patch };
+    await Drive.patchMeta(space.id, { appProperties: props });
+    Object.assign(space, { props, akte: props.akte === "1", cust: props.custFolder || "", custName: props.custName || "" }); await kvPut("spaces", this.spaces);
+    delete this.akteChecked[space.id]; this.soon(300);
   },
   async pushAudio(ids, au) {
     const key = "aud:" + ids.root + ":" + au.id; if (await kvGet(key)) return;
@@ -1901,7 +1966,7 @@ function merge3(local, remote, base) {
     pages.push({ ...metaSrc, id, items });
   }
   const au = [...(remote.au || [])]; for (const a of local.au || []) if (!au.some((x) => x.id === a.id)) au.push(a);
-  return { ...remote, au, trashed: newer.trashed || 0, title: newer.title, folder: newer.folder, pinned: newer.pinned, updated: Math.max(local.updated || 0, remote.updated || 0), pages };
+  return { ...remote, au, cust: !!newer.cust, by: newer.by || "", trashed: newer.trashed || 0, title: newer.title, folder: newer.folder, pinned: newer.pinned, updated: Math.max(local.updated || 0, remote.updated || 0), pages };
 }
 // Änderungen aus Drive in die geöffnete Notiz übernehmen
 function applyToOpen(rec, savedLocal) {
@@ -1925,6 +1990,7 @@ function applyToOpen(rec, savedLocal) {
   });
   if (Array.isArray(rec.pd)) n.pd = rec.pd;
   if (Array.isArray(rec.au)) n.au = rec.au;
+  n.cust = !!rec.cust;
   n.title = rec.title; const ti = $("#note-title"); if (ti) ti.textContent = rec.title;
   n.undo = []; n.redo = []; clearSel(); syncToolbar(); E.layout();
   if (unsaved) markDirtyAll();
@@ -2261,6 +2327,7 @@ function renderDialog() {
     sheet.append(el("h2", { text: f.name }), el("p", { class: "phint", text: sp.owned ? "Du hast dieses Notizbuch angelegt." : "Dieses Notizbuch wurde mit dir geteilt." }),
       el("div", { class: "psub", text: "Mitglieder" }), list,
       sp.canShare !== false ? el("label", {}, "Weitere Personen einladen", mails) : null, sp.canShare !== false ? el("div", { class: "row" }, inv) : null,
+      spaceAkteBox(sp, err),
       el("label", {}, "Farbe (nur auf diesem Gerät)", col.node), err,
       el("p", { class: "phint", text: "Löschen oder Freigaben entziehen geht direkt in Google Drive (Ordner „IMH Notizbuch – " + f.name + "“)." }),
       el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", onclick: closeDialog, text: "Schließen" }),
@@ -2790,7 +2857,7 @@ async function openNote(id, preset, fresh) {
   state.view = "edit";
   state.note = { id, title: rec.title || "Notiz", folder: rec.folder || "", created: rec.created || Date.now(), pinned: !!rec.pinned,
     pages: (rec.pages || []).map((p) => { const pg = newPage(p); pg.items = (p.items || []).map(decodeItem).filter(Boolean); return pg; }),
-    pd: Array.isArray(rec.pd) ? rec.pd : [], au: Array.isArray(rec.au) ? rec.au : [], undo: [], redo: [], loading: false, status: "ok", statusText: Sync.label(), saveTimer: 0, previewTimer: 0, saving: null, removedPages: [], ver: 0, savedVer: 0 };
+    cust: !!rec.cust, pd: Array.isArray(rec.pd) ? rec.pd : [], au: Array.isArray(rec.au) ? rec.au : [], undo: [], redo: [], loading: false, status: "ok", statusText: Sync.label(), saveTimer: 0, previewTimer: 0, saving: null, removedPages: [], ver: 0, savedVer: 0 };
   const n = state.note;
   if (!n.pages.length) n.pages.push(newPage(blankLike(null)));
   n.fresh = new Set(); n.freshBy = rec.chg?.by || "";
@@ -2836,7 +2903,7 @@ function saveNote(n) {
     const ver = n.ver;
     try {
       const old = (await Store.get("notes", n.id)) || {};
-      const rec = { ...old, id: n.id, title: n.title, folder: n.folder || "", created: n.created || Date.now(), pinned: !!n.pinned, pd: n.pd || [], au: n.au || [], updated: Date.now(),
+      const rec = { ...old, id: n.id, title: n.title, folder: n.folder || "", created: n.created || Date.now(), pinned: !!n.pinned, cust: !!n.cust, by: Auth.email || old.by || "", pd: n.pd || [], au: n.au || [], updated: Date.now(),
         pages: n.pages.map((p) => ({ ...pageMetaOf(p), id: p.id, items: p.items.map(encodeCached) })), dirty: true, deleted: false };
       rec.seen = seenOf(rec); delete rec.chg;
       await Store.put("notes", n.id, rec);
@@ -3186,7 +3253,8 @@ function toggleInsertMenu(anchor) {
       tile(IC.list, "To-dos", openTaskList, open),
       tile(ICON.task, "Google-Aufgabe", () => openTaskDialog({ notes: noteRef() })),
       tile(IC.at, "Erwähnen", openMention),
-      tile(IC.deal, "Pipedrive-Deal", openPdAttach, n.pd?.length ? "✓" : 0)),
+      tile(IC.deal, "Pipedrive-Deal", openPdAttach, n.pd?.length ? "✓" : 0),
+      spaceOfFolder(n.folder || "") ? tile(LOCK_ICON, n.cust ? "Für Kunden: ja" : "Für Kunden", openCustShare, n.cust ? "✓" : 0) : null),
     sec("Extras",
       tile(ICON.mic, "Aufnahmen", openAudioList, n.au?.length || 0),
       tile(IC.calc, "RND-Rechner", openRndCalc)),
@@ -3629,6 +3697,95 @@ function openAudioList() {
   sheet.append(el("div", { class: "row" },
     el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }),
     Rec.mr ? null : el("button", { type: "button", class: "btn primary", text: "Neue Aufnahme", onclick: () => { scrim.remove(); Rec.start(); } })));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim);
+}
+
+/* ---------- Kundenakte (für Claude-Projekte) ---------- */
+function akteHtml(space, recs, pdfFolder) {
+  const esc = (t) => String(t ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  const dt = (t) => new Date(t).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const out = [`<html><body><h1>Kundenakte Notizbuch – ${esc(space.name)}</h1>`,
+    `<p><b>INTERN – nicht an den Kunden weitergeben.</b> Dieses Dokument wird von der IMH-Notizbuch-App automatisch erzeugt und bei jeder Änderung überschrieben; bitte nicht von Hand bearbeiten.</p>`,
+    `<p>Enthält alle Notizen des geteilten Notizbuchs „${esc(space.name)}“: getippten Text, To-dos und Eckdaten. Handschrift, Skizzen und Fotos stehen in den PDF-Dateien im Ordner <a href="https://drive.google.com/drive/folders/${pdfFolder}">Kundenakte PDF</a> (Dateiname = Notiztitel).</p>`,
+    `<p>Stand: ${recs.length ? dt(Math.max(...recs.map((r) => r.updated || 0))) : "–"} · ${recs.length} Notiz${recs.length === 1 ? "" : "en"}</p>`];
+  for (const r of recs) {
+    out.push(`<h2>${esc(r.title || "Notiz")}</h2>`);
+    const tplName = (() => { const f = (r.pages || []).map((p) => p.tpl).find((t) => t && t.startsWith("f_")); const k = f && f.split("_")[1]; return k && FORMS[k] ? FORMS[k].name : ""; })();
+    out.push(`<p>Geändert: ${dt(r.updated)}${r.by ? " von " + esc(r.by) : ""} · angelegt: ${dt(r.created || r.updated)} · ${r.pages.length} Seite${r.pages.length === 1 ? "" : "n"}${tplName ? " · Vorlage: " + esc(tplName) : ""} · Für Kunden freigegeben: ${r.cust ? "ja" : "nein (intern)"}<br>PDF: ${esc((r.title || "Notiz").replace(/[\\/:*?"<>|#]/g, "-").slice(0, 80))} [${r.id}].pdf</p>`);
+    if (r.pd?.length) out.push(`<p>Pipedrive-Deal: ${r.pd.map((d) => esc(d.title) + (d.org ? " (" + esc(d.org) + ")" : "")).join("; ")}</p>`);
+    const texts = [], todos = [], ment = []; let ink = 0, photos = 0;
+    r.pages.forEach((p, i) => {
+      if (p.ph) photos++;
+      const pg = newPage(p); pg.items = (p.items || []).map(decodeItem).filter(Boolean);
+      for (const it of pg.items.slice().sort((a, b) => (a.t === 2 && b.t === 2 ? a.y - b.y || a.x - b.x : 0))) {
+        if (it.t === 0) { ink++; continue; }
+        if (it.t !== 2) continue;
+        if (it.box) { const tt = todoText(todoRegion(pg, it)); todos.push(`${it.box.d ? "[erledigt]" : "[offen]"} ${esc(tt.title || "(handschriftlich – siehe PDF)")}${tt.notes ? " – " + esc(tt.notes) : ""} (Seite ${i + 1})`); }
+        else if (it.task) todos.push(`${it.task.done ? "[erledigt]" : "[offen]"} ${esc(it.txt)} – Google Aufgabe (Seite ${i + 1})`);
+        else if (it.mn) ment.push(`@${esc(it.txt)} (Seite ${i + 1})`);
+        else if (it.txt.trim()) texts.push(`<p><i>Seite ${i + 1}:</i> ${esc(it.txt).replace(/\n/g, "<br>")}</p>`);
+      }
+    });
+    if (texts.length) out.push("<h3>Getippter Text</h3>", ...texts);
+    if (todos.length) out.push("<h3>To-dos</h3><ul>" + todos.map((t) => `<li>${t}</li>`).join("") + "</ul>");
+    if (ment.length) out.push("<h3>Erwähnungen</h3><ul>" + ment.map((t) => `<li>${t}</li>`).join("") + "</ul>");
+    const extra = [ink ? "handschriftliche Inhalte (im PDF lesen)" : "", photos ? photos + " Foto(s)" : "", r.au?.length ? r.au.length + " Sprachaufnahme(n)" : ""].filter(Boolean);
+    if (extra.length) out.push(`<p>Außerdem: ${extra.join(" · ")}</p>`);
+  }
+  out.push("</body></html>"); return out.join("\n");
+}
+// Drive-Ordner wählen (z. B. Kundenordner)
+// Einstellungen eines geteilten Notizbuchs: Kundenakte für Claude, Kundenordner
+function spaceAkteBox(sp, err) {
+  if (!sp.id || sp.canEdit === false) return null;
+  const box = el("div", { class: "secsec aktebox" });
+  const fail = (e) => { err.hidden = false; err.textContent = navigator.onLine === false ? "Offline – bitte später erneut." : "Speichern fehlgeschlagen (" + (e?.code || "Fehler") + ")."; };
+  const draw = () => {
+    const sw = el("input", { type: "checkbox", checked: !!sp.akte, onchange: async () => { sw.disabled = true; try { await Sync.saveSpaceProps(sp, { akte: sw.checked ? "1" : "0" }); } catch (e) { fail(e); } draw(); } });
+    const warn = Sync.akteWarn[sp.id];
+    box.replaceChildren(...[el("div", { class: "psub", text: "Kundenprojekt" }),
+      el("label", { class: "toggle menutoggle", style: "padding:4px 0" }, el("span", { text: "Kundenakte für Claude führen" }), sw),
+      el("p", { class: "phint", text: sp.akte ? `Aktiv: In diesem Notizbuch-Ordner liegt das Google-Doc „Kundenakte Notizbuch – ${sp.name}“ samt PDF-Ordner. Rein intern.` : "Schreibt alle Notizen dieses Notizbuchs automatisch in ein internes Google-Doc, das Claude im Kundenprojekt mitliest." }),
+      warn ? el("p", { class: "phint", style: "color:var(--danger)", text: "Achtung: Dieser Ordner ist extern freigegeben (" + warn.join(", ") + ") – die Kundenakte wird deshalb nicht geschrieben." }) : null,
+      el("div", { class: "row split", style: "align-items:center" }, el("span", { class: "phint", text: sp.cust ? "Kundenordner: " + sp.custName : "Kein Kundenordner gewählt" }),
+        el("span", { class: "row" },
+          sp.cust ? el("button", { type: "button", class: "btn ghost small", text: "Entfernen", onclick: async () => { try { await Sync.saveSpaceProps(sp, { custFolder: "", custName: "" }); } catch (e) { fail(e); } draw(); } }) : null,
+          el("button", { type: "button", class: "btn small", text: sp.cust ? "Ändern" : "Kundenordner wählen", onclick: () => openFolderPicker("Kundenordner wählen", "Der mit dem Kunden geteilte Ordner. Dorthin kommen nur Notizen, bei denen „Für Kunden freigeben“ eingeschaltet ist.", async (f) => { try { await Sync.saveSpaceProps(sp, { custFolder: f.id, custName: f.name }); } catch (e) { fail(e); } draw(); }) })))].filter(Boolean));
+  };
+  draw(); return box;
+}
+function openFolderPicker(title, hint, onPick) {
+  const q = el("input", { type: "search", placeholder: "Ordnername suchen …", autocomplete: "off" });
+  const list = el("div", { class: "pdlist drvlist" }, el("p", { class: "phint", text: "Bitte Ordnernamen eingeben (mind. 2 Zeichen)." }));
+  let seq = 0, timer = 0;
+  q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(async () => {
+    const t = q.value.trim().replace(/['\\]/g, ""); if (t.length < 2) return; const my = ++seq;
+    try {
+      const r = await Drive.json(`${DRIVE}/files?q=${encodeURIComponent(`mimeType='application/vnd.google-apps.folder' and trashed=false and name contains '${t}'`)}&pageSize=30&fields=files(id,name,driveId,parents)&supportsAllDrives=true&includeItemsFromAllDrives=true&corpora=allDrives`);
+      if (my !== seq) return; const fs = (r.files || []).filter((f) => !/^IMH Notizbuch/.test(f.name) && !["Bilder", "Vorschau", "Aufnahmen", "Kundenakte PDF"].includes(f.name));
+      list.replaceChildren(...(fs.length ? fs.map((f) => el("button", { type: "button", class: "pdrow drvrow", onclick: () => { scrim.remove(); onPick(f); } }, el("span", { class: "drvic", html: DRIVE_ICON }), el("span", { class: "drvt" }, el("b", { text: f.name }), el("span", { text: f.driveId ? "geteilte Ablage" : "Meine Ablage / freigegeben" })))) : [el("p", { class: "phint", text: "Kein Ordner gefunden." })]));
+    } catch (e) { if (my === seq) list.replaceChildren(el("p", { class: "phint", style: "color:var(--danger)", text: "Drive nicht erreichbar (" + (e?.code || "Fehler") + ")." })); }
+  }, 300); });
+  const sheet = el("div", { class: "sheet pdsheet" }, el("h2", { text: title }), el("p", { class: "phint", text: hint }), q, list,
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() })));
+  const scrim = el("div", { class: "scrim", style: "z-index:60", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim); setTimeout(() => q.focus(), 60);
+}
+// Schalter „Für Kunden freigeben“ an der offenen Notiz
+function openCustShare() {
+  const n = state.note; if (!n) return;
+  const spId = spaceOfFolder(n.folder || ""), space = (Sync.spaces || []).find((x) => x.id === spId);
+  const sheet = el("div", { class: "sheet" }, el("h2", { text: "Für Kunden freigeben" }));
+  if (!space) sheet.append(el("p", { class: "phint", text: "Diese Notiz liegt nicht in einem geteilten Kunden-Notizbuch. Verschiebe sie zuerst in das Notizbuch des Kunden." }));
+  else if (!space.cust) sheet.append(el("p", { class: "phint", text: `Für „${space.name}“ ist noch kein Kundenordner festgelegt. In der Übersicht lange auf das Notizbuch drücken → „Kundenordner wählen“.` }));
+  else {
+    const sw = el("input", { type: "checkbox", checked: !!n.cust, onchange: () => { n.cust = sw.checked; markDirtyAll(); info(); } });
+    const st = el("p", { class: "phint" });
+    const info = () => { st.textContent = n.cust ? `Diese Notiz wird als PDF in den Kundenordner „${space.custName}“ gelegt und bei Änderungen aktualisiert. Der Kunde kann sie dort lesen.` : `Intern. Die Notiz steht nur in der Kundenakte für Claude – nicht im Kundenordner „${space.custName}“. Eine bereits abgelegte PDF wird dort wieder entfernt.`; st.style.color = n.cust ? "var(--danger)" : ""; };
+    info(); sheet.append(el("label", { class: "toggle menutoggle", style: "padding:6px 0" }, el("span", { text: "Notiz für den Kunden sichtbar machen" }), sw), st);
+  }
+  sheet.append(el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() })));
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
   document.body.append(scrim);
 }
