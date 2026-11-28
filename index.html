@@ -512,6 +512,31 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)!
 .toggle input::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .18s var(--ease)}
 .toggle input:checked{background:var(--accent)}
 .toggle input:checked::after{transform:translateX(14px)}
+/* Kopfzeile: ruhiger Titel, dezenter Speicherstatus */
+.titlebox{flex-direction:row!important;align-items:center;gap:2px}
+.titlebtn{border:0;background:none;padding:6px 8px;border-radius:10px;font-family:var(--f-display);font-weight:600;font-size:1.15rem;letter-spacing:-.005em;color:var(--fg);min-width:0;max-width:min(52vw,460px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;cursor:pointer}
+.titlebtn:hover{background:color-mix(in srgb,var(--accent) 7%,transparent)}
+.titlebox .status{margin:0;padding:0;width:30px;height:30px;border:0;background:none;display:grid;place-items:center;flex:none;color:color-mix(in srgb,var(--muted) 70%,transparent);border-radius:50%}
+.titlebox .status i{width:auto;height:auto;background:none;border-radius:0;display:grid;place-items:center}
+.titlebox .status .stx{display:none}
+.titlebox .status .ck{opacity:1}
+.titlebox .status.busy{color:color-mix(in srgb,var(--muted) 85%,transparent)}
+.titlebox .status.busy .ck{opacity:0}
+.titlebox .status.busy svg{animation:sbreath 1.2s ease-in-out infinite}
+.titlebox .status.local .ck{opacity:0}
+.titlebox .status.err{color:var(--danger)}
+.titlebox .status.err .ck{opacity:0}
+@keyframes sbreath{50%{opacity:.35}}
+#t-more{display:none}
+.menutoggle{justify-content:space-between;padding:6px 12px;color:var(--fg);font-size:.95rem;font-weight:600}
+@media (max-width:900px){
+  .wideonly{display:none!important}
+  #t-more{display:inline-flex}
+  .trow.acts{overflow:visible}
+  .tbar .trow.top{flex-wrap:nowrap}
+  .titlebox{flex:1 1 auto}
+}
+@media (max-width:520px){ #t-page,#t-share,#t-pages,.trow.acts > .sep{display:none!important} .titlebtn{font-size:1.05rem;padding:6px 4px} .tbar .trow.top{gap:2px} .trow.acts{gap:2px} }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 
@@ -1252,8 +1277,25 @@ function paintPage(ctx, pg, s, o = {}) {
   } else drawTemplate(ctx, pg, s, v, o);
   const vis = (it) => { const b = bbox(it); return !(b[2] < v[0] || b[0] > v[2] || b[3] < v[1] || b[1] > v[3]); };
   PAINT_PG = pg;
+  if (o.fast && inkWeight(pg) > 9000) { const ink = inkCache(pg, o.fast); ctx.drawImage(ink.c, 0, 0, w, h); return; }
   for (const it of pg.items) { if (o.hide && o.hide.has(it)) continue; if (vis(it)) drawItem(ctx, it, s); }
   if (o.extra) for (const it of o.extra) if (vis(it)) drawItem(ctx, it, s);
+}
+
+// Tinten-Puffer: nur für sehr volle Seiten, damit Zoomen auch dort flüssig bleibt
+const inkKey = (pg) => pg.items.length + ":" + (pg.items[0] ? encodeCached(pg.items[0]).length : 0) + ":" + (pg.items.length ? encodeCached(pg.items[pg.items.length - 1]) : "");
+function inkWeight(pg) {
+  const k = pg.items.length + ":" + (pg.items[pg.items.length - 1] ? encodeCached(pg.items[pg.items.length - 1]).length : 0);
+  if (pg._iw && pg._iw.k === k) return pg._iw.v;
+  let v = 0; for (const it of pg.items) v += it.p ? it.p.length / 3 : 20;
+  pg._iw = { k, v }; return v;
+}
+function inkCache(pg, scale) {
+  const key = inkKey(pg), sc = Math.min(Math.max(scale, 1), 4096 / PW, Math.sqrt(16e6 / (PW * pg.h)));
+  if (pg._ink && pg._ink.key === key && pg._ink.sc >= sc * 0.6) return pg._ink;
+  const c = document.createElement("canvas"); c.width = Math.round(PW * sc); c.height = Math.round(pg.h * sc);
+  const g = c.getContext("2d"); PAINT_PG = pg; for (const it of pg.items) drawItem(g, it, sc);
+  return (pg._ink = { key, sc, c });
 }
 
 /* ---------- Hintergrundbilder (Lazy-Loading mit kleinem Cache) ---------- */
@@ -1790,7 +1832,7 @@ function applyToOpen(rec, savedLocal) {
   });
   if (Array.isArray(rec.pd)) n.pd = rec.pd;
   if (Array.isArray(rec.au)) n.au = rec.au;
-  n.title = rec.title; const ti = $("#note-title"); if (ti && document.activeElement !== ti) ti.value = rec.title;
+  n.title = rec.title; const ti = $("#note-title"); if (ti) ti.textContent = rec.title;
   n.undo = []; n.redo = []; clearSel(); syncToolbar(); E.layout();
   if (unsaved) markDirtyAll();
   if (rec.chg) { n.fresh = n.fresh || new Set(); for (const p of rec.pages) for (const x of p.items) if (!before.has(x)) n.fresh.add(x); n.freshBy = rec.chg.by; if (n.fresh.size) freshBar(); }
@@ -2462,7 +2504,7 @@ function markDirtyAll() { const n = state.note; if (!n) return; n.ver = (n.ver |
 function backupSoon(n) { n.ver = (n.ver || 0) + 1; clearTimeout(n.saveTimer); n.saveTimer = setTimeout(() => saveNote(n), 300); }
 function setStatus(kind, text, n = state.note) {
   if (!n || n !== state.note) return; n.status = kind; n.statusText = text;
-  const s = $("#status"); if (s) { s.className = "status" + (kind === "busy" ? " busy" : kind === "err" ? " err" : ""); s.lastChild.textContent = text; }
+  const s = $("#status"); if (s) { s.className = "status" + (kind === "busy" ? " busy" : kind === "err" ? " err" : "") + (/Nur auf|Offline/.test(text) ? " local" : ""); s.lastChild.textContent = text; s.title = text; }
 }
 const encCache = new WeakMap();
 const encodeCached = (it) => { let e = encCache.get(it); if (e === undefined) { e = encodeItem(it); encCache.set(it, e); } return e; };
@@ -2503,14 +2545,15 @@ async function renderPreview(pg) {
 /* ================= Editor: Werkzeugleiste ================= */
 function renderEditor() {
   const n = state.note; const app = $("#app"); app.replaceChildren();
-  const titleIn = el("input", { class: "titlein", id: "note-title", value: n.title, "aria-label": "Titel",
-    onchange: () => { n.title = titleIn.value.trim() || "Notiz"; n.metaDirty = true; n.ver++; backupSoon(n); setStatus("busy", "Ungespeichert"); saveNote(n); } });
+  const titleIn = el("button", { type: "button", class: "titlebtn", id: "note-title", title: "Umbenennen", "aria-label": "Titel: " + n.title + " – umbenennen", text: n.title, onclick: () => renameNote() });
+  const CLOUD = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h10.5a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.4 9.1 4.5 4.5 0 0 0 7 18z"/><path class="ck" d="M9.5 13.2l1.8 1.8 3.4-3.6"/></svg>';
   const tb = (id, title, html, onclick) => el("button", { class: "tool", id, title, "aria-label": title, html, onclick });
   const bar = el("div", { class: "tbar", role: "toolbar" },
     // Reihe 1: Notiz – Titel, Rückgängig, Seiten, Teilen, Zoom
     el("div", { class: "trow top" },
       tb("t-back", "Zur Bibliothek", ICON.back, closeNote),
-      el("div", { class: "titlebox" }, titleIn, el("span", { class: "status", id: "status" }, el("i"), document.createTextNode(n.statusText || "Gespeichert"))),
+      el("div", { class: "titlebox" }, titleIn,
+        el("button", { type: "button", class: "status", id: "status", title: n.statusText || "Gespeichert", "aria-label": "Speicherstatus", onclick: (e) => toast(e.currentTarget.title, 2500) }, el("i", { html: CLOUD }), el("span", { class: "stx", text: n.statusText || "Gespeichert" }))),
       el("div", { class: "trow acts" },
         tb("t-undo", "Rückgängig", ICON.undo, undo),
         tb("t-redo", "Wiederholen", ICON.redo, redo),
@@ -2519,13 +2562,14 @@ function renderEditor() {
         tb("t-pages", "Seitenübersicht", ICON.pages, () => openPageOverview()),
         tb("t-page", "Seitenvorlage und Papierfarbe", ICON.tpl, (e) => openToolPanel("page", e.currentTarget)),
         tb("t-share", "Als PDF teilen", ICON.share, () => exportNotePdf(state.note.id)),
-        el("span", { class: "sep" }),
-        el("button", { class: "tool", id: "t-zout", title: "Verkleinern", "aria-label": "Verkleinern", text: "−", style: "font-size:1.4rem", onclick: () => E.zoomBy(1 / 1.4) }),
-        el("button", { class: "tool wide", id: "t-zoom", title: "Auf Seitenbreite", "aria-label": "Auf Seitenbreite zoomen", text: "100 %", onclick: () => E.zoomFit() }),
-        el("button", { class: "tool", id: "t-zin", title: "Vergrößern", "aria-label": "Vergrößern", text: "+", style: "font-size:1.3rem", onclick: () => E.zoomBy(1.4) }),
-        el("label", { class: "toggle", title: "Aktiv: nur der Stift schreibt, ein Finger verschiebt. Aus: ein Finger schreibt, zwei Finger zoomen/verschieben." },
+        tb("t-more", "Weitere Funktionen", '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>', (e) => toggleMoreMenu(e.currentTarget)),
+        el("span", { class: "sep wideonly" }),
+        el("button", { class: "tool wideonly", id: "t-zout", title: "Verkleinern", "aria-label": "Verkleinern", text: "−", style: "font-size:1.4rem", onclick: () => E.zoomBy(1 / 1.4) }),
+        el("button", { class: "tool wide wideonly", id: "t-zoom", title: "Auf Seitenbreite", "aria-label": "Auf Seitenbreite zoomen", text: "100 %", onclick: () => E.zoomFit() }),
+        el("button", { class: "tool wideonly", id: "t-zin", title: "Vergrößern", "aria-label": "Vergrößern", text: "+", style: "font-size:1.3rem", onclick: () => E.zoomBy(1.4) }),
+        el("label", { class: "toggle wideonly", title: "Aktiv: nur der Stift schreibt, ein Finger verschiebt. Aus: ein Finger schreibt, zwei Finger zoomen/verschieben." },
           el("input", { type: "checkbox", id: "pen-only", checked: state.penOnly, onchange: (e) => { state.penOnly = e.target.checked; penOnlyAuto = false; savePrefs(); } }), "Nur Stift"),
-        tb("t-min", "Leiste ausblenden (Vollbild)", ICON.collapse, () => setBarMin(true)))),
+        el("button", { class: "tool wideonly", id: "t-min", title: "Leiste ausblenden (Vollbild)", "aria-label": "Leiste ausblenden (Vollbild)", html: ICON.collapse, onclick: () => setBarMin(true) }))),
     // Reihe 2: Schreibwerkzeuge, Farben, Breite
     el("div", { class: "trow tools" },
       tb("t-pen", "Stift (nochmal tippen: Einstellungen)", ICON.pen, (e) => toolClick("pen", e.currentTarget)),
@@ -2758,6 +2802,34 @@ function clearCurrentPage() {
   const removed = pg.items.map((item, idx) => ({ idx, item })).reverse();
   pg.items = [];
   pushOp({ page: pg.id, removed, added: [] }); markDirty(pg); E.requestDraw();
+}
+function renameNote() {
+  const n = state.note; if (!n) return;
+  const inp = el("input", { value: n.title, autocomplete: "off", "aria-label": "Titel" });
+  const done = () => { const t = inp.value.trim() || "Notiz"; scrim.remove(); if (t === n.title) return; n.title = t; n.metaDirty = true; n.ver++; const b = $("#note-title"); if (b) b.textContent = t; backupSoon(n); setStatus("busy", "Speichere …"); saveNote(n); };
+  const sheet = el("form", { class: "sheet", onsubmit: (e) => { e.preventDefault(); done(); } }, el("h2", { text: "Notiz umbenennen" }), inp,
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), el("button", { class: "btn primary", text: "Speichern" })));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim); setTimeout(() => { inp.focus(); inp.select(); }, 60);
+}
+// Auf schmalen Geräten: Zoom, Nur-Stift und Vollbild im Mehr-Menü
+function toggleMoreMenu(anchor) {
+  if ($("#moremenu")) { closePops(); return; } closePops();
+  const go = (fn) => () => { menu.remove(); fn(); };
+  const sw = el("input", { type: "checkbox", checked: state.penOnly, onchange: (e) => { state.penOnly = e.target.checked; penOnlyAuto = false; savePrefs(); const po = $("#pen-only"); if (po) po.checked = state.penOnly; } });
+  const menu = el("div", { class: "menu", id: "moremenu", role: "menu" },
+    el("label", { class: "toggle menutoggle" }, el("span", { text: "Nur Stift schreibt" }), sw),
+    el("hr"),
+    el("button", { onclick: go(() => E.zoomFit()) }, el("span", { html: ICON.expand }), "Auf Seitenbreite zoomen"),
+    el("button", { onclick: go(() => E.zoomBy(1.4)) }, el("span", { text: "+", class: "mnicon" }), "Vergrößern"),
+    el("button", { onclick: go(() => E.zoomBy(1 / 1.4)) }, el("span", { text: "−", class: "mnicon" }), "Verkleinern"),
+    el("hr"),
+    el("button", { onclick: go(() => openPageOverview()) }, el("span", { html: ICON.pages }), "Seitenübersicht"),
+    el("button", { onclick: () => { menu.remove(); openToolPanel("page", anchor); } }, el("span", { html: ICON.tpl }), "Seitenvorlage & Papier"),
+    el("button", { onclick: go(() => exportNotePdf(state.note.id)) }, el("span", { html: ICON.share }), "Als PDF teilen"),
+    el("button", { onclick: go(() => renameNote()) }, el("span", { html: ICON.text }), "Umbenennen"),
+    el("button", { onclick: go(() => setBarMin(true)) }, el("span", { html: ICON.collapse }), "Vollbild (Leiste ausblenden)"));
+  openPop(anchor, menu);
 }
 function toggleInsertMenu(anchor) {
   if ($("#insmenu")) { closePops(); return; } closePops();
@@ -3964,9 +4036,7 @@ E.requestDraw = function (fast) {
 };
 E.takeSnap = function () {
   if (E.raf) { cancelAnimationFrame(E.raf); E.raf = 0; E.draw(); } // ausstehendes scharfes Bild zuerst zeichnen
-  const c = document.createElement("canvas"); c.width = E.cv.width; c.height = E.cv.height;
-  c.getContext("2d").drawImage(E.cv, 0, 0);
-  E.snap = { c, z: E.z, ox: E.ox, oy: E.oy };
+  E.snap = { z: E.z, ox: E.ox, oy: E.oy }; // Geste läuft (kein Standbild mehr – es wird jedes Bild echt gezeichnet)
 };
 E.endFast = function () { clearTimeout(E.settle); if (!E.snap || E.hold) return; E.snap = null; if (E.raf) { cancelAnimationFrame(E.raf); E.raf = 0; } E.draw(); E.maybeAppend(); };
 E.overscroll = () => { const vh = E.H / E.z, normalMax = Math.max(0, E.totalH + 60 / E.z - vh); return (E.oy - normalMax) / vh; }; // wie weit über das normale Ende hinausgezogen
@@ -3990,22 +4060,16 @@ E.draw = function () {
   ctx.fillStyle = E.deskColor; ctx.fillRect(0, 0, E.W, E.H);
   if (n.loading) return;
   const vx0 = E.ox, vx1 = E.ox + E.W / z, vy0 = E.oy, vy1 = E.oy + E.H / z;
-  if (E.snap) {
-    let built = 0, missing = false;
+  if (E.snap) { // Zoomen/Verschieben: Papier, Raster und Tinte als Vektor – durchgehend scharf
     for (const pg of n.pages) {
       if (pg.y + pg.h < vy0 || pg.y > vy1) continue;
       const sx = (0 - E.ox) * z, sy = (pg.y - E.oy) * z;
       pageShadow(ctx, sx, sy, PW * z, pg.h * z);
-      ctx.fillStyle = pg.paper || "#fffdf9"; ctx.fillRect(sx, sy, PW * z, pg.h * z);
-      let th = pg.thumb;
-      if (!th) { if (built < 2) { th = buildThumb(pg); built++; } else missing = true; }
-      if (th) ctx.drawImage(th, sx, sy, PW * z, pg.h * z);
+      ctx.save(); ctx.beginPath(); ctx.rect(sx, sy, PW * z, pg.h * z); ctx.clip(); ctx.translate(sx, sy);
+      paintPage(ctx, pg, z, { px: { d, sx, sy }, view: [vx0, vy0 - pg.y, vx1, vy1 - pg.y], fast: d * z });
+      ctx.restore();
     }
-    const S = E.snap, k = z / S.z;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(S.c, (S.ox - E.ox) * z * d, (S.oy - E.oy) * z * d, S.c.width * k, S.c.height * k);
-    ctx.setTransform(d, 0, 0, d, 0, 0);
-    if (missing && !E.raf) E.raf = requestAnimationFrame(() => { E.raf = 0; E.draw(); });
+    drawSelOverlay(ctx); drawMeasureSel(ctx); drawRuler(ctx);
   } else {
     for (const pg of n.pages) {
       if (pg.y + pg.h < vy0 || pg.y > vy1) continue;
