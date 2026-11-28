@@ -719,7 +719,7 @@ const RND_EL = [["Dach inkl. Wärmedämmung", 4, [4, 3, 2, 1]], ["Fenster / Auß
 const RND_GND = [["Ein-/Zweifamilienhaus, MFH, ETW, Mischnutzung", 80], ["Geschäftshaus, Büro, Bank", 60], ["Einzelgarage", 60], ["Kindergarten, Schule, Wohn-/Pflegeheim, Kaufhaus", 50], ["Hotel, Gaststätte, Betriebs-/Lagergebäude, Tiefgarage", 40], ["Verbrauchermarkt, Autohaus, Landwirtschaft", 30]];
 function rndGrade(p) { return p < 2 ? "nicht modernisiert" : p < 6 ? "kleine Modernisierungen im Rahmen der Instandhaltung" : p < 11 ? "mittlerer Modernisierungsgrad" : p < 18 ? "überwiegend modernisiert" : "umfassend modernisiert"; }
 function rndCalc(bj, year, gnd, pts) {
-  const ga = year - bj; if (!(bj > 1000) || !(gnd > 0) || ga < 0) return null;
+  const ga = year - bj; if (!(bj > 1000) || !(year > 1000) || !(gnd > 0) || !(ga >= 0)) return null;
   const p = Math.max(0, Math.min(20, pts || 0)), i = Math.floor(p), f = p - i, A = RND_T[i], B = RND_T[Math.min(20, i + 1)];
   const [a, b, c, thr] = A.map((v, k) => v + (B[k] - v) * f), rel = ga / gnd * 100;
   const formula = rel >= thr, raw = formula ? a * ga * ga / gnd - b * ga + c * gnd : gnd - ga;
@@ -1399,6 +1399,7 @@ const Sync = {
       const spaces = await this.discoverSpaces();
       for (const [sp, sids] of [["", ids], ...spaces.map((s) => [s.id, s.ids])]) {
         try {
+          if (sp) await this.syncLibrary(sids, sp); // Ordnerliste zuerst, damit Notizen in Unterordnern bleiben
           await this.pullNotes(sids, sp);
           await this.pushNotes(sids, sp);
           await this.syncLibrary(sids, sp);
@@ -1420,11 +1421,13 @@ const Sync = {
     const files = await Drive.list(`'${ids.root}' in parents and trashed=false and name contains 'notiz_'`);
     const remote = new Map(files.map((f) => [f.name.replace(/^notiz_|\.json$/g, ""), f]));
     for (const [nid, f] of remote) {
-      const local = await Store.get("notes", nid);
+      let local = await Store.get("notes", nid);
       if (local && local.drive && local.drive.id === f.id && String(local.drive.version) === String(f.version)) continue;
       if (local && local.drive && local.drive.id && local.drive.id !== f.id) continue; // liegt bereits in einem anderen Notizbuch
       const rr = await (await Drive.download(f.id)).json();
       if (!rr || !rr.id || !Array.isArray(rr.pages)) continue;
+      if (state.note && state.note.id === nid && state.note.ver !== state.note.savedVer) await saveNote(state.note);
+      local = await Store.get("notes", nid); // frisch lesen: während des Downloads kann gespeichert worden sein
       if (sp && !(rr.folder && state.folders.has(rr.folder))) rr.folder = spaceFolderId(sp);
       const base = { pages: rr.pages.map((p) => p.id), items: Object.fromEntries(rr.pages.map((p) => [p.id, p.items || []])) };
       let rec;
@@ -1433,7 +1436,7 @@ const Sync = {
       rec.drive = { ...(local && local.drive), id: f.id, version: f.version, base, space: sp };
       await Store.put("notes", nid, rec); const m = metaOf(rec); await Store.put("meta", nid, m); this.changed = true;
       if (rec.deleted) state.notes.delete(nid); else state.notes.set(nid, m);
-      if (state.note && state.note.id === nid) applyToOpen(rec);
+      if (state.note && state.note.id === nid) applyToOpen(rec, local);
       else if (!rec.deleted) { const n = { id: nid, pages: rec.pages.slice(0, 1).map((p) => { const pg = newPage(p); pg.items = (p.items || []).map(decodeItem).filter(Boolean); return pg; }) }; makeThumb(n); }
     }
     // in Drive gelöschte Notizen dieses Notizbuchs auch hier entfernen (nur wenn hier nichts Ungespeichertes wartet)
@@ -1449,7 +1452,10 @@ const Sync = {
       const target = rec.deleted ? (rec.drive ? rec.drive.space || "" : this.noteSpace(rec)) : this.noteSpace(rec);
       if (target !== sp) continue;
       if (!m.dirty) { // Vorschaubilder für übernommene/fremde Notizen nachreichen
-        if (!rec.deleted && rec.drive && rec.drive.id && !(rec.drive.prev && Object.keys(rec.drive.prev).length)) { await this.pushPreviews(ids, rec); await Store.put("notes", m.id, rec); }
+        if (!rec.deleted && rec.drive && rec.drive.id && !(rec.drive.prev && Object.keys(rec.drive.prev).length)) {
+          await this.pushPreviews(ids, rec);
+          const fresh = await Store.get("notes", m.id); if (fresh && fresh.drive && fresh.drive.id === rec.drive.id) { fresh.drive.prev = rec.drive.prev; await Store.put("notes", m.id, fresh); }
+        }
         continue;
       }
       const stamp = rec.updated;
@@ -1457,18 +1463,22 @@ const Sync = {
       if (rec.deleted) { await trashOld(); await Store.del("notes", m.id); await Store.del("meta", m.id); await LS.delBlob("thumb:" + m.id); state.notes.delete(m.id); continue; }
       if (rec.drive && rec.drive.id && (rec.drive.space || "") !== sp) { await trashOld(); rec.drive = null; } // in ein anderes Notizbuch verschoben
       for (const p of rec.pages) if (isLocalId(p.bg) || isAssetId(p.bg)) await this.pushImage(ids, p.bg, sp);
+      if (rec.drive && rec.drive.id && rec.drive.version) { // hat jemand anderes inzwischen gespeichert? Dann erst zusammenführen
+        const cv = await Drive.json(`${DRIVE}/files/${rec.drive.id}?fields=version&supportsAllDrives=true`).catch((e) => { if (e.code === "auth" || e.code === "offline") throw e; return null; });
+        if (cv && String(cv.version) !== String(rec.drive.version)) { this.again = true; continue; }
+      }
       const body = JSON.stringify({ v: 3, id: rec.id, title: rec.title, folder: rec.folder || "", created: rec.created, updated: rec.updated, pinned: !!rec.pinned, pages: rec.pages });
       const res = rec.drive && rec.drive.id ? await Drive.update(rec.drive.id, body, "application/json", { description: rec.title })
         : await Drive.create({ name: "notiz_" + rec.id + ".json", appProperties: { noteId: rec.id }, description: rec.title, parents: [ids.root], mimeType: "application/json" }, body, "application/json");
-      const cur = (await Store.get("notes", m.id)) || rec;
-      cur.drive = { ...(rec.drive || {}), id: res.id, version: res.version, space: sp, base: { pages: rec.pages.map((p) => p.id), items: Object.fromEntries(rec.pages.map((p) => [p.id, p.items])) } };
-      if (cur.updated === stamp) cur.dirty = false;
-      await this.pushPreviews(ids, cur);
+      const drive = { ...(rec.drive || {}), id: res.id, version: res.version, space: sp, base: { pages: rec.pages.map((p) => p.id), items: Object.fromEntries(rec.pages.map((p) => [p.id, p.items])) } };
+      await this.pushPreviews(ids, { ...rec, drive });
+      const cur = (await Store.get("notes", m.id)) || rec; // erst nach allen Netzwerk-Wartezeiten lesen
+      cur.drive = drive; cur.dirty = cur.updated !== stamp;
       await Store.put("notes", m.id, cur); const nm = metaOf(cur); await Store.put("meta", m.id, nm); state.notes.set(m.id, nm); this.changed = true;
     }
   },
   async pushImage(ids, bg, sp) {
-    const key = "img:" + (sp ? sp + ":" : "") + bg; if (await kvGet(key)) return;
+    const key = "img:" + ids.img + ":" + bg; if (await kvGet(key)) return;
     const blob = await LS.getBlob(bg); if (!blob) return; // Bild liegt nur auf einem anderen Gerät
     const f = (await Drive.list(`'${ids.img}' in parents and name='${bg}.jpg' and trashed=false`, "id"))[0]
       || await Drive.create({ name: bg + ".jpg", parents: [ids.img], mimeType: "image/jpeg" }, blob, "image/jpeg");
@@ -1578,9 +1588,16 @@ function merge3(local, remote, base) {
   return { ...remote, title: newer.title, folder: newer.folder, pinned: newer.pinned, updated: Math.max(local.updated || 0, remote.updated || 0), pages };
 }
 // Änderungen aus Drive in die geöffnete Notiz übernehmen
-function applyToOpen(rec) {
+function applyToOpen(rec, savedLocal) {
   const n = state.note; if (!n || n.id !== rec.id) return;
   if (rec.deleted) { toast("Diese Notiz wurde auf einem anderen Gerät gelöscht.", 6000); return; }
+  commitText();
+  const unsaved = n.ver !== n.savedVer;
+  if (unsaved) { // seit dem letzten Speichern Gezeichnetes nicht verwerfen
+    const mem = { updated: Date.now(), title: n.title, folder: n.folder, pinned: n.pinned, pages: n.pages.map((p) => ({ ...pageMetaOf(p), id: p.id, items: p.items.map(encodeCached) })) };
+    const b = savedLocal ? { pages: savedLocal.pages.map((p) => p.id), items: Object.fromEntries(savedLocal.pages.map((p) => [p.id, p.items || []])) } : null;
+    rec = merge3(mem, rec, b);
+  }
   const cur = new Map(n.pages.map((p) => [p.id, p]));
   n.pages = rec.pages.map((p) => {
     const pg = cur.get(p.id) || newPage(p);
@@ -1591,6 +1608,7 @@ function applyToOpen(rec) {
   });
   n.title = rec.title; const ti = $("#note-title"); if (ti && document.activeElement !== ti) ti.value = rec.title;
   n.undo = []; n.redo = []; clearSel(); syncToolbar(); E.layout();
+  if (unsaved) markDirtyAll();
 }
 window.addEventListener("online", () => Sync.soon(500));
 setInterval(() => { if (Auth.email && document.visibilityState === "visible") Sync.run(); }, 90000);
@@ -2824,7 +2842,7 @@ function placeTaskChip(anchor, task, title) {
 }
 function setTaskDone(pg, it, done) {
   if (!pg.items.includes(it)) return;
-  it.task = { ...it.task, done }; bboxCache.delete?.(it); markDirty(pg); E.requestDraw();
+  it.task = { ...it.task, done }; encCache.delete(it); markDirty(pg); E.requestDraw();
 }
 async function openTaskInfo(pg, it) {
   const T = it.task, url = `${TASKS}/lists/${encodeURIComponent(T.l)}/tasks/${encodeURIComponent(T.id)}`;
@@ -3135,6 +3153,7 @@ E.maybeAppend = function () {
 E.holdStart = () => { E.hold = true; clearTimeout(E.settle); };
 E.holdEnd = () => { E.hold = false; if (E.snap) { clearTimeout(E.settle); E.settle = setTimeout(E.endFast, 200); } };
 E.draw = function () {
+  E.drawCount = (E.drawCount || 0) + 1;
   const n = state.note; if (!n || !E.stage) return;
   const ctx = E.ctx, z = E.z, d = E.dpr;
   ctx.setTransform(d, 0, 0, d, 0, 0);
@@ -3326,7 +3345,7 @@ function attachInput(stage) {
     let rside = null;
     if (E.ruler && state.tool !== "shape") { rside = rulerEdgeFor(h.x, h.y + h.pg.y); if (rside != null) { const [wx, wy] = rulerProject(h.x, h.y + h.pg.y, rside); h.x = wx; h.y = wy - h.pg.y; } }
     const st = hl ? { t: 1, c: state.hlColor, w: state.hlSize, p: [h.x, h.y, pressure(e)] } : { t: 0, c: state.penColor, w: state.penSize, pt: state.penType, ds: state.penDash, p: [h.x, h.y, pressure(e)] };
-    live = { kind: "stroke", id: e.pointerId, pg: h.pg, st, touch, shape: state.tool === "shape", rside };
+    live = { kind: "stroke", id: e.pointerId, pg: h.pg, st, touch, shape: state.tool === "shape", rside, dc0: E.drawCount };
     if (hl || st.ds) { live.snap = snapCanvas(); drawLiveHl(live); }
     else { const ctx = E.ctx; const [sx, sy] = E.toScreen(h.pg, h.x, h.y); ctx.setTransform(E.dpr, 0, 0, E.dpr, 0, 0); ctx.fillStyle = inkColor(st); ctx.beginPath(); ctx.arc(sx, sy, segW(st.w, st.p[2], st.p[2], E.z, st.pt) / 2, 0, Math.PI * 2); ctx.fill(); }
   });
@@ -3541,7 +3560,7 @@ function attachInput(stage) {
     L.pg.items.push(st);
     pushOp({ page: L.pg.id, removed: [], added: [st] });
     markDirty(L.pg);
-    if (st.t !== 0 || st.ds || L.shape || state.penStraight || E.snap) { if (E.snap && !E.hold) E.snap = null; E.requestDraw(); }
+    if (st.t !== 0 || st.ds || L.shape || state.penStraight || E.snap || L.dc0 !== E.drawCount) { if (E.snap && !E.hold) E.snap = null; E.requestDraw(); }
   };
   stage.addEventListener("pointerup", end);
   stage.addEventListener("pointercancel", end);
@@ -3645,7 +3664,7 @@ window.addEventListener("keydown", (e) => {
   else if (k === "p") setTool("pen"); else if (k === "m") setTool("hl"); else if (k === "f") setTool("shape"); else if (k === "s") setTool("select"); else if (k === "delete" || k === "backspace") deleteSelection(); else if (k === "escape") clearSel(); else if (k === "e") setTool("eraser"); else if (k === "t") setTool("text");
 });
 window.addEventListener("beforeunload", (e) => {
-  const n = state.note; if (n && (n.pages.some((p) => p.dirty) || n.status === "busy")) { e.preventDefault(); e.returnValue = ""; }
+  const n = state.note; if (n && (n.ver !== n.savedVer || n.status === "busy")) { e.preventDefault(); e.returnValue = ""; }
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden" && state.note) { commitText(); clearTimeout(state.note.saveTimer); saveNote(state.note); }
@@ -3671,8 +3690,12 @@ if ("serviceWorker" in navigator) {
     setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reg.update().catch(() => {}); });
   }).catch(() => {});
-  let reloading = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloading) { reloading = true; location.reload(); } });
+  let reloading = false; const hadCtrl = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", async () => {
+    if (reloading || !hadCtrl) return; reloading = true;
+    try { commitText(); if (state.note) await saveNote(state.note); } catch {}
+    location.reload();
+  });
 }
 })();
 </script>
