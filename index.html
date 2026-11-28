@@ -352,6 +352,13 @@ body{-webkit-touch-callout:none}
 .tbar .trow.tools{flex:none;width:100%;border-top:1px solid var(--line);padding-top:4px}
 .tbar .tool{width:40px;height:40px}
 .tbar .tool.wide{width:auto}
+
+/* ---------- Vollbild: Leiste ausgeblendet ---------- */
+.tbar.min{display:none}
+.minibar{position:absolute;top:calc(10px + env(safe-area-inset-top,0px));right:calc(10px + env(safe-area-inset-right,0px));z-index:12;display:none;align-items:center;gap:2px;padding:4px;border-radius:999px;background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line);box-shadow:var(--shadow);backdrop-filter:blur(8px)}
+.minibar.on{display:flex}
+.minibar .tool{width:38px;height:38px}
+.minibar .tool.expand{background:var(--accent);color:var(--panel)}
 </style>
 
 </head>
@@ -449,6 +456,8 @@ const ICON = {
   measure: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 17L17 4l3 3L7 20z"/><path d="M8 13l1.5 1.5M10.5 10.5l2 2M13 8l1.5 1.5"/></svg>',
   ruler: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="8" width="20" height="8" rx="1"/><path d="M6 8v3M10 8v4M14 8v3M18 8v4"/></svg>',
   task: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16.5 9"/></svg>',
+  collapse: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>',
+  expand: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
   trash: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
 };
 
@@ -927,9 +936,9 @@ const state = {
   folders: new Map(), notes: new Map(),
   folder: "__root", view: "lib", note: null, dialog: null, notice: "",
   tool: "pen", penColor: "#1b1f24", penSize: 2.6, penType: 0, penDash: 0, penStraight: false, hlColor: "#ffd400", hlSize: 18, textSize: 1, penOnly: null,
-  textHw: false, measureMode: "d", eraserMode: "stroke", eraserSize: 4, eraserHlOnly: false, selMode: "lasso", selPartial: true, tpl: "grid", paper: "#fffdf9",
+  barMin: false, textHw: false, measureMode: "d", eraserMode: "stroke", eraserSize: 4, eraserHlOnly: false, selMode: "lasso", selPartial: true, tpl: "grid", paper: "#fffdf9",
 };
-const PREF_KEYS = ["textHw", "measureMode", "penColor", "penSize", "penType", "penDash", "penStraight", "hlColor", "hlSize", "textSize", "penOnly", "folder", "eraserMode", "eraserSize", "eraserHlOnly", "selMode", "selPartial", "tpl", "paper"];
+const PREF_KEYS = ["barMin", "textHw", "measureMode", "penColor", "penSize", "penType", "penDash", "penStraight", "hlColor", "hlSize", "textSize", "penOnly", "folder", "eraserMode", "eraserSize", "eraserHlOnly", "selMode", "selPartial", "tpl", "paper"];
 let penOnlyAuto = true;
 try {
   const pref = JSON.parse(localStorage.getItem("karo:prefs") || "{}");
@@ -2040,7 +2049,8 @@ function renderEditor() {
         el("button", { class: "tool wide", id: "t-zoom", title: "Auf Seitenbreite", "aria-label": "Auf Seitenbreite zoomen", text: "100 %", onclick: () => E.zoomFit() }),
         el("button", { class: "tool", id: "t-zin", title: "Vergrößern", "aria-label": "Vergrößern", text: "+", style: "font-size:1.3rem", onclick: () => E.zoomBy(1.4) }),
         el("label", { class: "toggle", title: "Aktiv: nur der Stift schreibt, ein Finger verschiebt. Aus: ein Finger schreibt, zwei Finger zoomen/verschieben." },
-          el("input", { type: "checkbox", id: "pen-only", checked: state.penOnly, onchange: (e) => { state.penOnly = e.target.checked; penOnlyAuto = false; savePrefs(); } }), "Nur Stift"))),
+          el("input", { type: "checkbox", id: "pen-only", checked: state.penOnly, onchange: (e) => { state.penOnly = e.target.checked; penOnlyAuto = false; savePrefs(); } }), "Nur Stift"),
+        tb("t-min", "Leiste ausblenden (Vollbild)", ICON.collapse, () => setBarMin(true)))),
     // Reihe 2: Schreibwerkzeuge, Farben, Breite
     el("div", { class: "trow tools" },
       tb("t-pen", "Stift (nochmal tippen: Einstellungen)", ICON.pen, (e) => toolClick("pen", e.currentTarget)),
@@ -2055,13 +2065,29 @@ function renderEditor() {
       el("span", { id: "t-colors", class: "trow" }),
       el("span", { class: "sep" }),
       el("span", { id: "t-sizes", class: "trow" })));
-  const stage = el("div", { class: "stage", id: "stage" }, el("canvas", { id: "cv" }), el("div", { class: "chip", id: "chip", text: "" }));
+  const mini = el("div", { class: "minibar", id: "minibar" },
+    el("button", { class: "tool", id: "m-pen", title: "Stift", "aria-label": "Stift", html: ICON.pen, onclick: () => { setTool("pen"); syncMini(); } }),
+    el("button", { class: "tool", id: "m-hl", title: "Textmarker", "aria-label": "Textmarker", html: ICON.hl, onclick: () => { setTool("hl"); syncMini(); } }),
+    el("button", { class: "tool", id: "m-eraser", title: "Radierer", "aria-label": "Radierer", html: ICON.eraser, onclick: () => { setTool("eraser"); syncMini(); } }),
+    el("button", { class: "tool", id: "m-select", title: "Auswahl", "aria-label": "Auswahl", html: ICON.lasso, onclick: () => { setTool("select"); syncMini(); } }),
+    el("button", { class: "tool", title: "Rückgängig", "aria-label": "Rückgängig", html: ICON.undo, onclick: () => undo() }),
+    el("button", { class: "tool expand", title: "Leiste einblenden", "aria-label": "Werkzeugleiste einblenden", html: ICON.expand, onclick: () => setBarMin(false) }));
+  const stage = el("div", { class: "stage", id: "stage" }, el("canvas", { id: "cv" }), el("div", { class: "chip", id: "chip", text: "" }), mini);
   if (n.loading) stage.append(el("div", { class: "loading", text: "Lade Seiten …" }));
   app.append(bar, stage);
-  syncToolbar();
+  if (state.barMin) bar.classList.add("min"), mini.classList.add("on");
+  syncToolbar(); syncMini();
   E.attach(stage);
 }
+function setBarMin(v) {
+  state.barMin = v; savePrefs(); closePops();
+  $(".tbar")?.classList.toggle("min", v); $("#minibar")?.classList.toggle("on", v); syncMini();
+  if (v) { try { if (!document.fullscreenElement && document.documentElement.requestFullscreen && !matchMedia("(display-mode: standalone)").matches) document.documentElement.requestFullscreen().catch(() => {}); } catch {} }
+  else { try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch {} }
+}
+function syncMini() { for (const t of ["pen", "hl", "eraser", "select"]) $("#m-" + t)?.classList.toggle("on", state.tool === t); }
 function syncToolbar() {
+  syncMini();
   for (const t of ["pen", "hl", "shape", "text", "select", "eraser", "measure"]) $("#t-" + t)?.classList.toggle("on", state.tool === t);
   $("#t-ruler")?.classList.toggle("on", !!E.ruler);
   const cols = $("#t-colors"), sizes = $("#t-sizes");
@@ -2958,7 +2984,7 @@ function attachInput(stage) {
   };
 
   stage.addEventListener("pointerdown", (e) => {
-    if (e.target.closest && e.target.closest(".menu,.textedit,.selbar,.pagesheet,.mpanel")) return;
+    if (e.target.closest && e.target.closest(".menu,.textedit,.selbar,.pagesheet,.mpanel,.minibar")) return;
     if (performance.now() - (E.popClosedAt || 0) < 80) return; // Tippen schließt nur das Menü
     closePops();
     const [x, y] = pos(e);
