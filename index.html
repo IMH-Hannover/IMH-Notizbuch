@@ -10,7 +10,7 @@
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Manrope:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Manrope:wght@400;500;600;700&family=Caveat:wght@500;600&display=swap">
 <style>
 *,*::before,*::after{box-sizing:border-box}
 body{margin:0;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -309,6 +309,14 @@ body{-webkit-touch-callout:none}
 .selbar .okbtn{width:auto;padding:0 14px;color:var(--panel);background:var(--accent);font-weight:700}
 .selbar .okbtn:disabled{opacity:.4}
 .pgbar button.armed{background:var(--danger);color:#fff}
+
+.selbar .txtbtn{width:auto;padding:0 10px;color:var(--accent);font-weight:700;font-size:.78rem}
+.selbar button{color:var(--accent)}
+.selbar button[aria-label="Auswahl löschen"]{color:var(--danger)}
+.hwlabel{font-family:Caveat,cursive;font-size:1.15rem;font-weight:600}
+.textedit.hw{font-family:Caveat,"Segoe Print",cursive;font-weight:600}
+.tnotes{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--bg);font-size:.95rem;resize:vertical}
+.sheet input[type=date]{min-height:44px}
 </style>
 
 </head>
@@ -405,6 +413,7 @@ const ICON = {
   copy: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>',
   measure: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 17L17 4l3 3L7 20z"/><path d="M8 13l1.5 1.5M10.5 10.5l2 2M13 8l1.5 1.5"/></svg>',
   ruler: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="8" width="20" height="8" rx="1"/><path d="M6 8v3M10 8v4M14 8v3M18 8v4"/></svg>',
+  task: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16.5 9"/></svg>',
   trash: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
 };
 
@@ -555,7 +564,7 @@ function decNums(str, start) {
 // Format v3: Stift "q"+Art+Stil+Farbe(6)+Breite*10+Punkte, Marker "k"+Farbe(6)+Breite*10+Punkte (Punkte: 1/20 Einheit, Druck 0..63, Deltas)
 function encodeItem(it) {
   if (it.t === 3) return "M" + JSON.stringify({ k: it.k, p: it.p.map((v) => Math.round(v * 10) / 10) });
-  if (it.t === 2) return "T" + JSON.stringify({ x: Math.round(it.x * 10) / 10, y: Math.round(it.y * 10) / 10, w: Math.round(it.w), z: Math.round(it.z * 10) / 10, c: it.c, txt: it.txt });
+  if (it.t === 2) return "T" + JSON.stringify({ x: Math.round(it.x * 10) / 10, y: Math.round(it.y * 10) / 10, w: Math.round(it.w), z: Math.round(it.z * 10) / 10, c: it.c, txt: it.txt, ...(it.hw ? { hw: 1 } : {}) });
   let s = (it.t === 1 ? "k" : "q" + (it.pt || 0) + (it.ds || 0)) + it.c.slice(1, 7) + encNum(Math.max(1, Math.round(it.w * 10)));
   let px = 0, py = 0, pp = 0;
   for (let i = 0; i < it.p.length; i += 3) {
@@ -568,7 +577,7 @@ function encodeItem(it) {
 function decodeItem(s) {
   try {
     if (s[0] === "M") { const o = JSON.parse(s.slice(1)); return Array.isArray(o.p) && o.p.length >= 4 ? { t: 3, k: o.k === "a" ? "a" : "d", p: o.p.map(Number) } : null; }
-    if (s[0] === "T") { const o = JSON.parse(s.slice(1)); return { t: 2, x: +o.x || 0, y: +o.y || 0, w: +o.w || 300, z: +o.z || 22, c: isHex(o.c) ? o.c : (PEN[o.c] || PEN[0]), txt: String(o.txt || "") }; }
+    if (s[0] === "T") { const o = JSON.parse(s.slice(1)); return { t: 2, x: +o.x || 0, y: +o.y || 0, w: +o.w || 300, z: +o.z || 22, c: isHex(o.c) ? o.c : (PEN[o.c] || PEN[0]), txt: String(o.txt || ""), hw: !!o.hw }; }
     if (s[0] === "q" || s[0] === "k") {
       const t = s[0] === "k" ? 1 : 0, off = t ? 1 : 3, c = "#" + s.slice(off, off + 6);
       const n = decNums(s, off + 6), p = [];
@@ -730,10 +739,10 @@ function recognizeShape(p) {
 /* ================= Text-Layout ================= */
 const mctx = document.createElement("canvas").getContext("2d");
 let layoutCache = new WeakMap();
-const FONT = (px) => `500 ${px}px Manrope, "Segoe UI", system-ui, sans-serif`;
+const FONT = (px, hw) => hw ? `600 ${px * 1.18}px Caveat, "Segoe Print", cursive` : `500 ${px}px Manrope, "Segoe UI", system-ui, sans-serif`;
 function layoutText(it) {
   let L = layoutCache.get(it); if (L) return L;
-  mctx.font = FONT(it.z);
+  mctx.font = FONT(it.z, it.hw);
   const lines = []; let maxW = 0;
   for (const para of it.txt.split("\n")) {
     const words = para.split(/(\s+)/); let line = "";
@@ -777,7 +786,7 @@ function drawItem(ctx, it, s) {
   if (it.t === 3) { drawMeasure(ctx, it, s, PAINT_PG); return; }
   if (it.t === 2) {
     const L = layoutText(it);
-    ctx.fillStyle = it.c; ctx.font = FONT(it.z * s); ctx.textBaseline = "top";
+    ctx.fillStyle = it.c; ctx.font = FONT(it.z * s, it.hw); ctx.textBaseline = "top";
     L.lines.forEach((ln, i) => ctx.fillText(ln, it.x * s, (it.y + i * it.z * 1.3 + it.z * 0.12) * s));
     return;
   }
@@ -883,9 +892,9 @@ const state = {
   folders: new Map(), notes: new Map(),
   folder: "__root", view: "lib", note: null, dialog: null, notice: "",
   tool: "pen", penColor: "#1b1f24", penSize: 2.6, penType: 0, penDash: 0, penStraight: false, hlColor: "#ffd400", hlSize: 18, textSize: 1, penOnly: null,
-  measureMode: "d", eraserMode: "stroke", eraserSize: 4, eraserHlOnly: false, selMode: "lasso", selPartial: true, tpl: "grid", paper: "#fffdf9",
+  textHw: false, measureMode: "d", eraserMode: "stroke", eraserSize: 4, eraserHlOnly: false, selMode: "lasso", selPartial: true, tpl: "grid", paper: "#fffdf9",
 };
-const PREF_KEYS = ["measureMode", "penColor", "penSize", "penType", "penDash", "penStraight", "hlColor", "hlSize", "textSize", "penOnly", "folder", "eraserMode", "eraserSize", "eraserHlOnly", "selMode", "selPartial", "tpl", "paper"];
+const PREF_KEYS = ["textHw", "measureMode", "penColor", "penSize", "penType", "penDash", "penStraight", "hlColor", "hlSize", "textSize", "penOnly", "folder", "eraserMode", "eraserSize", "eraserHlOnly", "selMode", "selPartial", "tpl", "paper"];
 let penOnlyAuto = true;
 try {
   const pref = JSON.parse(localStorage.getItem("karo:prefs") || "{}");
@@ -1912,7 +1921,8 @@ function syncToolbar() {
   if (sizes) {
     if (state.tool === "text") {
       sizes.replaceChildren(...TXT.map((z, i) => el("button", { class: "tool" + (state.textSize === i ? " on" : ""), title: ["Klein", "Normal", "Groß"][i], "aria-label": "Schrift " + ["klein", "normal", "groß"][i],
-        onclick: () => { state.textSize = i; savePrefs(); syncToolbar(); } }, el("span", { class: "tlabel", text: "A", style: `font-size:${11 + i * 5}px` }))));
+        onclick: () => { state.textSize = i; savePrefs(); syncToolbar(); } }, el("span", { class: "tlabel", text: "A", style: `font-size:${11 + i * 5}px` }))),
+        el("button", { class: "tool wide" + (state.textHw ? " on" : ""), title: "Schreibschrift", "aria-label": "Schreibschrift", onclick: () => { state.textHw = !state.textHw; savePrefs(); syncToolbar(); } }, el("span", { class: "hwlabel", text: "Schreibschrift" })));
     } else if (state.tool === "pen" || state.tool === "hl" || state.tool === "shape") {
       const w = hl ? state.hlSize : state.penSize;
       const px = hl ? clamp(w / 3, 4, 18) : clamp(w * 1.6, 2, 20);
@@ -2098,6 +2108,7 @@ function toggleInsertMenu(anchor) {
   const menu = el("div", { class: "menu", id: "insmenu", role: "menu" },
     el("button", { onclick: () => { menu.remove(); insertPages([blankLike(state.note.pages[E.currentPageIndex()])]); } }, el("span", { html: ICON.page }), "Neue Seite"),
     el("button", { onclick: () => { menu.remove(); openFormPicker((k) => insertPages(formPages(k))); } }, el("span", { html: ICON.tpl }), "Seiten aus Vorlage …"),
+    el("button", { onclick: () => { menu.remove(); openTaskDialog({ notes: noteRef() }); } }, el("span", { html: ICON.task }), "Google-Aufgabe anlegen …"),
     el("button", { disabled: noAssets, onclick: () => { menu.remove(); $("#f-camera").click(); } }, el("span", { html: ICON.camera }), "Foto aufnehmen"),
     el("button", { disabled: noAssets, onclick: () => { menu.remove(); $("#f-image").click(); } }, el("span", { html: ICON.image }), "Bild aus Galerie"),
     el("button", { disabled: noAssets, onclick: () => { menu.remove(); $("#f-pdf").click(); } }, el("span", { html: ICON.pdf }), "PDF einfügen"),
@@ -2324,6 +2335,97 @@ function toggleRuler() {
   $("#t-ruler")?.classList.toggle("on", !!E.ruler); E.requestDraw();
 }
 
+/* ================= Google Aufgaben ================= */
+const TASKS = "https://tasks.googleapis.com/tasks/v1";
+async function openTaskDialog(prefill = {}) {
+  if (!Auth.email) { toast("Für Google Aufgaben bitte zuerst in der Übersicht mit Google anmelden.", 5000); return; }
+  const title = el("input", { id: "task-title", value: prefill.title || "", placeholder: "Was ist zu tun?", autocomplete: "off" });
+  const notes = el("textarea", { id: "task-notes", rows: "3", class: "tnotes" }); notes.value = prefill.notes || "";
+  const due = el("input", { id: "task-due", type: "date" });
+  const list = el("select", { id: "task-list" }, el("option", { value: "@default", text: "Meine Aufgaben" }));
+  const err = el("p", { class: "phint", style: "color:var(--danger)", hidden: true });
+  const save = el("button", { class: "btn primary", text: "Aufgabe anlegen" });
+  const sheet = el("form", { class: "sheet", onsubmit: async (e) => {
+    e.preventDefault(); if (!title.value.trim()) { title.focus(); return; }
+    save.disabled = true; save.textContent = "Lege an …";
+    try {
+      const body = { title: title.value.trim(), notes: notes.value.trim() || undefined };
+      if (due.value) body.due = due.value + "T00:00:00.000Z";
+      await Drive.json(`${TASKS}/lists/${encodeURIComponent(list.value)}/tasks`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      scrim.remove(); toast("Aufgabe in Google Aufgaben angelegt ✓", 3000);
+    } catch (e2) {
+      save.disabled = false; save.textContent = "Aufgabe anlegen"; err.hidden = false;
+      err.textContent = navigator.onLine === false ? "Keine Internetverbindung – bitte später erneut versuchen." : e2?.code === "http403" ? "Google Aufgaben ist für dieses Konto nicht freigegeben (Tasks API im Google-Projekt aktivieren)." : "Anlegen fehlgeschlagen (" + (e2?.code || "Fehler") + ").";
+    }
+  } },
+    el("h2", { text: "Aufgabe für Google Aufgaben" }), el("label", {}, "Titel", title), el("label", {}, "Notiz", notes),
+    el("div", { class: "row", style: "justify-content:stretch" }, el("label", { style: "flex:1" }, "Fällig am", due), el("label", { style: "flex:1" }, "Liste", list)), err,
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), save));
+  const scrim = el("div", { class: "scrim" }, sheet); document.body.append(scrim); setTimeout(() => title.focus(), 50);
+  Drive.json(`${TASKS}/users/@me/lists?maxResults=100`).then((r) => {
+    const items = r.items || []; if (!items.length) return;
+    list.replaceChildren(...items.map((l) => el("option", { value: l.id, text: l.title })));
+  }).catch(() => {});
+}
+function taskFromSelection() {
+  const S = E.sel; if (!S) { openTaskDialog({ notes: noteRef() }); return; }
+  const typed = S.items.filter((it) => it.t === 2).map((it) => it.txt).join(" ").trim();
+  const go = (t) => openTaskDialog({ title: t, notes: noteRef() });
+  if (typed) return go(typed);
+  if (S.items.some((it) => it.t === 0)) { recognizeItems(S.items).then((t) => go(t || "")).catch(() => go("")); return; }
+  go("");
+}
+const noteRef = () => { const n = state.note; return n ? `Aus der Notiz „${n.title}“, Seite ${E.currentPageIndex() + 1}` : ""; };
+
+/* ================= Handschrift ↔ Text ================= */
+const VISION_KEY = ""; // optional: API-Schlüssel für Google Cloud Vision (nur für diese App-Adresse freigegeben)
+async function recognizeItems(items) {
+  const strokes = items.filter((it) => it.t === 0 && it.p.length >= 6);
+  if (!strokes.length) return "";
+  // 1. Eingebaute Handschrifterkennung des Geräts (wo vorhanden)
+  if (navigator.createHandwritingRecognizer) {
+    try {
+      const rec = await navigator.createHandwritingRecognizer({ languages: ["de"] });
+      const drawing = rec.startDrawing({ recognitionType: "text", inputType: "stylus", alternatives: 1 });
+      for (const it of strokes) { const s = new HandwritingStroke(); for (let i = 0; i < it.p.length; i += 3) s.addPoint({ x: it.p[i], y: it.p[i + 1], t: i * 5 }); drawing.addStroke(s); }
+      const pred = await drawing.getPrediction(); rec.finish?.();
+      if (pred && pred[0] && pred[0].text) return pred[0].text;
+    } catch {}
+  }
+  // 2. Google Cloud Vision (wenn freigeschaltet)
+  if (VISION_KEY && navigator.onLine !== false) {
+    const b = unionBox(strokes, 20), W = Math.min(1600, Math.max(400, (b[2] - b[0]) * 2)), s = W / (b[2] - b[0]);
+    const c = document.createElement("canvas"); c.width = Math.round(W); c.height = Math.round((b[3] - b[1]) * s);
+    const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height); ctx.translate(-b[0] * s, -b[1] * s);
+    for (const it of strokes) drawItem(ctx, { ...it, c: "#000000" }, s);
+    const data = c.toDataURL("image/png").split(",")[1];
+    const r = await fetch("https://vision.googleapis.com/v1/images:annotate?key=" + VISION_KEY, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ requests: [{ image: { content: data }, features: [{ type: "DOCUMENT_TEXT_DETECTION" }], imageContext: { languageHints: ["de"] } }] }) });
+    const j = await r.json(); return (j.responses?.[0]?.fullTextAnnotation?.text || "").trim();
+  }
+  throw { code: "no_ocr" };
+}
+async function selectionToText() {
+  const S = E.sel; if (!S) return;
+  toast("Erkenne Handschrift …");
+  let txt = "";
+  try { txt = await recognizeItems(S.items); }
+  catch (e) { toast("Handschrifterkennung ist auf diesem Gerät noch nicht verfügbar. Sie wird über Google Cloud Vision freigeschaltet – sag Claude Bescheid, wenn du sie nutzen möchtest.", 9000); return; }
+  if (!txt) { toast("Keine Schrift erkannt.", 3000); return; }
+  hideToast();
+  const b = S.box, strokes = S.items.filter((it) => it.t === 0 || it.t === 2), lines = Math.max(1, txt.split("\n").length);
+  const z = clamp((b[3] - b[1]) / lines / 1.4, 12, 60);
+  const ni = { t: 2, x: b[0] + 8, y: b[1] + 4, w: Math.max(120, b[2] - b[0]), z, c: strokes.find((x) => x.t === 0)?.c || state.penColor, txt };
+  replaceItems(S.pg, strokes, [ni]); selectItems(S.pg, [ni]); E.requestDraw();
+}
+function selectionHandwriting() {
+  const S = E.sel; if (!S) return;
+  const texts = S.items.filter((it) => it.t === 2); if (!texts.length) { toast("Bitte getippten Text auswählen.", 3000); return; }
+  const on = !texts.every((it) => it.hw);
+  const news = S.items.map((it) => it.t === 2 ? { ...it, hw: on } : it);
+  replaceItems(S.pg, S.items, news); selectItems(S.pg, news, S.poly);
+}
+
 /* ================= Rückgängig ================= */
 // op = {page, removed:[{idx,item}], added:[item]}
 function doOp(op, reverse) {
@@ -2386,6 +2488,9 @@ function selectItems(pg, items, poly) {
   E.sel = { pg, items, box: unionBox(items, 8), poly: poly || null };
   const bar = el("div", { class: "selbar", id: "selbar" },
     el("span", { class: "selinfo", text: (items.length === 1 ? "1 Element" : items.length + " Elemente") + " · ziehen zum Verschieben" }),
+    el("button", { type: "button", class: "txtbtn", text: "In Text", title: "Handschrift in Text umwandeln", onclick: selectionToText }),
+    el("button", { type: "button", class: "txtbtn", text: "Schreibschrift", title: "Getippten Text in Schreibschrift darstellen", onclick: selectionHandwriting }),
+    el("button", { type: "button", html: ICON.task, title: "Als Google-Aufgabe anlegen", "aria-label": "Als Google-Aufgabe anlegen", onclick: taskFromSelection }),
     el("button", { type: "button", html: ICON.trash, title: "Auswahl löschen", "aria-label": "Auswahl löschen", onclick: deleteSelection }));
   $("#stage")?.append(bar);
   syncToolbar(); E.requestDraw();
@@ -2420,17 +2525,19 @@ let textEd = null; // {pg, item, x, y, w, z, c, ta}
 function openTextEditor(pg, item, x, y) {
   commitText();
   const z = item ? item.z : TXT[state.textSize];
-  const c = item ? item.c : state.penColor;
+  const c = item ? item.c : state.penColor, hw = item ? !!item.hw : !!state.textHw;
   const w = item ? item.w : Math.max(120, Math.min(520, PW - x - 16));
   const ta = el("textarea", { class: "textedit", id: "textedit", spellcheck: "true", "aria-label": "Text" });
   ta.value = item ? item.txt : "";
-  textEd = { pg, item, x: item ? item.x : x, y: item ? item.y : y - z * 0.6, w, z, c, ta };
+  textEd = { pg, item, x: item ? item.x : x, y: item ? item.y : y - z * 0.6, w, z, c, hw, ta };
+  if (hw) ta.classList.add("hw");
   ta.addEventListener("input", () => positionTextEditor());
   ta.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); commitText(); } });
   $("#stage").append(ta);
   E.hide = item ? new Set([item]) : null; E.requestDraw();
   positionTextEditor();
-  setTimeout(() => ta.focus({ preventScroll: true }), 0);
+  try { ta.focus({ preventScroll: true }); } catch {}
+  setTimeout(() => { if (document.activeElement !== ta) ta.focus({ preventScroll: true }); }, 0);
 }
 function positionTextEditor() {
   if (!textEd) return;
@@ -2439,21 +2546,21 @@ function positionTextEditor() {
   ta.style.left = ((x - E.ox) * s - 2) + "px";
   ta.style.top = ((pg.y + y - E.oy) * s - 2) + "px";
   ta.style.width = (w * s + 4) + "px";
-  ta.style.fontSize = (z * s) + "px";
+  ta.style.fontSize = (z * s * (textEd.hw ? 1.18 : 1)) + "px";
   ta.style.color = c;
   ta.style.height = "auto";
   ta.style.height = Math.max(z * s * 1.3 + 4, ta.scrollHeight) + "px";
 }
 function commitText() {
   if (!textEd) return;
-  const { pg, item, x, y, w, z, c, ta } = textEd; textEd = null;
+  const { pg, item, x, y, w, z, c, hw, ta } = textEd; textEd = null;
   const txt = ta.value.replace(/\s+$/, "");
   ta.remove(); E.hide = null;
   if (!state.note || !state.note.pages.includes(pg)) return;
   if (item && txt === item.txt) { E.requestDraw(); return; }
   const removed = [], added = [];
   if (item) { const idx = pg.items.indexOf(item); if (idx >= 0) { removed.push({ idx, item }); pg.items.splice(idx, 1); } }
-  if (txt) { const ni = { t: 2, x, y, w, z, c, txt }; pg.items.push(ni); added.push(ni); }
+  if (txt) { const ni = { t: 2, x, y, w, z, c, txt, hw }; pg.items.push(ni); added.push(ni); }
   if (removed.length || added.length) { pushOp({ page: pg.id, removed, added }); markDirty(pg); }
   E.requestDraw();
 }
