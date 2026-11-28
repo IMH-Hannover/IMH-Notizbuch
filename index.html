@@ -339,6 +339,19 @@ body{-webkit-touch-callout:none}
 .btn.danger{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 45%,transparent)}
 .btn.ghost{border-color:transparent;background:transparent}
 .btn.ghost:hover{background:var(--accent-soft)}
+
+/* ---------- Werkzeugleiste zweireihig ---------- */
+.tbar{flex-direction:column;align-items:stretch;gap:2px;padding-block:4px 4px}
+.tbar .trow.top{flex:none;width:100%;gap:6px}
+.titlebox{display:flex;flex-direction:column;min-width:0;flex:1 1 140px}
+.titlebox .titlein{max-width:none;padding:4px 8px;font-size:1.2rem;flex:none;width:100%}
+.titlebox .status{margin-left:0;padding:0 9px;font-size:.72rem}
+.trow.acts{flex:0 1 auto;overflow-x:auto;scrollbar-width:none}
+.trow.acts::-webkit-scrollbar{display:none}
+.trow.acts > *{flex:none}
+.tbar .trow.tools{flex:none;width:100%;border-top:1px solid var(--line);padding-top:4px}
+.tbar .tool{width:40px;height:40px}
+.tbar .tool.wide{width:auto}
 </style>
 
 </head>
@@ -2010,35 +2023,38 @@ function renderEditor() {
     onchange: () => { n.title = titleIn.value.trim() || "Notiz"; n.metaDirty = true; n.ver++; backupSoon(n); setStatus("busy", "Ungespeichert"); saveNote(n); } });
   const tb = (id, title, html, onclick) => el("button", { class: "tool", id, title, "aria-label": title, html, onclick });
   const bar = el("div", { class: "tbar", role: "toolbar" },
+    // Reihe 1: Notiz – Titel, Rückgängig, Seiten, Teilen, Zoom
     el("div", { class: "trow top" },
-      tb("t-back", "Zur Bibliothek", ICON.back, closeNote), titleIn,
-      el("span", { class: "status", id: "status" }, el("i"), document.createTextNode(n.statusText || "Gespeichert"))),
+      tb("t-back", "Zur Bibliothek", ICON.back, closeNote),
+      el("div", { class: "titlebox" }, titleIn, el("span", { class: "status", id: "status" }, el("i"), document.createTextNode(n.statusText || "Gespeichert"))),
+      el("div", { class: "trow acts" },
+        tb("t-undo", "Rückgängig", ICON.undo, undo),
+        tb("t-redo", "Wiederholen", ICON.redo, redo),
+        el("span", { class: "sep" }),
+        tb("t-insert", "Einfügen (Seite, Foto, PDF, Vorlage, Aufgabe)", ICON.insert, (e) => toggleInsertMenu(e.currentTarget)),
+        tb("t-pages", "Seitenübersicht", ICON.pages, () => openPageOverview()),
+        tb("t-page", "Seitenvorlage und Papierfarbe", ICON.tpl, (e) => openToolPanel("page", e.currentTarget)),
+        tb("t-share", "Als PDF teilen", ICON.share, () => exportNotePdf(state.note.id)),
+        el("span", { class: "sep" }),
+        el("button", { class: "tool", id: "t-zout", title: "Verkleinern", "aria-label": "Verkleinern", text: "−", style: "font-size:1.4rem", onclick: () => E.zoomBy(1 / 1.4) }),
+        el("button", { class: "tool wide", id: "t-zoom", title: "Auf Seitenbreite", "aria-label": "Auf Seitenbreite zoomen", text: "100 %", onclick: () => E.zoomFit() }),
+        el("button", { class: "tool", id: "t-zin", title: "Vergrößern", "aria-label": "Vergrößern", text: "+", style: "font-size:1.3rem", onclick: () => E.zoomBy(1.4) }),
+        el("label", { class: "toggle", title: "Aktiv: nur der Stift schreibt, ein Finger verschiebt. Aus: ein Finger schreibt, zwei Finger zoomen/verschieben." },
+          el("input", { type: "checkbox", id: "pen-only", checked: state.penOnly, onchange: (e) => { state.penOnly = e.target.checked; penOnlyAuto = false; savePrefs(); } }), "Nur Stift"))),
+    // Reihe 2: Schreibwerkzeuge, Farben, Breite
     el("div", { class: "trow tools" },
       tb("t-pen", "Stift (nochmal tippen: Einstellungen)", ICON.pen, (e) => toolClick("pen", e.currentTarget)),
       tb("t-hl", "Textmarker (nochmal tippen: Einstellungen)", ICON.hl, (e) => toolClick("hl", e.currentTarget)),
-      tb("t-shape", "Formen (Kreis, Rechteck, Linie … werden begradigt)", ICON.shape, (e) => toolClick("shape", e.currentTarget)),
+      tb("t-eraser", "Radierer (nochmal tippen: Einstellungen)", ICON.eraser, (e) => toolClick("eraser", e.currentTarget)),
       tb("t-text", "Text tippen", ICON.text, (e) => toolClick("text", e.currentTarget)),
       tb("t-select", "Auswählen (nochmal tippen: Lasso oder Rechteck)", ICON.lasso, (e) => toolClick("select", e.currentTarget)),
-      tb("t-eraser", "Radierer (nochmal tippen: Einstellungen)", ICON.eraser, (e) => toolClick("eraser", e.currentTarget)),
+      tb("t-shape", "Formen (Kreis, Rechteck, Linie … werden begradigt)", ICON.shape, (e) => toolClick("shape", e.currentTarget)),
       tb("t-measure", "Messen (nochmal tippen: Strecke, Fläche, Maßstab)", ICON.measure, (e) => toolClick("measure", e.currentTarget)),
       tb("t-ruler", "Lineal ein/aus", ICON.ruler, () => toggleRuler()),
       el("span", { class: "sep" }),
       el("span", { id: "t-colors", class: "trow" }),
       el("span", { class: "sep" }),
-      el("span", { id: "t-sizes", class: "trow" }),
-      el("span", { class: "sep" }),
-      tb("t-undo", "Rückgängig", ICON.undo, undo),
-      tb("t-redo", "Wiederholen", ICON.redo, redo),
-      tb("t-insert", "Einfügen", ICON.insert, (e) => toggleInsertMenu(e.currentTarget)),
-      tb("t-page", "Seitenvorlage und Papierfarbe", ICON.tpl, (e) => openToolPanel("page", e.currentTarget)),
-      tb("t-pages", "Seitenübersicht", ICON.pages, () => openPageOverview()),
-      tb("t-share", "Als PDF teilen", ICON.share, () => exportNotePdf(state.note.id)),
-      el("span", { class: "sep" }),
-      el("button", { class: "tool", id: "t-zout", title: "Verkleinern", "aria-label": "Verkleinern", text: "−", style: "font-size:1.4rem", onclick: () => E.zoomBy(1 / 1.4) }),
-      el("button", { class: "tool wide", id: "t-zoom", title: "Auf Seitenbreite", "aria-label": "Auf Seitenbreite zoomen", text: "100 %", onclick: () => E.zoomFit() }),
-      el("button", { class: "tool", id: "t-zin", title: "Vergrößern", "aria-label": "Vergrößern", text: "+", style: "font-size:1.3rem", onclick: () => E.zoomBy(1.4) }),
-      el("label", { class: "toggle", title: "Aktiv: nur der Stift schreibt, ein Finger verschiebt. Aus: ein Finger schreibt, zwei Finger zoomen/verschieben." },
-        el("input", { type: "checkbox", id: "pen-only", checked: state.penOnly, onchange: (e) => { state.penOnly = e.target.checked; penOnlyAuto = false; savePrefs(); } }), "Nur Stift")));
+      el("span", { id: "t-sizes", class: "trow" })));
   const stage = el("div", { class: "stage", id: "stage" }, el("canvas", { id: "cv" }), el("div", { class: "chip", id: "chip", text: "" }));
   if (n.loading) stage.append(el("div", { class: "loading", text: "Lade Seiten …" }));
   app.append(bar, stage);
@@ -2085,6 +2101,7 @@ function setColor(c) {
 function setTool(t) {
   if (state.tool === "text" && t !== "text") commitText();
   if (t !== "measure" && E.area) { E.area = null; areaBar(); }
+  if (t !== "measure" && E.msel) { E.msel = null; measureBar(); }
   if (t !== "select") clearSel();
   closePops();
   state.tool = t; syncToolbar();
@@ -2471,6 +2488,42 @@ function rulerProject(wx, wy, side) {
   const lx = (wx - R.cx) * c + (wy - R.cy) * s, ly = side * RULER_W / 2;
   return [R.cx + lx * c - ly * s, R.cy + lx * s + ly * c];
 }
+// Messungen antippen, verschieben, Enden nachziehen, löschen
+function measureHit(pg, sx, sy) {
+  const z = E.z;
+  for (let i = pg.items.length - 1; i >= 0; i--) {
+    const it = pg.items[i]; if (it.t !== 3) continue;
+    const pts = []; for (let k = 0; k < it.p.length; k += 2) pts.push(E.toScreen(pg, it.p[k], it.p[k + 1]));
+    for (let k = 0; k < pts.length; k++) if (Math.hypot(pts[k][0] - sx, pts[k][1] - sy) < 20) return { item: it, mode: "v" + k };
+    let lx = 0, ly = 0; pts.forEach(([x, y]) => { lx += x / pts.length; ly += y / pts.length; });
+    if (Math.abs(sx - lx) < 46 && Math.abs(sy - ly) < 18) return { item: it, mode: "move" };
+    if (it.k === "d") { if (segDist(sx, sy, pts[0][0], pts[0][1], pts[1][0], pts[1][1]) < 14) return { item: it, mode: "move" }; }
+    else if (pointInPoly(sx, sy, pts)) return { item: it, mode: "move" };
+  }
+  return null;
+}
+function measureBar() {
+  $("#measbar")?.remove(); const M = E.msel; if (!M) return;
+  const bar = el("div", { class: "selbar mpanel", id: "measbar" },
+    el("span", { class: "selinfo", text: "Messung " + measureLabel(M.item, M.pg) + " · ziehen = verschieben, Punkte ziehen = anpassen" }),
+    el("button", { type: "button", html: ICON.trash, title: "Messung löschen", "aria-label": "Messung löschen", onclick: () => { replaceItems(M.pg, [M.item], []); E.msel = null; measureBar(); E.requestDraw(); } }),
+    el("button", { type: "button", text: "✕", title: "Auswahl aufheben", "aria-label": "Auswahl aufheben", onclick: () => { E.msel = null; measureBar(); E.requestDraw(); } }));
+  $("#stage")?.append(bar);
+}
+function positionMeasBar() {
+  const bar = $("#measbar"), M = E.msel; if (!bar || !M) return;
+  let y0 = Infinity, xs = 0, n = 0; for (let k = 0; k < M.item.p.length; k += 2) { const [x, y] = E.toScreen(M.pg, M.item.p[k], M.item.p[k + 1]); y0 = Math.min(y0, y); xs += x; n++; }
+  bar.style.left = clamp(xs / n - bar.offsetWidth / 2, 6, Math.max(6, E.W - bar.offsetWidth - 6)) + "px";
+  bar.style.top = clamp(y0 - bar.offsetHeight - 26, 6, Math.max(6, E.H - bar.offsetHeight - 6)) + "px";
+}
+function drawMeasureSel(ctx) {
+  const M = E.msel; if (!M) return;
+  positionMeasBar();
+  const it = (E.extra && E.extra.items[0] && E.extra.items[0].t === 3) ? E.extra.items[0] : M.item;
+  ctx.save(); ctx.fillStyle = "#fff"; ctx.strokeStyle = ACCENT; ctx.lineWidth = 2;
+  for (let k = 0; k < it.p.length; k += 2) { const [x, y] = E.toScreen(M.pg, it.p[k], it.p[k + 1]); ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+  ctx.restore();
+}
 function toggleRuler() {
   if (E.ruler) E.ruler = null;
   else { const z = E.z; E.ruler = { cx: E.ox + E.W / z / 2, cy: E.oy + E.H / z / 2, ang: 0 }; }
@@ -2582,8 +2635,8 @@ function doOp(op, reverse) {
   markDirty(pg); E.requestDraw();
 }
 function pushOp(op) { const n = state.note; n.undo.push(op); if (n.undo.length > 300) n.undo.shift(); n.redo = []; syncToolbar(); }
-function undo() { commitText(); clearSel(); const n = state.note; const op = n?.undo.pop(); if (!op) return; doOp(op, true); n.redo.push(op); syncToolbar(); }
-function redo() { commitText(); clearSel(); const n = state.note; const op = n?.redo.pop(); if (!op) return; doOp(op, false); n.undo.push(op); syncToolbar(); }
+function undo() { commitText(); clearSel(); if (E.msel) { E.msel = null; measureBar(); } const n = state.note; const op = n?.undo.pop(); if (!op) return; doOp(op, true); n.redo.push(op); syncToolbar(); }
+function redo() { commitText(); clearSel(); if (E.msel) { E.msel = null; measureBar(); } const n = state.note; const op = n?.redo.pop(); if (!op) return; doOp(op, false); n.undo.push(op); syncToolbar(); }
 function replaceItems(pg, olds, news) {
   const removed = [];
   for (const it of olds) { const idx = pg.items.indexOf(it); if (idx >= 0) { removed.push({ idx, item: it }); pg.items.splice(idx, 1); } }
@@ -2820,6 +2873,7 @@ E.draw = function () {
     }
     drawSelOverlay(ctx);
     drawAreaDraft(ctx);
+    drawMeasureSel(ctx);
     drawRuler(ctx);
   }
   E.updateChip();
@@ -2878,6 +2932,7 @@ function attachInput(stage) {
   const touches = new Map();
   const ignored = new Set();   // Handballen-Berührungen während der Stift aktiv ist
   let penBusyUntil = 0;
+  const barrel = { down: false, contact: false, t: 0 }; // Seitentaste des S Pen
   let live = null;     // Strich / Radierer / Text / Lasso / Auswahl bewegen
   let G = null;        // Fingergeste: pan | pinch
   let vel = { x: 0, y: 0 }, inertia = 0, lastTap = null;
@@ -2946,13 +3001,17 @@ function attachInput(stage) {
     const h = E.hit(x, y); if (!h) { if (touch) startPan(e.pointerId, x, y); return; }
     e.preventDefault();
     capture(e.pointerId);
-    const erasing = state.tool === "eraser" || (e.buttons & 32) || (e.buttons & 2) || e.button === 2 || e.button === 5;
+    if (e.pointerType === "pen" && barrel.down) barrel.contact = true;
+    const erasing = state.tool === "eraser" || (e.buttons & 32) || (e.buttons & 2) || e.button === 2 || e.button === 5 || (e.pointerType === "pen" && barrel.down);
     if (erasing) { live = { kind: "erase", id: e.pointerId, pg: h.pg, before: h.pg.items.slice(), touch, snap: snapCanvas() }; eraseAt(live, h.x, h.y); return; }
     if (state.tool === "text") {
       live = { kind: "text", id: e.pointerId, pg: h.pg, item: textAt(h.pg, h.x, h.y), x0: x, y0: y, px: h.x, py: h.y, moved: false, touch };
       return;
     }
     if (state.tool === "measure") {
+      const mh = !E.area ? measureHit(h.pg, x, y) : null;
+      if (mh) { E.msel = { pg: h.pg, item: mh.item }; measureBar(); E.requestDraw(); live = { kind: "medit", id: e.pointerId, pg: h.pg, item: mh.item, mode: mh.mode, x0: x, y0: y, moved: false, touch }; return; }
+      if (E.msel) { E.msel = null; measureBar(); E.requestDraw(); return; }
       const mode = state.measureMode || "d";
       if (mode === "a") {
         if (E.area && E.area.pg !== h.pg) E.area = null;
@@ -2976,6 +3035,18 @@ function attachInput(stage) {
 
   stage.addEventListener("pointermove", (e) => {
     if (!live && E.area && state.tool === "measure" && (e.pointerType !== "touch") && e.buttons === 0) { const [x, y] = pos(e); E.area.hover = E.toPage(E.area.pg, x, y); E.requestDraw(); }
+    if (e.pointerType === "pen" && !(e.buttons & 1)) {
+      const pressed = !!(e.buttons & 2) || !!(e.buttons & 32);
+      if (pressed && !barrel.down) { barrel.down = true; barrel.contact = false; barrel.t = performance.now(); }
+      else if (!pressed && barrel.down) {
+        barrel.down = false;
+        if (!barrel.contact && performance.now() - barrel.t < 900) { // kurz gedrückt, ohne das Display zu berühren: Stift ↔ Radierer
+          const to = state.tool === "eraser" ? (state.prevTool || "pen") : "eraser";
+          if (to === "eraser") state.prevTool = state.tool;
+          setTool(to); toast(to === "eraser" ? "Radierer an (Stifttaste nochmal: zurück)" : "Stift an", 1600);
+        }
+      }
+    }
     if (e.pointerType === "pen" && !live && e.buttons === 0) penBusyUntil = Math.max(penBusyUntil === Infinity ? 0 : penBusyUntil, performance.now() + 600); // Stift schwebt über dem Display
     if (e.pointerType === "touch" && ignored.has(e.pointerId)) return;
     if (e.pointerType === "touch" && touches.has(e.pointerId)) {
@@ -3005,6 +3076,16 @@ function attachInput(stage) {
       if (live.mode === "move") { R.cx = r0.cx + (x - live.x0) / E.z; R.cy = r0.cy + (y - live.y0) / E.z; }
       else { const wx = x / E.z + E.ox, wy = y / E.z + E.oy; let a = Math.atan2(wy - R.cy, wx - R.cx); const st = Math.PI / 4, n = Math.round(a / st); if (Math.abs(a - n * st) < 0.05) a = n * st; R.ang = a; }
       E.requestDraw(); return;
+    }
+    if (live.kind === "medit") {
+      const [x, y] = pos(e);
+      if (!live.moved && Math.hypot(x - live.x0, y - live.y0) < 5) return;
+      live.moved = true;
+      const dx = (x - live.x0) / E.z, dy = (y - live.y0) / E.z, p = live.item.p.slice();
+      if (live.mode === "move") for (let k = 0; k < p.length; k += 2) { p[k] += dx; p[k + 1] += dy; }
+      else { const k = +live.mode.slice(1) * 2; p[k] += dx; p[k + 1] += dy; }
+      live.next = { ...live.item, p };
+      E.hide = new Set([live.item]); E.extra = { pg, items: [live.next] }; E.requestDraw(); return;
     }
     if (live.kind === "measure") {
       const [x, y] = pos(e); let [bx, by] = E.toPage(pg, x, y); const [ax, ay] = live.a;
@@ -3132,6 +3213,11 @@ function attachInput(stage) {
     }
     if (L.kind === "lasso") { const items = lassoPick(L.pg, L.poly); E.requestDraw(); selectItems(L.pg, items, L.poly); return; }
     if (L.kind === "ruler") { E.requestDraw(); return; }
+    if (L.kind === "medit") {
+      E.hide = null; E.extra = null;
+      if (L.moved && L.next) { replaceItems(L.pg, [L.item], [L.next]); E.msel = { pg: L.pg, item: L.next }; measureBar(); }
+      E.requestDraw(); return;
+    }
     if (L.kind === "measure") {
       const [ax, ay] = L.a, [bx, by] = L.b, len = Math.hypot(bx - ax, by - ay);
       E.requestDraw();
