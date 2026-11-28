@@ -322,6 +322,17 @@ body{-webkit-touch-callout:none}
 .mnrow input{min-height:auto;width:20px;height:20px}
 .mnrow small{color:var(--muted);margin-left:auto;font-size:.75rem}
 .mnicon{font-weight:800;font-size:1.1rem;width:20px;text-align:center}
+.menu.imenu{width:min(430px,calc(100vw - 24px));padding:10px 12px 8px;display:flex;flex-direction:column;gap:10px}
+.imenu .ihead{font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 2px 6px}
+.imenu .igrid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.menu.imenu button.itile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:10px 2px 8px;border-radius:12px;border:1px solid var(--line);background:var(--bg);min-height:70px;width:auto;text-align:center}
+.menu.imenu button.itile:hover{background:var(--accent-soft);border-color:var(--accent)}
+.imenu .iic{color:var(--accent);display:grid;place-items:center}
+.imenu .ilb{font-size:.74rem;font-weight:600;line-height:1.15}
+.imenu .ibadge{position:absolute;top:4px;right:5px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#2b5797;color:#fff;font-size:.68rem;display:grid;place-items:center}
+.imenu .ifoot{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding-top:6px}
+.menu.imenu button.ilink{width:auto;padding:6px 8px;font-size:.8rem;color:var(--muted);background:none;border:0;min-height:auto}
+.menu.imenu button.ilink.danger{color:var(--danger,#b3261e)}
 .tdhead{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .tdtoggle{display:flex;align-items:center;gap:6px;font-size:.85rem;font-weight:500;text-transform:none;letter-spacing:0}
 .tdlist{display:flex;flex-direction:column;gap:18px;max-width:760px}
@@ -2657,26 +2668,41 @@ function clearCurrentPage() {
 }
 function toggleInsertMenu(anchor) {
   if ($("#insmenu")) { closePops(); return; } closePops();
-  const noAssets = false;
+  const n = state.note, go = (fn) => () => { menu.remove(); fn(); };
+  const open = n.pages.reduce((a, p) => a + p.items.filter((it) => (it.box ? !it.box.d : it.task && !it.task.done)).length, 0);
+  const tile = (icon, label, fn, badge) => el("button", { type: "button", class: "itile", role: "menuitem", onclick: go(fn) },
+    el("span", { class: "iic", html: icon }), el("span", { class: "ilb", text: label }), badge ? el("b", { class: "ibadge", text: String(badge) }) : null);
+  const sec = (title, ...tiles) => el("div", { class: "isec" }, el("div", { class: "ihead", text: title }), el("div", { class: "igrid" }, ...tiles.filter(Boolean)));
+  const IC = {
+    calc: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8.5 12h1M11.5 12h1M14.5 12h1M8.5 15.5h1M11.5 15.5h1M14.5 15.5h1M8.5 19h1M11.5 19h4"/></svg>',
+    at: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.6"/><path d="M15.6 12v1.4a2.4 2.4 0 0 0 4.8 0V12a8.4 8.4 0 1 0-3.3 6.7"/></svg>',
+    deal: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 12.5h18M11 12.5v2h2v-2"/></svg>',
+    list: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="4" height="4" rx="1"/><path d="M4.5 6.6l1 1 1.6-2M10.5 6.5h10"/><rect x="3.5" y="14.5" width="4" height="4" rx="1"/><path d="M10.5 16.5h10"/></svg>',
+  };
   let armed = false;
-  const delBtn = el("button", { class: "danger", onclick: () => {
-    if (!armed) { armed = true; delBtn.lastChild.textContent = "Wirklich diese Seite löschen?"; return; }
+  const delBtn = el("button", { type: "button", class: "ilink danger", onclick: () => {
+    if (!armed) { armed = true; delBtn.textContent = "Wirklich löschen?"; return; }
     menu.remove(); removeCurrentPage();
-  } }, el("span", { html: ICON.trash }), document.createTextNode("Aktuelle Seite löschen"));
-  const menu = el("div", { class: "menu", id: "insmenu", role: "menu" },
-    el("button", { onclick: () => { menu.remove(); insertPages([blankLike(state.note.pages[E.currentPageIndex()])]); } }, el("span", { html: ICON.page }), "Neue Seite"),
-    el("button", { onclick: () => { menu.remove(); openFormPicker((k) => insertPages(formPages(k))); } }, el("span", { html: ICON.tpl }), "Seiten aus Vorlage …"),
-    el("button", { onclick: () => { menu.remove(); openTaskDialog({ notes: noteRef() }); } }, el("span", { html: ICON.task }), "Google-Aufgabe anlegen …"),
-    el("button", { onclick: () => { menu.remove(); openMention(); } }, el("span", { text: "@", class: "mnicon" }), "Kollegen erwähnen …"),
-    el("button", { onclick: () => { menu.remove(); openAudioList(); } }, el("span", { html: ICON.mic }), state.note.au?.length ? `Sprachaufnahmen (${state.note.au.length})` : "Sprachaufnahmen …"),
-    el("button", { onclick: () => { menu.remove(); openPdAttach(); } }, el("span", { class: "mnicon", text: "P" }), state.note.pd?.length ? `An Pipedrive-Deal anhängen … (${state.note.pd[0].title})` : "An Pipedrive-Deal anhängen …"),
-    el("button", { onclick: () => { menu.remove(); openTaskList(); } }, el("span", { html: ICON.task }), (() => { const c = state.note.pages.reduce((a, p) => a + p.items.filter((it) => (it.box ? !it.box.d : it.task && !it.task.done)).length, 0); return "Aufgaben dieser Notiz" + (c ? ` (${c} offen)` : ""); })()),
-    el("button", { onclick: () => { menu.remove(); openRndCalc(); } }, el("span", { html: ICON.tpl }), "RND-Rechner (ImmoWertV) …"),
-    el("button", { disabled: noAssets, onclick: () => { menu.remove(); $("#f-camera").click(); } }, el("span", { html: ICON.camera }), "Foto aufnehmen"),
-    el("button", { disabled: noAssets, onclick: () => { menu.remove(); $("#f-image").click(); } }, el("span", { html: ICON.image }), "Bild aus Galerie"),
-    el("button", { onclick: () => { state.photoStamp = state.photoStamp === false; savePrefs(); menu.remove(); toast(state.photoStamp ? "Fotos erhalten Nummer, Datum/Uhrzeit und Ort." : "Fotos werden ohne Zeitstempel eingefügt.", 3000); } }, el("span", { html: ICON.camera }), state.photoStamp === false ? "Zeitstempel auf Fotos: aus" : "Zeitstempel auf Fotos: an"),
-    el("button", { disabled: noAssets, onclick: () => { menu.remove(); $("#f-pdf").click(); } }, el("span", { html: ICON.pdf }), "PDF einfügen"),
-    state.note.pages.length > 1 ? el("hr") : null, state.note.pages.length > 1 ? delBtn : null);
+  } }, "Seite löschen");
+  const stampBtn = el("button", { type: "button", class: "ilink", onclick: () => {
+    state.photoStamp = state.photoStamp === false; savePrefs(); stampBtn.textContent = state.photoStamp ? "Foto-Zeitstempel: an" : "Foto-Zeitstempel: aus";
+  } }, state.photoStamp === false ? "Foto-Zeitstempel: aus" : "Foto-Zeitstempel: an");
+  const menu = el("div", { class: "menu imenu", id: "insmenu", role: "menu" },
+    sec("Einfügen",
+      tile(ICON.page, "Neue Seite", () => insertPages([blankLike(n.pages[E.currentPageIndex()])])),
+      tile(ICON.tpl, "Vorlage", () => openFormPicker((k) => insertPages(formPages(k)))),
+      tile(ICON.camera, "Foto", () => $("#f-camera").click()),
+      tile(ICON.image, "Galerie", () => $("#f-image").click()),
+      tile(ICON.pdf, "PDF", () => $("#f-pdf").click())),
+    sec("Aufgaben & Team",
+      tile(IC.list, "To-dos", openTaskList, open),
+      tile(ICON.task, "Google-Aufgabe", () => openTaskDialog({ notes: noteRef() })),
+      tile(IC.at, "Erwähnen", openMention),
+      tile(IC.deal, "Pipedrive-Deal", openPdAttach, n.pd?.length ? "✓" : 0)),
+    sec("Extras",
+      tile(ICON.mic, "Aufnahmen", openAudioList, n.au?.length || 0),
+      tile(IC.calc, "RND-Rechner", openRndCalc)),
+    el("div", { class: "ifoot" }, stampBtn, n.pages.length > 1 ? delBtn : null));
   openPop(anchor, menu);
 }
 function toast(text, ms) {
