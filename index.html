@@ -333,6 +333,13 @@ body{-webkit-touch-callout:none}
 .imenu .ifoot{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding-top:6px}
 .menu.imenu button.ilink{width:auto;padding:6px 8px;font-size:.8rem;color:var(--muted);background:none;border:0;min-height:auto}
 .menu.imenu button.ilink.danger{color:var(--danger,#b3261e)}
+.card .snip{display:block;font-size:.78rem;color:var(--muted);line-height:1.35;margin-top:2px;text-align:left;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.card .snip mark{background:color-mix(in srgb,#f3c84b 55%,transparent);color:inherit;border-radius:3px;padding:0 1px}
+.trhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px;flex-wrap:wrap}.trhead .phint{margin:0}
+.trashcard{cursor:default}.trashcard .thumb{opacity:.7}
+.trrow{display:flex;gap:6px;justify-content:center;margin-top:6px;flex-wrap:wrap}
+.btn.small{min-height:34px;padding:4px 12px;font-size:.82rem}
+.btn.danger{color:var(--danger)}
 .tdhead{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .tdtoggle{display:flex;align-items:center;gap:6px;font-size:.85rem;font-weight:500;text-transform:none;letter-spacing:0}
 .tdlist{display:flex;flex-direction:column;gap:18px;max-width:760px}
@@ -1373,8 +1380,17 @@ const LS = { putBlob: (k, v) => Store.put("blobs", k, v), getBlob: (k) => Store.
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej({ code: "timeout" }), ms))]);
 const retry = (fn) => fn();
 const kvGet = (k) => Store.get("kv", k).catch(() => undefined), kvPut = (k, v) => Store.put("kv", k, v).catch(() => {});
+// Suchtext einer Notiz: getippter Text, Pipedrive-Deals, Vorlagenname
+function fullText(r) {
+  const out = [];
+  for (const p of r.pages || []) for (const x of p.items || []) if (typeof x === "string" && x[0] === "T") { try { const t = JSON.parse(x.slice(1)).txt; if (t) out.push(t); } catch {} }
+  for (const d of r.pd || []) out.push(d.title, d.org || "");
+  const f = (r.pages || []).map((p) => p.tpl).find((t) => t && t.startsWith("f_")); if (f) { const k = f.split("_")[1]; if (FORMS[k]) out.push(FORMS[k].name); }
+  return out.join(" \u2022 ").replace(/\s+/g, " ").slice(0, 4000);
+}
+const norm = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss");
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
-const metaOf = (r) => ({ id: r.id, title: r.title, folder: r.folder || "", created: r.created, updated: r.updated, pages: r.pages.map((p) => p.id), dirty: !!r.dirty, deleted: !!r.deleted, pinned: !!r.pinned, tk: r.pages.reduce((a, p) => a + (p.items || []).filter((x) => typeof x === "string" && x[0] === "T" && (x.includes('"box":1') || (x.includes('"task":') && !x.includes('"done":1') && !x.includes('"box":2')))).length, 0), chg: r.chg || null });
+const metaOf = (r) => ({ id: r.id, title: r.title, folder: r.folder || "", created: r.created, updated: r.updated, pages: r.pages.map((p) => p.id), dirty: !!r.dirty, deleted: !!r.deleted, pinned: !!r.pinned, tk: r.pages.reduce((a, p) => a + (p.items || []).filter((x) => typeof x === "string" && x[0] === "T" && (x.includes('"box":1') || (x.includes('"task":') && !x.includes('"done":1') && !x.includes('"box":2')))).length, 0), chg: r.chg || null, tr: r.trashed || 0, ft: fullText(r) });
 
 async function initApp() {
   try {
@@ -1384,6 +1400,11 @@ async function initApp() {
   } catch (e) { state.loadErr = "Die lokale Ablage dieses Geräts ist nicht verfügbar (privates Fenster?)."; }
   state.ready = true; render();
   openFromHash();
+  setTimeout(async () => { // ältere Notizen für die Volltextsuche erfassen, alten Papierkorb leeren
+    let ch = false;
+    for (const m of [...state.notes.values()]) if (!("ft" in m)) { const r = await Store.get("notes", m.id).catch(() => null); if (r) { const nm = metaOf(r); await Store.put("meta", m.id, nm).catch(() => {}); state.notes.set(m.id, nm); ch = true; } }
+    await purgeOldTrash(); if (ch && state.view === "lib") renderLibSoon();
+  }, 1500);
   Auth.load().catch(() => {});
   if (Auth.email) Sync.soon(800);
   else if (!localStorage.getItem("imh:welcomed")) showWelcome();
@@ -1404,7 +1425,14 @@ async function updateNoteMeta(id, patch) {
   if (state.note && state.note.id === id) { if (patch.title) state.note.title = patch.title; if (patch.folder != null) state.note.folder = patch.folder; }
   Sync.soon();
 }
-async function deleteNote(id) { await updateNoteMeta(id, { deleted: true }); thumbUrls.delete(id); }
+async function deleteNote(id) { await updateNoteMeta(id, { trashed: Date.now() }); } // in den Papierkorb
+async function restoreNote(id) { await updateNoteMeta(id, { trashed: 0 }); }
+async function purgeNote(id) { await updateNoteMeta(id, { deleted: true }); thumbUrls.delete(id); }   // endgültig
+const TRASH_DAYS = 30;
+async function purgeOldTrash() {
+  const lim = Date.now() - TRASH_DAYS * 86400000;
+  for (const [id, m] of trashedNotes()) if (m.tr < lim) await purgeNote(id).catch(() => {});
+}
 
 /* ---------- Vorschaubilder für die Bibliothek ---------- */
 const thumbUrls = new Map();
@@ -1674,7 +1702,7 @@ const Sync = {
         const cv = await Drive.json(`${DRIVE}/files/${rec.drive.id}?fields=version&supportsAllDrives=true`).catch((e) => { if (e.code === "auth" || e.code === "offline") throw e; return null; });
         if (cv && String(cv.version) !== String(rec.drive.version)) { this.again = true; continue; }
       }
-      const body = JSON.stringify({ v: 3, id: rec.id, title: rec.title, folder: rec.folder || "", created: rec.created, updated: rec.updated, pinned: !!rec.pinned, ...(rec.pd?.length ? { pd: rec.pd } : {}), ...(rec.au?.length ? { au: rec.au } : {}), pages: rec.pages });
+      const body = JSON.stringify({ v: 3, id: rec.id, title: rec.title, folder: rec.folder || "", created: rec.created, updated: rec.updated, pinned: !!rec.pinned, ...(rec.pd?.length ? { pd: rec.pd } : {}), ...(rec.au?.length ? { au: rec.au } : {}), ...(rec.trashed ? { trashed: rec.trashed } : {}), pages: rec.pages });
       const res = rec.drive && rec.drive.id ? await Drive.update(rec.drive.id, body, "application/json", { description: rec.title })
         : await Drive.create({ name: "notiz_" + rec.id + ".json", appProperties: { noteId: rec.id }, description: rec.title, parents: [ids.root], mimeType: "application/json" }, body, "application/json");
       const drive = { ...(rec.drive || {}), id: res.id, version: res.version, space: sp, base: { pages: rec.pages.map((p) => p.id), items: Object.fromEntries(rec.pages.map((p) => [p.id, p.items])) } };
@@ -1808,7 +1836,7 @@ function merge3(local, remote, base) {
     pages.push({ ...metaSrc, id, items });
   }
   const au = [...(remote.au || [])]; for (const a of local.au || []) if (!au.some((x) => x.id === a.id)) au.push(a);
-  return { ...remote, au, title: newer.title, folder: newer.folder, pinned: newer.pinned, updated: Math.max(local.updated || 0, remote.updated || 0), pages };
+  return { ...remote, au, trashed: newer.trashed || 0, title: newer.title, folder: newer.folder, pinned: newer.pinned, updated: Math.max(local.updated || 0, remote.updated || 0), pages };
 }
 // Änderungen aus Drive in die geöffnete Notiz übernehmen
 function applyToOpen(rec, savedLocal) {
@@ -1894,9 +1922,10 @@ function childFolders(parent) {
 }
 const isFolderId = (f) => !!f && !f.startsWith("__") && state.folders.has(f);
 function allNotes() {
-  const all = new Map(state.notes);
+  const all = new Map(); for (const [id, m] of state.notes) if (!m.tr) all.set(id, m);
   return all;
 }
+const trashedNotes = () => [...state.notes.entries()].filter(([, m]) => m.tr).sort((a, b) => b[1].tr - a[1].tr);
 function countNotes(fid) { let n = 0; for (const x of allNotes().values()) if ((x.folder || "") === fid) n++; return n; }
 function countDeep(fid) { let n = countNotes(fid); for (const [cid] of childFolders(fid)) n += countDeep(cid); return n; }
 let expanded = new Set();
@@ -1989,7 +2018,7 @@ function noteCard(id, n) {
 function renderLib() {
   const app = $("#app"); app.replaceChildren();
   const busy = !!state.importing;
-  if (state.folder !== "__all" && state.folder !== "__root" && state.folder !== "__todo" && !isFolderId(state.folder) && state.ready) state.folder = "__root";
+  if (state.folder !== "__all" && state.folder !== "__root" && state.folder !== "__todo" && state.folder !== "__trash" && !isFolderId(state.folder) && state.ready) state.folder = "__root";
   const notes = allNotes();
   // ---- Seitenleiste
   const side = el("nav", { class: "side" + (libUi.side ? "" : " closed"), "aria-label": "Ordner" });
@@ -2023,6 +2052,8 @@ function renderLib() {
     el("button", { class: "ibtn small", title: "Geteiltes Notizbuch anlegen", "aria-label": "Geteiltes Notizbuch anlegen", html: ICON.plus, onclick: () => openDialog({ kind: "newSpace" }) })));
   if (![...state.folders.values()].some((f) => f.isSpace)) sc.append(el("div", { class: "sharedhint", text: Auth.email ? "Noch keins. Mit + anlegen und Kollegen einladen." : "Nach der Google-Anmeldung verfügbar." }));
   walk("", 0, true);
+  const tc = trashedNotes().length;
+  if (tc || state.folder === "__trash") { sc.append(el("hr", { class: "sdiv" })); sc.append(srow({ id: "__trash", name: "Papierkorb", icon: ICON.trash, count: tc })); }
   side.append(el("div", { class: "sidehead" }, el("div", { class: "brand" }, el("i"), "IMH Notizbuch"),
     el("button", { class: "ibtn", title: "Neuer Ordner", "aria-label": "Neuer Ordner", html: ICON.newfolder, disabled: !state.ready, onclick: () => openDialog({ kind: "newFolder" }) })), sc);
   side.append(syncBox());
@@ -2040,6 +2071,7 @@ function renderLib() {
   } else {
     const crumbs = el("div", { class: "crumbs" });
     crumbs.append(el("button", { title: "Ordner", "aria-label": "Alle Ordner", "data-drop": "", html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3z"/></svg>', onclick: () => goFolder("__root") }));
+    if (state.folder === "__trash") { crumbs.append(el("span", { class: "gt", text: "›" }), el("button", { text: "Papierkorb", onclick: () => goFolder("__trash") })); }
     if (state.folder === "__todo") { crumbs.append(el("span", { class: "gt", text: "›" }), el("button", { text: "To-dos", onclick: () => goFolder("__todo") })); }
     if (state.folder === "__all") { crumbs.append(el("span", { class: "gt", text: "›" }), el("button", { text: "Alle Notizen", onclick: () => goFolder("__all") })); }
     else if (isFolderId(state.folder)) for (const id of folderPath(state.folder)) {
@@ -2071,16 +2103,11 @@ function renderGrid() {
   if (!state.ready && state.offline) { scroll.append(el("div", { class: "empty", text: "Die Ablage antwortet noch nicht. Prüfe die Verbindung; das Notizbuch lädt automatisch, sobald sie da ist." })); return; }
   if (!state.ready) { scroll.append(el("div", { class: "empty", text: "Lade Notizen …" })); return; }
   const notes = allNotes();
-  const q = libUi.search.trim().toLowerCase();
-  if (q) {
-    const hits = [...notes.entries()].filter(([, n]) => (n.title || "").toLowerCase().includes(q)).sort((a, b) => (b[1].updated || 0) - (a[1].updated || 0));
-    const fh = [...state.folders.entries()].filter(([, f]) => (f.name || "").toLowerCase().includes(q));
-    if (fh.length) scroll.append(el("div", { class: "ftiles" }, fh.map(([id, f]) => folderTile(id, f, false))));
-    scroll.append(hits.length ? el("div", { class: "grid" }, hits.map(([id, n]) => noteCard(id, n))) : el("div", { class: "empty", text: "Keine Notiz gefunden." }));
-    return;
-  }
+  const q = libUi.search.trim();
+  if (q) { renderSearch(scroll, notes, q); return; }
   const f = state.folder;
   if (f === "__todo") { renderTodos(scroll, notes); return; }
+  if (f === "__trash") { renderTrash(scroll); return; }
   let folders = [], list;
   if (f === "__all") list = [...notes.entries()];
   else if (f === "__root") { folders = childFolders(""); list = [...notes.entries()].filter(([, n]) => !n.folder || !state.folders.has(n.folder)); }
@@ -2208,10 +2235,9 @@ function renderDialog() {
     const parent = folderOptions(n.folder || "");
     const pinBox = el("input", { type: "checkbox", class: "sw-toggle", checked: !!n.pinned });
     let armed = false;
-    const del = el("button", { type: "button", class: "btn danger", text: "Löschen", onclick: async () => {
-      if (!armed) { armed = true; del.textContent = "Wirklich löschen?"; return; }
-      del.disabled = true; del.textContent = "Lösche …";
-      try { await deleteNote(d.id); closeDialog(); render(); } catch (e) { del.disabled = false; fail(e); }
+    const del = el("button", { type: "button", class: "btn danger", text: "In den Papierkorb", onclick: async () => {
+      del.disabled = true;
+      try { await deleteNote(d.id); closeDialog(); render(); toastLib(`„${n.title || "Notiz"}“ liegt im Papierkorb – ${TRASH_DAYS} Tage wiederherstellbar.`); } catch (e) { del.disabled = false; fail(e); }
     } });
     sheet.append(el("h2", { text: "Notiz" }), el("label", {}, "Titel", inp), el("label", {}, "Ordner", parent),
       el("label", { class: "prow" }, el("span", { text: "Oben anheften (Favorit)" }), pinBox),
@@ -3693,6 +3719,57 @@ function todoRow(pg, it, where, jump, refresh, onToggle) {
   const tt = todoText(todoRegion(pg, it)), due = it.task?.due || parseDue(tt.title + " " + tt.notes);
   return el("div", { class: "tdrow" + (done ? " done" : ""), onclick: jump }, chk, todoCrop(pg, it),
     el("span", { class: "tdmeta" }, due ? el("b", { class: "tddue" + (!done && due < new Date().toISOString().slice(0, 10) ? " late" : ""), text: "fällig " + fmtDue(due) }) : null, el("span", { class: "tkp", text: where })), onToggle ? null : gbtn);
+}
+// Volltextsuche: alle Wörter müssen vorkommen (Titel, getippter Text, Deals, Vorlage, Ordner)
+function renderSearch(scroll, notes, q) {
+  const words = norm(q).split(/\s+/).filter(Boolean);
+  const fname = (n) => (n.folder && state.folders.get(n.folder)?.name) || "";
+  const hits = [];
+  for (const [id, n] of notes) {
+    const T = norm(n.title), B = norm(n.ft), F = norm(fname(n));
+    if (!words.every((w) => T.includes(w) || B.includes(w) || F.includes(w))) continue;
+    const score = words.reduce((a, w) => a + (T.includes(w) ? 3 : 0) + (B.includes(w) ? 1 : 0), 0);
+    hits.push({ id, n, score });
+  }
+  hits.sort((a, b) => b.score - a.score || (b.n.updated || 0) - (a.n.updated || 0));
+  const fh = [...state.folders.entries()].filter(([, f]) => words.every((w) => norm(f.name).includes(w)));
+  if (fh.length) scroll.append(el("div", { class: "ftiles" }, fh.map(([id, f]) => folderTile(id, f, false))));
+  if (!hits.length) { scroll.append(el("div", { class: "empty" }, el("b", { text: "Keine Notiz gefunden." }), el("br"), "Gesucht wird in Titeln, getipptem Text, Ordnern, Vorlagen und Pipedrive-Deals. Handschrift wird erst mit der Google-Handschrifterkennung durchsuchbar.")); return; }
+  scroll.append(el("div", { class: "sectitle", text: `${hits.length} Treffer` }));
+  const grid = el("div", { class: "grid" });
+  for (const h of hits) {
+    const card = noteCard(h.id, h.n), txt = h.n.ft || "";
+    // Fundstelle als Auszug unter der Karte
+    const nt = norm(txt); let at = -1; for (const w of words) { const i = nt.indexOf(w); if (i >= 0 && !norm(h.n.title).includes(w)) { at = i; break; } }
+    if (at >= 0) {
+      const a = Math.max(0, at - 40), snip = (a ? "…" : "") + txt.slice(a, at + 90) + (at + 90 < txt.length ? "…" : "");
+      const sn = el("span", { class: "snip" }); // Hervorhebung umlautunabhängig über normalisierten Abgleich
+      const parts = []; let i = 0; const ns = [...snip].map((ch) => (norm(ch) || ch)[0]).join(""); // gleich lang wie snip
+      while (i < snip.length) { let hit = -1, len = 0; for (const w0 of words) { const w = w0.replace(/ss/g, "s"); const j = ns.indexOf(w, i) >= 0 ? ns.indexOf(w, i) : ns.indexOf(w0, i); if (j >= 0 && (hit < 0 || j < hit)) { hit = j; len = w.length; } } if (hit < 0) { parts.push(document.createTextNode(snip.slice(i))); break; } if (hit > i) parts.push(document.createTextNode(snip.slice(i, hit))); parts.push(el("mark", { text: snip.slice(hit, hit + len) })); i = hit + len; }
+      sn.append(...parts); card.append(sn);
+    }
+    grid.append(card);
+  }
+  scroll.append(grid);
+}
+// Papierkorb
+function renderTrash(scroll) {
+  const list = trashedNotes();
+  scroll.append(el("div", { class: "trhead" }, el("p", { class: "phint", text: `Gelöschte Notizen bleiben ${TRASH_DAYS} Tage hier und werden danach endgültig entfernt – auch in Google Drive.` }),
+    list.length ? (() => { let armed = false; const b = el("button", { type: "button", class: "btn ghost small", text: "Papierkorb leeren", onclick: async () => {
+      if (!armed) { armed = true; b.textContent = "Wirklich alle endgültig löschen?"; return; }
+      b.disabled = true; for (const [id] of list) await purgeNote(id).catch(() => {}); render(); } }); return b; })() : null));
+  if (!list.length) { scroll.append(el("div", { class: "empty", text: "Der Papierkorb ist leer." })); return; }
+  const grid = el("div", { class: "grid" });
+  for (const [id, m] of list) {
+    const left = Math.max(0, Math.ceil((m.tr + TRASH_DAYS * 86400000 - Date.now()) / 86400000));
+    const thumb = el("div", { class: "thumb" }); thumbUrl(id).then((u) => { if (u) thumb.append(el("img", { src: u, alt: "", draggable: "false" })); });
+    let armed = false;
+    const kill = el("button", { type: "button", class: "btn ghost small danger", text: "Löschen", onclick: async () => { if (!armed) { armed = true; kill.textContent = "Endgültig?"; return; } await purgeNote(id); render(); } });
+    grid.append(el("div", { class: "card trashcard" }, thumb, el("span", { class: "t", text: m.title || "Notiz" }), el("span", { class: "d", text: `noch ${left} Tag${left === 1 ? "" : "e"}` }),
+      el("div", { class: "trrow" }, el("button", { type: "button", class: "btn small", text: "Wiederherstellen", onclick: async () => { await restoreNote(id); toastLib(`„${m.title || "Notiz"}“ wiederhergestellt.`); render(); } }), kill)));
+  }
+  scroll.append(grid);
 }
 // Alle offenen To-dos über alle Notizen
 async function renderTodos(scroll, notes) {
