@@ -286,6 +286,14 @@ body{-webkit-touch-callout:none}
 
 /* ---------- Vorlagen-Auswahl ---------- */
 .pclose{border:0;width:34px;height:34px;border-radius:50%;background:var(--bg);display:inline-flex;align-items:center;justify-content:center;padding:0;flex:none}
+.sheet.rnd{width:min(560px,100%);max-height:calc(100% - 32px);overflow:auto;gap:12px}
+.rndtop{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rndgrid{display:grid;grid-template-columns:1fr auto 72px;gap:6px 8px;align-items:center;font-size:.9rem}
+.rndgrid .rndh{font-size:.75rem;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.rndgrid select,.rndgrid input{min-height:40px;padding:6px 8px;font-size:.95rem}
+.rndgrid .rndhint{font-size:.8rem;color:var(--muted)}
+.rndres{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:10px;background:var(--bg);font-size:.9rem}
+.rndres b{font-size:1.15rem;margin-top:4px}
 .sheet.picker{width:min(760px,100%);max-height:calc(100% - 32px);overflow:auto;gap:12px}
 .pickgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:14px}
 .pickgrid button{display:flex;flex-direction:column;gap:6px;align-items:center;border:2px solid transparent;background:transparent;border-radius:10px;padding:6px;font-size:.8rem;font-weight:600;text-align:center}
@@ -475,10 +483,102 @@ const FB = {
     return o;
   },
   checks: (x, y, labels, gap = 7.5) => labels.flatMap((l, i) => [["cb", x, y + i * gap], ["t", x + 6, y + i * gap + 3.2, l, 3]]),
+  sec: (y, title) => ["t", 15, y, title, 4, 600, "ink"],
+  pg: (n, of) => ["t", 180, 292, `Seite ${n} / ${of}`, 2.4],
+  // Punktetabelle Anlage 2 ImmoWertV mit Staffelung nach ImmoWertA
+  rndTable: (y0) => {
+    const X = [15, 77, 92, 107, 122, 137, 177, 195], hh = 14, rh = 13, o = [];
+    const rows = [["Dacherneuerung inkl. Verbesserung", "der Wärmedämmung (max. 4)", [4, 3, 2, 1]], ["Fenster und Außentüren", "(max. 2)", [2, 2, 1, 0]],
+      ["Leitungssysteme (Strom, Gas,", "Wasser, Abwasser) (max. 2)", [2, 2, 2, 1]], ["Heizungsanlage", "(max. 2)", [2, 2, 1, 0]],
+      ["Wärmedämmung der Außenwände", "(max. 4)", [4, 3, 2, 1]], ["Bäder", "(max. 2)", [2, 1, 0, 0]],
+      ["Innenausbau (Decken, Fußböden,", "Treppen) (max. 2)", [2, 2, 2, 1]], ["Wesentliche Verbesserung der", "Grundrissgestaltung* (max. 2)", null]];
+    const yS = y0 + hh + rh * rows.length, yE = yS + 11;
+    o.push(["r", 15, y0, 180, yE - y0], ["rf", 15, y0, 180, hh], ["rf", 15, yS, 180, yE - yS]);
+    X.slice(1, -1).forEach((x, i) => o.push(["v", x, y0, i === 5 ? yE : yS]));
+    for (let r = 0; r <= rows.length; r++) o.push(["h", 15, 195, y0 + hh + rh * r]);
+    o.push(["t", 17, y0 + 6, "Modernisierungselement", 2.7, 600], ["t", 17, y0 + 10.5, "Maßnahme zurück bis ca. …", 2.4]);
+    ["5 J.", "10 J.", "15 J.", "20 J."].forEach((l, i) => o.push(["t", X[1 + i] + 2, y0 + 6, "bis ca.", 2.4], ["t", X[1 + i] + 2, y0 + 10.5, l, 2.7, 600]));
+    o.push(["t", X[5] + 2, y0 + 6, "Jahr / Umfang", 2.7, 600], ["t", X[5] + 2, y0 + 10.5, "der Maßnahme", 2.7, 600], ["t", X[6] + 2, y0 + 6, "Punkte", 2.7, 600], ["t", X[6] + 2, y0 + 10.5, "vergeben", 2.4]);
+    rows.forEach(([l1, l2, pts], r) => {
+      const y = y0 + hh + rh * r;
+      o.push(["t", 17, y + 5.4, l1, 2.8, 600, "ink"], ["t", 17, y + 10, l2, 2.6]);
+      if (pts) pts.forEach((p, i) => o.push(["cb", X[1 + i] + 2, y + 4.5], ["t", X[1 + i] + 8, y + 8.3, String(p), 3.4, 600, "ink"]));
+      else o.push(["cb", X[1] + 2, y + 4.5], ["t", X[1] + 8, y + 8.3, "1", 3.4, 600, "ink"], ["cb", X[2] + 2, y + 4.5], ["t", X[2] + 8, y + 8.3, "2", 3.4, 600, "ink"], ["t", X[3] + 2, y + 8, "zeitunabhängig", 2.6]);
+    });
+    o.push(["t", 17, yS + 7.3, "Summe Modernisierungspunkte (max. 20)", 3.2, 700, "ink"]);
+    return o;
+  },
   rate: (x, y, label) => [["t", x, y + 3.2, label, 3], ...["gut", "mittel", "schlecht"].flatMap((l, i) => [["cb", x + 40 + i * 20, y], ["t", x + 46 + i * 20, y + 3.2, l, 2.6]]), ["h", x + 102, 195, y + 4]],
 };
 const FORMS = {
-  besichtigung: { name: "Besichtigungsprotokoll", group: "Immobilien & Bau", pages: [
+  rnd: { name: "Besichtigungsprotokoll Restnutzungsdauer", group: "Immobilien & Bau", pages: [
+    [...FB.head("Besichtigung Restnutzungsdauer", "Ortstermin zur RND-Ermittlung nach § 4 i. V. m. § 12 Abs. 5 ImmoWertV 2021 (Anlage 1 und 2)"),
+     ...FB.field(15, 32, 55, "Auftragszeichen"), ...FB.field(75, 32, 60, "Auftraggeber"), ...FB.field(140, 32, 55, "Datum / Uhrzeit"),
+     ...FB.field(15, 46, 120, "Objektadresse"), ...FB.field(140, 46, 55, "WE-Nr. / Lage im Gebäude"),
+     ...FB.field(15, 60, 85, "Teilnehmer Ortstermin"), ...FB.field(105, 60, 45, "Wertermittlungsstichtag"), ...FB.field(155, 60, 40, "Zugang / Schlüssel"),
+     FB.sec(80, "Objektart und Gesamtnutzungsdauer (Anlage 1)"),
+     ...FB.checks(15, 85, ["Ein-/Zweifamilienhaus, DHH, RH – 80 J.", "Mehrfamilienhaus – 80 J.", "Eigentumswohnung im MFH – 80 J."], 7),
+     ...FB.checks(110, 85, ["Wohnhaus mit Mischnutzung – 80 J.", "Geschäftshaus / Büro – 60 J.", "Sonstige:"], 7), ["h", 133, 195, 103.5],
+     FB.sec(116, "Objektdaten"),
+     ...FB.field(15, 121, 40, "Ursprüngliches Baujahr"), ...FB.field(60, 121, 30, "Wohneinheiten"), ...FB.field(95, 121, 30, "Wohnfläche m²"), ...FB.field(130, 121, 25, "Geschosse"), ...FB.field(160, 121, 35, "Kernsanierung (Jahr)"),
+     ...FB.field(15, 135, 40, "Gewerbeeinheiten"), ...FB.field(60, 135, 65, "Stellplätze / Garage"), ...FB.field(130, 135, 65, "Denkmalschutz / Besonderheiten"),
+     FB.sec(156, "Konstruktions- und Ausbaumerkmale"),
+     ...FB.table(15, 160, [48, 132], ["Bauteil", "Ausführung / Material / Baujahr / Zustand"], 8.5, 11),
+     ...["Bauweise", "Keller (voll / teilw. / kein)", "Dach / Eindeckung", "Dämmung Dach / OGD", "Fassade / Außenwand", "Fenster / Verglasung", "Haus- / Wohnungstüren", "Heizung (Art / Bj.)", "Warmwasser", "Bäder (Anzahl / Fenster)", "Elektrik / Leitungen"].map((l, i) => ["t", 17, 160 + 8.5 * (i + 1) + 5.8, l, 2.8]),
+     FB.sec(272, "Vorliegende Unterlagen"),
+     ...[["Energieausweis", 15], ["Grundrisse", 55], ["Fotos", 88], ["Rechnungen / Nachweise", 113], ["Teilungserklärung", 160]].flatMap(([l, x]) => [["cb", x, 277], ["t", x + 6, 280.2, l, 3]]),
+     FB.pg(1, 4)],
+    [...FB.head("Punktevergabe Modernisierungselemente", "Anlage 2 ImmoWertV / ImmoWertA – Maßnahmen der letzten ca. 20 Jahre; Teilpunkte nach sachverständiger Würdigung zulässig"),
+     ...FB.rndTable(32),
+     FB.sec(170, "Modernisierungsgrad (Tabelle 2 – Plausibilisierung)"),
+     ...FB.checks(15, 175, ["nicht modernisiert (0 bis 1 Punkt)", "kleine Modernisierungen im Rahmen der Instandhaltung (2 bis 5)", "mittlerer Modernisierungsgrad (6 bis 10)", "überwiegend modernisiert (11 bis 17)", "umfassend modernisiert (18 bis 20)"], 7),
+     ["cb", 140, 175], ["t", 146, 178.2, "Kernsanierung (RND bis", 3], ["t", 146, 183, "90 % der GND, Baujahr =", 3], ["t", 146, 187.8, "Jahr der Sanierung)", 3],
+     FB.sec(218, "Begründung je Element (für das Gutachten)"),
+     ...["Dach", "Fenster / Türen", "Leitungen", "Heizung", "Außenwände", "Bäder", "Innenausbau", "Grundriss"].flatMap((l, i) => [["t", 15, 226 + i * 8 - 1.2, l, 2.6, 600], ["h", 42, 195, 226 + i * 8]]),
+     ["t", 15, 290, "* zeitunabhängig, z. B. Badeinbau, Beseitigung gefangener Räume, Verkehrsflächenoptimierung (nicht: Dachgeschossausbau)", 2.4],
+     FB.pg(2, 4)],
+    [...FB.head("Bauzustand und Berechnung RND"),
+     FB.sec(32, "Zustand der Bauteile (optisch, ohne Bauteilöffnung)"),
+     ...["Dach", "Fassade / Außenwand", "Fenster / Türen", "Gemeinschaftsflächen", "Keller / Feuchtigkeit", "Heizung / Warmwasser", "Elektrik", "Sanitär / Bäder", "Innenausbau / Böden", "Außenanlagen"].flatMap((l, i) => FB.rate(15, 37 + i * 8.2, l)),
+     FB.sec(130, "Schäden / unterlassene Instandhaltung"), ...FB.lines(15, 195, 140, 164),
+     FB.sec(176, "Wirtschaftliche Einschätzung"),
+     ...FB.checks(15, 181, ["marktüblich vermietbar", "eingeschränkt (Ausstattung / Energie)", "erheblich eingeschränkt"], 7),
+     ...FB.field(110, 181, 85, "Energieklasse / Kennwert kWh/(m²a)"), ...FB.field(110, 194, 85, "Ist-Miete / Marktmiete €/m²"),
+     FB.sec(212, "Berechnung Restnutzungsdauer"), ["r", 15, 216, 180, 56],
+     ["t", 19, 224, "Alter (GA)", 3, 600, "ink"], ["t", 50, 224, "Stichtagsjahr", 2.8], ["h", 70, 90, 225], ["t", 92, 224, "−  Baujahr", 2.8], ["h", 108, 128, 225], ["t", 130, 224, "=", 3], ["h", 134, 160, 225], ["t", 162, 224, "Jahre", 2.8],
+     ["t", 19, 234, "GND (Anl. 1)", 3, 600, "ink"], ["h", 50, 70, 235], ["t", 72, 234, "Jahre", 2.8], ["t", 92, 234, "rel. Alter = GA ÷ GND × 100 =", 2.8], ["h", 140, 170, 235], ["t", 172, 234, "%", 2.8],
+     ["t", 19, 244, "Mod.-Punkte", 3, 600, "ink"], ["h", 50, 70, 245], ["t", 80, 244, "a =", 2.8], ["h", 88, 108, 245], ["t", 112, 244, "b =", 2.8], ["h", 120, 140, 245], ["t", 144, 244, "c =", 2.8], ["h", 152, 172, 245],
+     ["t", 19, 253, "RND = a × GA² ÷ GND − b × GA + c × GND  (ab Grenzwert rel. Alter laut Tabelle 3, sonst RND = GND − GA)", 2.6],
+     ["t", 19, 265, "Restnutzungsdauer", 3.6, 700, "ink"], ["h", 70, 110, 266, 0.5, "acc"], ["t", 112, 265, "Jahre (abgerundet)", 3],
+     ["t", 15, 279, "Tipp: Menü „+“ → „RND-Rechner“ rechnet mit Teilpunkten (lineare Interpolation) und fügt das Ergebnis als Text ein.", 2.5],
+     ["h", 15, 90, 288], ["t", 15, 292, "Ort, Datum", 2.4], ["h", 120, 195, 288], ["t", 120, 292, "Unterschrift Sachverständiger", 2.4], FB.pg(3, 4)],
+    [...FB.head("Fotodokumentation und Skizze"),
+     ...FB.table(15, 32, [16, 50, 114], ["Foto", "Raum / Bauteil", "Beschreibung / Befund"], 8.5, 14),
+     FB.sec(170, "Grundriss-Skizze"), ["r", 15, 174, 180, 112], FB.pg(4, 4)]] },
+  besichtigung2: { name: "Besichtigungsprotokoll", group: "Immobilien & Bau", pages: [
+    [...FB.head("Besichtigungsprotokoll", "Objektbesichtigung – Lage, Gebäude, Ausstattung"),
+     ...FB.field(15, 32, 115, "Objekt / Adresse"), ...FB.field(140, 32, 55, "Datum / Uhrzeit"),
+     ...FB.field(15, 46, 85, "Teilnehmer"), ...FB.field(110, 46, 85, "Eigentümer / Makler / Verwalter"),
+     ["t", 15, 64, "Anlass", 3, 600, "ink"], ...[["Ankauf", 35], ["Verkauf", 58], ["Verwaltung", 82], ["Vermietung", 111], ["Gutachten", 140]].flatMap(([l, x]) => [["cb", x, 61], ["t", x + 6, 64.2, l, 3]]),
+     FB.sec(78, "Lage"), ...["Mikrolage / Umfeld", "ÖPNV / Verkehr", "Nahversorgung", "Lärm / Immissionen", "Parken"].flatMap((l, i) => FB.rate(15, 83 + i * 8, l)),
+     FB.sec(132, "Gebäude"),
+     ...[["Baujahr", "Wohn- / Nutzfläche (m²)"], ["Grundstück (m²)", "Einheiten / Geschosse"], ["Bauweise", "Dach (Form / Eindeckung)"], ["Heizung (Art / Baujahr)", "Energieausweis / Klasse"]].flatMap(([a, b], i) => [...FB.field(15, 137 + i * 13, 85, a), ...FB.field(110, 137 + i * 13, 85, b)]),
+     FB.sec(196, "Ausstattung"),
+     ...[["Keller", "Aufzug", "Balkon / Terrasse", "Garten"], ["Einbauküche", "Gäste-WC", "Stellplatz / Garage", "Barrierearm"], ["Fußbodenheizung", "Photovoltaik", "Glasfaser", "Denkmalschutz"]]
+       .flatMap((row, r) => row.flatMap((l, c) => [["cb", 15 + c * 45, 201 + r * 7], ["t", 21 + c * 45, 204.2 + r * 7, l, 3]])),
+     FB.sec(232, "Erster Eindruck"), ...FB.lines(15, 195, 242, 282), FB.pg(1, 3)],
+    [...FB.head("Besichtigungsprotokoll", "Bauzustand"),
+     FB.sec(32, "Zustand der Bauteile"),
+     ...["Dach", "Dachrinnen / Fallrohre", "Fassade / Putz", "Fenster", "Haustür / Treppenhaus", "Keller / Abdichtung", "Heizung", "Warmwasser", "Elektrik / Verteilung", "Wasser / Abwasser", "Bäder / Sanitär", "Böden / Wände / Decken", "Außenanlagen"].flatMap((l, i) => FB.rate(15, 37 + i * 8.4, l)),
+     FB.sec(158, "Auffälligkeiten"),
+     ...FB.checks(15, 163, ["Feuchtigkeit / Salzausblühungen", "Schimmel", "Risse im Mauerwerk", "Holzschädlinge"], 7),
+     ...FB.checks(110, 163, ["Asbest- / Schadstoffverdacht", "Undichtigkeiten Dach", "Mängel Brandschutz", "Sonstiges"], 7),
+     FB.sec(200, "Beschreibung der Schäden"), ...FB.lines(15, 195, 210, 250),
+     FB.sec(260, "Geschätzter Sanierungsbedarf"), ...FB.table(15, 263, [130, 50], ["Maßnahme", "Kosten ca. €"], 7.5, 3), FB.pg(2, 3)],
+    [...FB.head("Besichtigungsprotokoll", "Räume und Fazit"), ...FB.table(15, 32, [38, 20, 32, 90], ["Raum", "m²", "Zustand", "Mängel / Notizen"], 9, 18),
+     ["t", 15, 214, "Fazit / Nächste Schritte", 4, 600, "ink"], ...FB.lines(15, 195, 224, 264),
+     ["h", 15, 90, 280], ["t", 15, 285, "Ort, Datum", 2.6], ["h", 120, 195, 280], ["t", 120, 285, "Unterschrift", 2.6], FB.pg(3, 3)]] },
+  besichtigung: { name: "Besichtigungsprotokoll (alt)", hidden: true, group: "Immobilien & Bau", pages: [
     [...FB.head("Besichtigungsprotokoll"), ...FB.field(15, 32, 115, "Objekt / Adresse"), ...FB.field(140, 32, 55, "Datum / Uhrzeit"),
      ...FB.field(15, 46, 85, "Teilnehmer"), ...FB.field(110, 46, 85, "Eigentümer / Makler"),
      ["t", 15, 66, "Zustand", 4, 600, "ink"],
@@ -554,6 +654,26 @@ const FORMS = {
      ["v", 62, 40, 240], ["t", 15, 46, "Stichworte / Fragen", 2.8, 600], ["t", 66, 46, "Notizen", 2.8, 600],
      ...FB.lines(15, 195, 54, 238, 8), ["h", 15, 195, 242, 0.5], ["t", 15, 249, "Zusammenfassung", 2.8, 600], ...FB.lines(15, 195, 258, 288, 8)]] },
 };
+FORMS.steckbrief.pages.push([...FB.head("Objekt-Steckbrief", "Mieterliste"),
+  ...FB.table(15, 32, [14, 24, 16, 40, 22, 20, 22, 22], ["WE", "Lage", "m²", "Mieter", "Kaltmiete", "NK", "Beginn", "Bemerkung"], 9, 24),
+  ["t", 15, 266, "Summe Kaltmiete / Monat:", 3.2, 700, "ink"], ["h", 64, 105, 267], ["t", 120, 266, "Summe Fläche:", 3.2, 700, "ink"], ["h", 148, 195, 267],
+  ["t", 15, 278, "Notizen", 3, 600], ...FB.lines(15, 195, 284, 290, 6)]);
+FORMS.uebergabe.pages.push([...FB.head("Übergabeprotokoll", "Zustand der Räume"),
+  ...FB.table(15, 32, [34, 29, 29, 29, 29, 30], ["Raum", "Wände / Decke", "Boden", "Fenster / Türen", "Sanitär / Elektro", "Bemerkung"], 9, 14),
+  ["t", 15, 172, "Eintrag je Feld: „i. O.“ oder Mangel-Nr. – Mängel unten beschreiben.", 2.6],
+  FB.sec(184, "Sonstiges"), ...FB.checks(15, 189, ["Rauchwarnmelder vorhanden und geprüft", "Einbauküche / Inventar laut Liste", "Schönheitsreparaturen durchgeführt", "Wohnung besenrein übergeben"], 7),
+  ...FB.field(110, 189, 85, "Neue Anschrift Übergeber"), ...FB.field(110, 203, 85, "Kaution / Abrechnung"),
+  FB.sec(226, "Mängel und Vereinbarungen"), ...FB.lines(15, 195, 236, 268),
+  ["h", 15, 95, 282], ["t", 15, 287, "Unterschrift Übergeber", 2.6], ["h", 115, 195, 282], ["t", 115, 287, "Unterschrift Übernehmer", 2.6]]);
+FORMS.kalkulation.pages.push([...FB.head("Kalkulation / Finanzierung", "Rendite, Abschreibung und Darlehensverlauf"),
+  FB.sec(36, "Kennzahlen"),
+  ...[["Bruttomietrendite (Jahreskaltmiete ÷ Kaufpreis)", "%"], ["Kaufpreisfaktor (Kaufpreis ÷ Jahreskaltmiete)", "x"], ["Nettomietrendite (nach Bewirtschaftung)", "%"], ["Eigenkapitalrendite", "%"], ["Kaufpreis pro m² Wohnfläche", "€"], ["Marktmiete laut Vergleich", "€/m²"]]
+    .flatMap(([l, u], i) => [["t", 15, 46 + i * 9, l, 3.2], ["h", 120, 186, 47 + i * 9], ["t", 188, 46 + i * 9, u, 3]]),
+  FB.sec(106, "Abschreibung (AfA)"),
+  ...[["Gebäudeanteil (ohne Bodenwert)", "€"], ["Bodenwertanteil", "€"], ["AfA linear (2 % / 2,5 % / 3 %)", "%"], ["Restnutzungsdauer laut Gutachten", "J."], ["AfA nach RND (Gebäudeanteil ÷ RND)", "€"], ["Steuerersparnis p. a. (Grenzsteuersatz)", "€"]]
+    .flatMap(([l, u], i) => [["t", 15, 116 + i * 9, l, 3.2, i === 4 ? 700 : 500], ["h", 120, 186, 117 + i * 9], ["t", 188, 116 + i * 9, u, 3]]),
+  FB.sec(176, "Darlehensverlauf"), ...FB.table(15, 180, [20, 40, 40, 40, 40], ["Jahr", "Restschuld €", "Zins €", "Tilgung €", "Sondertilgung €"], 8.5, 12)]);
+FORMS.maengel.pages.push(FORMS.maengel.pages[0].map((op) => op[0] === "t" && op[3] === "Mängelliste / Bautagebuch" ? ["t", 15, 17, "Mängelliste / Bautagebuch – Fortsetzung", 7, 600, "ink"] : op));
 for (const [k, f] of Object.entries(FORMS)) f.pages.forEach((ops, i) => { TPL[`f_${k}_${i}`] = { form: ops }; });
 function drawForm(ctx, ops, s, o = {}) {
   const U = PW / 210, k = U * s, line = o.gridColor || "#a7b4c3", ink = "#2c3a50", acc = "#a8844f";
@@ -572,7 +692,7 @@ function drawForm(ctx, ops, s, o = {}) {
 // Auswahlfenster für Vorlagen
 function openFormPicker(onPick) {
   const groups = {};
-  for (const [k, f] of Object.entries(FORMS)) (groups[f.group] = groups[f.group] || []).push([k, f]);
+  for (const [k, f] of Object.entries(FORMS)) if (!f.hidden) (groups[f.group] = groups[f.group] || []).push([k, f]);
   const sheet = el("div", { class: "sheet picker" }, el("div", { class: "phead" }, el("b", { text: "Vorlage wählen" }), el("button", { type: "button", class: "pclose", "aria-label": "Schließen", html: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>', onclick: () => scrim.remove() })));
   for (const [g, list] of Object.entries(groups)) {
     sheet.append(el("div", { class: "psub", text: g }));
@@ -587,6 +707,74 @@ function openFormPicker(onPick) {
   document.body.append(scrim);
 }
 const formPages = (k) => FORMS[k].pages.map((_, i) => ({ id: uid(), h: A4H, bg: null, tpl: `f_${k}_${i}`, paper: state.paper }));
+
+/* ================= RND-Rechner (Anlage 2 ImmoWertV) ================= */
+const RND_T = [[1.25, 2.625, 1.525, 60], [1.25, 2.625, 1.525, 60], [1.0767, 2.2757, 1.3878, 55], [0.9033, 1.9263, 1.2505, 55], [0.73, 1.577, 1.1133, 40], [0.6725, 1.4578, 1.085, 35], [0.615, 1.3385, 1.0567, 30], [0.5575, 1.2193, 1.0283, 25], [0.5, 1.1, 1, 20], [0.466, 1.027, 0.9906, 19], [0.432, 0.954, 0.9811, 18], [0.398, 0.881, 0.9717, 17], [0.364, 0.808, 0.9622, 16], [0.33, 0.735, 0.9528, 15], [0.304, 0.676, 0.9506, 14], [0.278, 0.617, 0.9485, 13], [0.252, 0.558, 0.9463, 12], [0.226, 0.499, 0.9442, 11], [0.2, 0.44, 0.942, 10], [0.2, 0.44, 0.942, 10], [0.2, 0.44, 0.942, 10]];
+const RND_EL = [["Dach inkl. Wärmedämmung", 4, [4, 3, 2, 1]], ["Fenster / Außentüren", 2, [2, 2, 1, 0]], ["Leitungssysteme", 2, [2, 2, 2, 1]], ["Heizungsanlage", 2, [2, 2, 1, 0]], ["Wärmedämmung Außenwände", 4, [4, 3, 2, 1]], ["Bäder", 2, [2, 1, 0, 0]], ["Innenausbau", 2, [2, 2, 2, 1]], ["Grundrissgestaltung", 2, null]];
+const RND_GND = [["Ein-/Zweifamilienhaus, MFH, ETW, Mischnutzung", 80], ["Geschäftshaus, Büro, Bank", 60], ["Einzelgarage", 60], ["Kindergarten, Schule, Wohn-/Pflegeheim, Kaufhaus", 50], ["Hotel, Gaststätte, Betriebs-/Lagergebäude, Tiefgarage", 40], ["Verbrauchermarkt, Autohaus, Landwirtschaft", 30]];
+function rndGrade(p) { return p < 2 ? "nicht modernisiert" : p < 6 ? "kleine Modernisierungen im Rahmen der Instandhaltung" : p < 11 ? "mittlerer Modernisierungsgrad" : p < 18 ? "überwiegend modernisiert" : "umfassend modernisiert"; }
+function rndCalc(bj, year, gnd, pts) {
+  const ga = year - bj; if (!(bj > 1000) || !(gnd > 0) || ga < 0) return null;
+  const p = Math.max(0, Math.min(20, pts || 0)), i = Math.floor(p), f = p - i, A = RND_T[i], B = RND_T[Math.min(20, i + 1)];
+  const [a, b, c, thr] = A.map((v, k) => v + (B[k] - v) * f), rel = ga / gnd * 100;
+  const formula = rel >= thr, raw = formula ? a * ga * ga / gnd - b * ga + c * gnd : gnd - ga;
+  return { ga, p, a, b, c, thr, rel, formula, rnd: Math.max(0, Math.floor(raw + 1e-9)), grade: rndGrade(p) };
+}
+function openRndCalc() {
+  let saved = {}; try { saved = JSON.parse(localStorage.getItem("imh-rnd") || "{}"); } catch {}
+  const num = (v) => parseFloat(String(v || "").replace(",", "."));
+  const fmt = (v, d = 1) => v.toLocaleString("de-DE", { maximumFractionDigits: d });
+  const bj = el("input", { inputmode: "numeric", placeholder: "z. B. 1965", value: saved.bj || "" });
+  const yr = el("input", { inputmode: "numeric", value: saved.yr || new Date().getFullYear() });
+  const gnd = el("select", {}, ...RND_GND.map(([l, v]) => el("option", { value: v, text: `${v} J. – ${l}` })));
+  gnd.value = String(saved.gnd || 80);
+  const rows = RND_EL.map(([l, max, steps], i) => {
+    const inp = el("input", { inputmode: "decimal", class: "rndpt", value: saved.pts?.[i] ?? "", placeholder: "0", "aria-label": l + " Punkte" });
+    const sel = steps ? el("select", { class: "rndago", "aria-label": l + " Maßnahme zurück", onchange: () => { if (sel.value !== "") inp.value = String(steps[+sel.value]); else inp.value = ""; upd(); } },
+      el("option", { value: "", text: "keine / älter" }), ...["≤ 5 J.", "≤ 10 J.", "≤ 15 J.", "≤ 20 J."].map((t, k) => el("option", { value: k, text: `${t} → ${steps[k]}` })))
+      : el("span", { class: "rndhint", text: "1–2, zeitunabh." });
+    if (steps && saved.ago?.[i] != null) sel.value = saved.ago[i];
+    inp.addEventListener("input", upd);
+    return { inp, sel, max, l, el: [el("span", { class: "rndl", text: `${l} (max. ${max})` }), sel, inp] };
+  });
+  const out = el("div", { class: "rndres" });
+  let res = null;
+  function upd() {
+    const pts = rows.reduce((s, r) => s + Math.max(0, Math.min(r.max, num(r.inp.value) || 0)), 0);
+    res = rndCalc(num(bj.value), num(yr.value), num(gnd.value), pts);
+    try { localStorage.setItem("imh-rnd", JSON.stringify({ bj: bj.value, yr: yr.value, gnd: gnd.value, pts: rows.map((r) => r.inp.value), ago: rows.map((r) => r.sel.value ?? null) })); } catch {}
+    if (!res) { out.innerHTML = ""; out.append(el("div", { text: `Summe: ${fmt(pts)} Punkte – Baujahr eingeben` })); ins.disabled = true; return; }
+    out.innerHTML = ""; ins.disabled = false;
+    out.append(el("div", { text: `Summe: ${fmt(res.p)} von 20 Punkten – ${res.grade}` }),
+      el("div", { text: `Alter ${res.ga} J. · GND ${num(gnd.value)} J. · rel. Alter ${fmt(res.rel)} % (Grenzwert ${fmt(res.thr)} %)` }),
+      el("div", { text: res.formula ? `a = ${fmt(res.a, 4)} · b = ${fmt(res.b, 4)} · c = ${fmt(res.c, 4)}` : "rel. Alter unter Grenzwert → RND = GND − Alter" }),
+      el("b", { text: `Restnutzungsdauer: ${res.rnd} Jahre` }));
+  }
+  const ins = el("button", { type: "button", class: "btn primary", text: "Als Text einfügen", onclick: () => {
+    if (!res || !state.note) return; const g = num(gnd.value);
+    const lines = ["RND nach Anlage 2 ImmoWertV", `Baujahr ${num(bj.value)}, Stichtag ${num(yr.value)} → Alter ${res.ga} J., GND ${g} J.`,
+      ...rows.filter((r) => num(r.inp.value) > 0).map((r) => `${r.l}: ${fmt(num(r.inp.value))} P.`),
+      `Summe ${fmt(res.p)} Punkte – ${res.grade}`, `rel. Alter ${fmt(res.rel)} % (Grenzwert ${fmt(res.thr)} %)`,
+      res.formula ? `RND = ${fmt(res.a, 4)} × ${res.ga}² ÷ ${g} − ${fmt(res.b, 4)} × ${res.ga} + ${fmt(res.c, 4)} × ${g}` : `RND = ${g} − ${res.ga}`, `Restnutzungsdauer: ${res.rnd} Jahre`];
+    const pg = state.note.pages[E.currentPageIndex()]; if (!pg) return;
+    const z = TXT[0], w = 560, h = lines.length * z * 1.3;
+    const y = Math.max(20, Math.min(pg.h - h - 20, (E.oy - pg.y) + 60)), x = Math.max(75, Math.min(PW - w - 20, E.ox + 40));
+    const it = { t: 2, x, y, w, z, c: state.penColor, txt: lines.join("\n"), hw: false };
+    pg.items.push(it); pushOp({ page: pg.id, removed: [], added: [it] }); markDirty(pg); E.requestDraw();
+    scrim.remove(); toast("RND-Berechnung eingefügt – mit Lasso verschiebbar.", 3000);
+  } });
+  bj.addEventListener("input", upd); yr.addEventListener("input", upd); gnd.addEventListener("change", upd);
+  const sheet = el("div", { class: "sheet rnd" },
+    el("h2", { text: "RND-Rechner (ImmoWertV)" }),
+    el("div", { class: "rndtop" }, el("label", {}, "Baujahr", bj), el("label", {}, "Stichtagsjahr", yr)),
+    el("label", {}, "Gesamtnutzungsdauer (Anlage 1)", gnd),
+    el("div", { class: "rndgrid" }, el("span", { class: "rndh", text: "Element" }), el("span", { class: "rndh", text: "Maßnahme zurück" }), el("span", { class: "rndh", text: "Punkte" }), ...rows.flatMap((r) => r.el)),
+    el("p", { class: "phint", text: "Teilpunkte (z. B. 1,5) möglich – a, b, c werden linear interpoliert. Nicht modernisierte, aber zeitgemäße Bauteile wie modernisiert bewerten." }),
+    out,
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }), ins));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim); upd();
+}
 
 /* ================= Codierung ================= */
 function encNum(v) {
@@ -2294,6 +2482,7 @@ function toggleInsertMenu(anchor) {
     el("button", { onclick: () => { menu.remove(); insertPages([blankLike(state.note.pages[E.currentPageIndex()])]); } }, el("span", { html: ICON.page }), "Neue Seite"),
     el("button", { onclick: () => { menu.remove(); openFormPicker((k) => insertPages(formPages(k))); } }, el("span", { html: ICON.tpl }), "Seiten aus Vorlage …"),
     el("button", { onclick: () => { menu.remove(); openTaskDialog({ notes: noteRef() }); } }, el("span", { html: ICON.task }), "Google-Aufgabe anlegen …"),
+    el("button", { onclick: () => { menu.remove(); openRndCalc(); } }, el("span", { html: ICON.tpl }), "RND-Rechner (ImmoWertV) …"),
     el("button", { disabled: noAssets, onclick: () => { menu.remove(); $("#f-camera").click(); } }, el("span", { html: ICON.camera }), "Foto aufnehmen"),
     el("button", { disabled: noAssets, onclick: () => { menu.remove(); $("#f-image").click(); } }, el("span", { html: ICON.image }), "Bild aus Galerie"),
     el("button", { disabled: noAssets, onclick: () => { menu.remove(); $("#f-pdf").click(); } }, el("span", { html: ICON.pdf }), "PDF einfügen"),
