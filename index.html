@@ -286,6 +286,16 @@ body{-webkit-touch-callout:none}
 
 /* ---------- Vorlagen-Auswahl ---------- */
 .pclose{border:0;width:34px;height:34px;border-radius:50%;background:var(--bg);display:inline-flex;align-items:center;justify-content:center;padding:0;flex:none}
+.thumb .chgbadge{position:absolute;left:6px;top:6px;padding:2px 8px;border-radius:999px;background:#d68c00;color:#fff;font-size:.72rem;font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.freshbar{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:6px 8px 6px 14px;border-radius:999px;background:var(--panel);box-shadow:0 4px 16px rgba(0,0,0,.18);font-size:.9rem;z-index:6;white-space:nowrap}
+.freshbar .fdot{width:10px;height:10px;border-radius:50%;background:#d68c00}
+.freshbar button{border:0;background:none;font-weight:600;color:var(--accent);padding:6px 10px;border-radius:999px;font-size:.9rem}
+.freshbar .okbtn{background:var(--accent);color:#fff}
+.mnlist{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto}
+.sheet label.mnrow{flex-direction:row;align-items:center;gap:10px;color:inherit;font-weight:500;font-size:.95rem}
+.mnrow input{min-height:auto;width:20px;height:20px}
+.mnrow small{color:var(--muted);margin-left:auto;font-size:.75rem}
+.mnicon{font-weight:800;font-size:1.1rem;width:20px;text-align:center}
 .tdhead{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .tdtoggle{display:flex;align-items:center;gap:6px;font-size:.85rem;font-weight:500;text-transform:none;letter-spacing:0}
 .tdlist{display:flex;flex-direction:column;gap:18px;max-width:760px}
@@ -815,7 +825,7 @@ function decNums(str, start) {
 // Format v3: Stift "q"+Art+Stil+Farbe(6)+Breite*10+Punkte, Marker "k"+Farbe(6)+Breite*10+Punkte (Punkte: 1/20 Einheit, Druck 0..63, Deltas)
 function encodeItem(it) {
   if (it.t === 3) return "M" + JSON.stringify({ k: it.k, p: it.p.map((v) => Math.round(v * 10) / 10) });
-  if (it.t === 2) return "T" + JSON.stringify({ x: Math.round(it.x * 10) / 10, y: Math.round(it.y * 10) / 10, w: Math.round(it.w), z: Math.round(it.z * 10) / 10, c: it.c, txt: it.txt, ...(it.hw ? { hw: 1 } : {}), ...(it.box ? { box: it.box.d ? 2 : 1 } : {}), ...(it.task ? { task: { id: it.task.id, l: it.task.l, ...(it.task.due ? { due: it.task.due } : {}), ...(it.task.done ? { done: 1 } : {}) } } : {}) });
+  if (it.t === 2) return "T" + JSON.stringify({ x: Math.round(it.x * 10) / 10, y: Math.round(it.y * 10) / 10, w: Math.round(it.w), z: Math.round(it.z * 10) / 10, c: it.c, txt: it.txt, ...(it.hw ? { hw: 1 } : {}), ...(it.box ? { box: it.box.d ? 2 : 1 } : {}), ...(it.mn ? { mn: 1 } : {}), ...(it.task ? { task: { id: it.task.id, l: it.task.l, ...(it.task.due ? { due: it.task.due } : {}), ...(it.task.done ? { done: 1 } : {}) } } : {}) });
   let s = (it.t === 1 ? "k" : "q" + (it.pt || 0) + (it.ds || 0)) + it.c.slice(1, 7) + encNum(Math.max(1, Math.round(it.w * 10)));
   let px = 0, py = 0, pp = 0;
   for (let i = 0; i < it.p.length; i += 3) {
@@ -828,7 +838,7 @@ function encodeItem(it) {
 function decodeItem(s) {
   try {
     if (s[0] === "M") { const o = JSON.parse(s.slice(1)); return Array.isArray(o.p) && o.p.length >= 4 ? { t: 3, k: o.k === "a" ? "a" : "d", p: o.p.map(Number) } : null; }
-    if (s[0] === "T") { const o = JSON.parse(s.slice(1)); return { t: 2, x: +o.x || 0, y: +o.y || 0, w: +o.w || 300, z: +o.z || 22, c: isHex(o.c) ? o.c : (PEN[o.c] || PEN[0]), txt: String(o.txt || ""), hw: !!o.hw, ...(o.box ? { box: { d: o.box === 2 } } : {}), ...(o.task && typeof o.task.id === "string" ? { task: { id: o.task.id, l: String(o.task.l || "@default"), due: o.task.due ? String(o.task.due) : "", done: !!o.task.done } } : {}) }; }
+    if (s[0] === "T") { const o = JSON.parse(s.slice(1)); return { t: 2, x: +o.x || 0, y: +o.y || 0, w: +o.w || 300, z: +o.z || 22, c: isHex(o.c) ? o.c : (PEN[o.c] || PEN[0]), txt: String(o.txt || ""), hw: !!o.hw, ...(o.box ? { box: { d: o.box === 2 } } : {}), ...(o.mn ? { mn: true } : {}), ...(o.task && typeof o.task.id === "string" ? { task: { id: o.task.id, l: String(o.task.l || "@default"), due: o.task.due ? String(o.task.due) : "", done: !!o.task.done } } : {}) }; }
     if (s[0] === "q" || s[0] === "k") {
       const t = s[0] === "k" ? 1 : 0, off = t ? 1 : 3, c = "#" + s.slice(off, off + 6);
       const n = decNums(s, off + 6), p = [];
@@ -1020,7 +1030,7 @@ const bboxCache = new WeakMap();
 function bbox(it) {
   let b = bboxCache.get(it); if (b) return b;
   if (it.t === 2 && it.box) b = [it.x, it.y, it.x + it.z, it.y + it.z];
-  else if (it.t === 2) { const L = layoutText(it); b = it.task ? [it.x - it.z * 1.6, it.y - it.z * 0.35, it.x + Math.max(L.w, 10) + it.z * 0.6, it.y + L.h + it.z * 0.25] : [it.x, it.y, it.x + Math.max(L.w, 10), it.y + L.h]; }
+  else if (it.t === 2) { const L = layoutText(it); b = it.task || it.mn ? [it.x - it.z * 1.6, it.y - it.z * 0.35, it.x + Math.max(L.w, 10) + it.z * 0.6, it.y + L.h + it.z * 0.25] : [it.x, it.y, it.x + Math.max(L.w, 10), it.y + L.h]; }
   else if (it.t === 3) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let i = 0; i < it.p.length; i += 2) { x0 = Math.min(x0, it.p[i]); x1 = Math.max(x1, it.p[i]); y0 = Math.min(y0, it.p[i + 1]); y1 = Math.max(y1, it.p[i + 1]); } b = [x0 - 30, y0 - 30, x1 + 30, y1 + 30]; }
   else {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -1039,8 +1049,8 @@ function drawItem(ctx, it, s) {
   if (it.t === 2 && it.box) { drawTodoBox(ctx, it, s); return; }
   if (it.t === 2) {
     const L = layoutText(it);
-    if (it.task) drawTaskChip(ctx, it, L, s);
-    ctx.fillStyle = it.task ? (it.task.done ? "#2e7d4f" : "#1f3f6e") : it.c; ctx.font = FONT(it.z * s, it.hw); ctx.textBaseline = "top";
+    if (it.task || it.mn) drawTaskChip(ctx, it, L, s);
+    ctx.fillStyle = it.task ? (it.task.done ? "#2e7d4f" : "#1f3f6e") : it.mn ? "#7a5a22" : it.c; ctx.font = FONT(it.z * s, it.hw); ctx.textBaseline = "top";
     L.lines.forEach((ln, i) => ctx.fillText(ln, it.x * s, (it.y + i * it.z * 1.3 + it.z * 0.12) * s));
     if (it.task?.done) { ctx.strokeStyle = "#2e7d4f"; ctx.lineWidth = Math.max(1, it.z * 0.08 * s); L.lines.forEach((ln, i) => { const yy = (it.y + i * it.z * 1.3 + it.z * 0.68) * s; ctx.beginPath(); ctx.moveTo(it.x * s, yy); ctx.lineTo((it.x + mctx.measureText(ln).width) * s, yy); ctx.stroke(); }); }
     return;
@@ -1189,7 +1199,7 @@ const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeo
 const retry = (fn) => fn();
 const kvGet = (k) => Store.get("kv", k).catch(() => undefined), kvPut = (k, v) => Store.put("kv", k, v).catch(() => {});
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
-const metaOf = (r) => ({ id: r.id, title: r.title, folder: r.folder || "", created: r.created, updated: r.updated, pages: r.pages.map((p) => p.id), dirty: !!r.dirty, deleted: !!r.deleted, pinned: !!r.pinned, tk: r.pages.reduce((a, p) => a + (p.items || []).filter((x) => typeof x === "string" && x[0] === "T" && (x.includes('"box":1') || (x.includes('"task":') && !x.includes('"done":1') && !x.includes('"box":2')))).length, 0) });
+const metaOf = (r) => ({ id: r.id, title: r.title, folder: r.folder || "", created: r.created, updated: r.updated, pages: r.pages.map((p) => p.id), dirty: !!r.dirty, deleted: !!r.deleted, pinned: !!r.pinned, tk: r.pages.reduce((a, p) => a + (p.items || []).filter((x) => typeof x === "string" && x[0] === "T" && (x.includes('"box":1') || (x.includes('"task":') && !x.includes('"done":1') && !x.includes('"box":2')))).length, 0), chg: r.chg || null });
 
 async function initApp() {
   try {
@@ -1198,6 +1208,7 @@ async function initApp() {
     state.folders = new Map(folders.filter((f) => f && !f.deleted).map((f) => [f.id, f]));
   } catch (e) { state.loadErr = "Die lokale Ablage dieses Geräts ist nicht verfügbar (privates Fenster?)."; }
   state.ready = true; render();
+  openFromHash();
   Auth.load().catch(() => {});
   if (Auth.email) Sync.soon(800);
   else if (!localStorage.getItem("imh:welcomed")) showWelcome();
@@ -1434,7 +1445,7 @@ const Sync = {
   },
   noteSpace(rec) { return spaceOfFolder(rec.folder || ""); },
   async pullNotes(ids, sp) {
-    const files = await Drive.list(`'${ids.root}' in parents and trashed=false and name contains 'notiz_'`);
+    const files = await Drive.list(`'${ids.root}' in parents and trashed=false and name contains 'notiz_'`, "id,name,version,modifiedTime,appProperties,lastModifyingUser(displayName,emailAddress)");
     const remote = new Map(files.map((f) => [f.name.replace(/^notiz_|\.json$/g, ""), f]));
     for (const [nid, f] of remote) {
       let local = await Store.get("notes", nid);
@@ -1450,6 +1461,10 @@ const Sync = {
       if (!local || !local.dirty) rec = { ...rr, dirty: false, deleted: !!rr.deleted };
       else rec = { ...merge3(local, rr, local.drive && local.drive.base), dirty: true, deleted: !!local.deleted };
       rec.drive = { ...(local && local.drive), id: f.id, version: f.version, base, space: sp };
+      rec.seen = local?.seen; // was hier schon gesehen wurde
+      const by = f.lastModifyingUser;
+      if (sp && by && by.emailAddress && by.emailAddress.toLowerCase() !== (Auth.email || "").toLowerCase()) rec.chg = { by: by.displayName || by.emailAddress, at: Date.parse(f.modifiedTime) || Date.now() };
+      else if (local?.chg) rec.chg = local.chg;
       await Store.put("notes", nid, rec); const m = metaOf(rec); await Store.put("meta", nid, m); this.changed = true;
       if (rec.deleted) state.notes.delete(nid); else state.notes.set(nid, m);
       if (state.note && state.note.id === nid) applyToOpen(rec, local);
@@ -1608,6 +1623,7 @@ function applyToOpen(rec, savedLocal) {
   const n = state.note; if (!n || n.id !== rec.id) return;
   if (rec.deleted) { toast("Diese Notiz wurde auf einem anderen Gerät gelöscht.", 6000); return; }
   commitText();
+  const before = new Set(); for (const p of n.pages) for (const it of p.items) before.add(encodeCached(it));
   const unsaved = n.ver !== n.savedVer;
   if (unsaved) { // seit dem letzten Speichern Gezeichnetes nicht verwerfen
     const mem = { updated: Date.now(), title: n.title, folder: n.folder, pinned: n.pinned, pages: n.pages.map((p) => ({ ...pageMetaOf(p), id: p.id, items: p.items.map(encodeCached) })) };
@@ -1625,6 +1641,7 @@ function applyToOpen(rec, savedLocal) {
   n.title = rec.title; const ti = $("#note-title"); if (ti && document.activeElement !== ti) ti.value = rec.title;
   n.undo = []; n.redo = []; clearSel(); syncToolbar(); E.layout();
   if (unsaved) markDirtyAll();
+  if (rec.chg) { n.fresh = n.fresh || new Set(); for (const p of rec.pages) for (const x of p.items) if (!before.has(x)) n.fresh.add(x); n.freshBy = rec.chg.by; if (n.fresh.size) freshBar(); }
 }
 window.addEventListener("online", () => Sync.soon(500));
 setInterval(() => { if (Auth.email && document.visibilityState === "visible") Sync.run(); }, 90000);
@@ -1768,6 +1785,7 @@ function noteCard(id, n) {
   const ds = d.toDateString() === today.toDateString() ? d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
     : d.toLocaleDateString("de-DE", d.getFullYear() === today.getFullYear() ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
   if (n.pinned) thumb.append(el("span", { class: "pin", title: "Angeheftet", html: ICON.star }));
+  if (n.chg) thumb.append(el("span", { class: "chgbadge", title: `Geändert von ${n.chg.by}`, text: "Neu · " + String(n.chg.by).split(" ")[0] }));
   if (n.tk) thumb.append(el("span", { class: "tkbadge", title: `${n.tk} offene${n.tk > 1 ? "" : "s"} To-do${n.tk > 1 ? "s" : ""}`, html: ICON.task + `<b>${n.tk}</b>` }));
   const card = el("button", { class: "card" + ((n.pages || []).length > 1 ? " stack" : ""), "aria-label": "Öffnen: " + (n.title || "Notiz") }, thumb,
     el("span", { class: "t", text: n.title || "Notiz" }),
@@ -2254,7 +2272,11 @@ async function openNote(id, preset, fresh) {
     undo: [], redo: [], loading: false, status: "ok", statusText: Sync.label(), saveTimer: 0, previewTimer: 0, saving: null, removedPages: [], ver: 0, savedVer: 0 };
   const n = state.note;
   if (!n.pages.length) n.pages.push(newPage(blankLike(null)));
+  n.fresh = new Set(); n.freshBy = rec.chg?.by || "";
+  if (rec.seen && rec.chg) { const seen = new Set(rec.seen); for (const p of rec.pages || []) for (const x of p.items || []) if (!seen.has(hashStr(x))) n.fresh.add(x); }
+  if (rec.chg || !rec.seen) markSeen(id);
   render();
+  if (n.fresh.size) setTimeout(() => { freshBar(); E.requestDraw(); }, 200);
   if (fresh) { n.ver++; saveNote(n); }
   setTimeout(() => refreshTaskChips(n), 1500);
   setTimeout(() => { loadPdfJs().catch(() => {}); }, 3000); // PDF-Leser vorladen
@@ -2265,7 +2287,7 @@ async function closeNote() {
   clearTimeout(n.saveTimer); clearTimeout(n.previewTimer);
   E.detach();
   state.view = "lib"; render();
-  try { if (n.ver !== n.savedVer) await saveNote(n); await makeThumb(n); } catch {}
+  try { if (n.ver !== n.savedVer) await saveNote(n); await makeThumb(n); await markSeen(n.id); } catch {}
   if (state.note === n) state.note = null;
   Sync.soon(500);
 }
@@ -2293,6 +2315,7 @@ function saveNote(n) {
       const old = (await Store.get("notes", n.id)) || {};
       const rec = { ...old, id: n.id, title: n.title, folder: n.folder || "", created: n.created || Date.now(), pinned: !!n.pinned, updated: Date.now(),
         pages: n.pages.map((p) => ({ ...pageMetaOf(p), id: p.id, items: p.items.map(encodeCached) })), dirty: true, deleted: false };
+      rec.seen = seenOf(rec); delete rec.chg;
       await Store.put("notes", n.id, rec);
       const m = metaOf(rec); await Store.put("meta", n.id, m); state.notes.set(n.id, m);
       n.savedVer = ver;
@@ -2589,6 +2612,7 @@ function toggleInsertMenu(anchor) {
     el("button", { onclick: () => { menu.remove(); insertPages([blankLike(state.note.pages[E.currentPageIndex()])]); } }, el("span", { html: ICON.page }), "Neue Seite"),
     el("button", { onclick: () => { menu.remove(); openFormPicker((k) => insertPages(formPages(k))); } }, el("span", { html: ICON.tpl }), "Seiten aus Vorlage …"),
     el("button", { onclick: () => { menu.remove(); openTaskDialog({ notes: noteRef() }); } }, el("span", { html: ICON.task }), "Google-Aufgabe anlegen …"),
+    el("button", { onclick: () => { menu.remove(); openMention(); } }, el("span", { text: "@", class: "mnicon" }), "Kollegen erwähnen …"),
     el("button", { onclick: () => { menu.remove(); openTaskList(); } }, el("span", { html: ICON.task }), (() => { const c = state.note.pages.reduce((a, p) => a + p.items.filter((it) => (it.box ? !it.box.d : it.task && !it.task.done)).length, 0); return "Aufgaben dieser Notiz" + (c ? ` (${c} offen)` : ""); })()),
     el("button", { onclick: () => { menu.remove(); openRndCalc(); } }, el("span", { html: ICON.tpl }), "RND-Rechner (ImmoWertV) …"),
     el("button", { disabled: noAssets, onclick: () => { menu.remove(); $("#f-camera").click(); } }, el("span", { html: ICON.camera }), "Foto aufnehmen"),
@@ -2911,6 +2935,138 @@ function taskFromSelection() {
   if (S.items.some((it) => it.t === 0)) { recognizeItems(S.items).then((t) => go(t || "")).catch(() => go("")); return; }
   go("");
 }
+/* ---------- Änderungen von Kollegen ---------- */
+const seenOf = (rec) => { const a = []; for (const p of rec.pages || []) for (const x of p.items || []) a.push(hashStr(x)); return a; };
+async function markSeen(id) {
+  const rec = await Store.get("notes", id).catch(() => null); if (!rec) return;
+  rec.seen = seenOf(rec); const had = !!rec.chg; delete rec.chg;
+  await Store.put("notes", id, rec); const m = metaOf(rec); await Store.put("meta", id, m); if (state.notes.has(id)) state.notes.set(id, m);
+  if (had && state.view === "lib") renderLibSoon();
+}
+function freshItems() {
+  const n = state.note, out = []; if (!n?.fresh?.size) return out;
+  n.pages.forEach((pg) => pg.items.forEach((it) => { if (n.fresh.has(encodeCached(it))) out.push({ pg, it }); }));
+  return out;
+}
+function drawFreshOverlay(ctx) {
+  const n = state.note; if (!n?.fresh?.size) return;
+  ctx.save(); ctx.fillStyle = "rgba(255,190,0,.16)"; ctx.strokeStyle = "rgba(214,140,0,.75)"; ctx.lineWidth = 1.2; ctx.setLineDash([5, 3]);
+  for (const { pg, it } of freshItems()) {
+    const b = bbox(it), [x0, y0] = E.toScreen(pg, b[0], b[1]), [x1, y1] = E.toScreen(pg, b[2], b[3]);
+    if (y1 < -20 || y0 > E.H + 20) continue;
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10, 6) : ctx.rect(x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+}
+function freshBar() {
+  $("#freshbar")?.remove(); const n = state.note; const list = freshItems(); if (!list.length) return;
+  let k = 0;
+  const show = () => { const { pg, it } = list[k % list.length]; k++; const b = bbox(it); E.oy = pg.y + b[1] - 120 / E.z; E.clamp(); E.requestDraw(); };
+  const bar = el("div", { class: "freshbar mpanel", id: "freshbar" },
+    el("span", { class: "fdot" }), el("span", { text: `${list.length} neue Änderung${list.length > 1 ? "en" : ""}${n.freshBy ? " von " + n.freshBy : ""}` }),
+    el("button", { type: "button", text: "Zeigen", onclick: show }),
+    el("button", { type: "button", class: "okbtn", text: "Gesehen", onclick: () => { n.fresh = new Set(); bar.remove(); E.requestDraw(); } }));
+  $("#stage")?.append(bar);
+}
+
+/* ---------- Kollegen erwähnen ---------- */
+const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.send";
+const appLink = (id, p) => `${location.origin}${location.pathname}#n=${encodeURIComponent(id)}&p=${p}`;
+function cropPage(pg, x0, y0, x1, y1, W) {
+  const s = W / (x1 - x0), c = document.createElement("canvas"); c.width = Math.round(W); c.height = Math.round((y1 - y0) * s);
+  const ctx = c.getContext("2d"); ctx.fillStyle = pg.paper || "#fffdf9"; ctx.fillRect(0, 0, c.width, c.height); ctx.translate(-x0 * s, -y0 * s);
+  if (pg.tpl && TPL[pg.tpl]?.form) drawForm(ctx, TPL[pg.tpl].form, s, { gridColor: "#b6c2cf" });
+  for (const o of pg.items) { if (o.t === 3) continue; const b = bbox(o); if (b[2] < x0 || b[0] > x1 || b[3] < y0 || b[1] > y1) continue; ctx.save(); drawItem(ctx, o, s); ctx.restore(); }
+  return c;
+}
+async function openMention() {
+  const n = state.note; if (!n) return;
+  if (!Auth.email) { toast("Zum Benachrichtigen bitte zuerst mit Google anmelden.", 4000); return; }
+  const S = E.sel, pi = S ? n.pages.indexOf(S.pg) : E.currentPageIndex(), pg = n.pages[pi];
+  const sp = spaceOfFolder(n.folder || "");
+  const list = el("div", { class: "mnlist" }, el("p", { class: "phint", text: sp ? "Mitglieder werden geladen …" : "Diese Notiz liegt nicht in einem geteilten Notizbuch – Empfänger bitte unten eintragen." }));
+  let recent = []; try { recent = JSON.parse(localStorage.getItem("imh-mn") || "[]"); } catch {}
+  const extra = el("input", { type: "email", multiple: true, placeholder: "name@imh-hannover.de, …", list: "mn-recent", autocomplete: "off" });
+  const dl = el("datalist", { id: "mn-recent" }, ...recent.map((e) => el("option", { value: e })));
+  const msg = el("textarea", { rows: "3", class: "tnotes", placeholder: "z. B. Bitte die Punktevergabe prüfen." });
+  const mark = el("input", { type: "checkbox", checked: true });
+  const err = el("p", { class: "phint", style: "color:var(--danger)", hidden: true });
+  const send = el("button", { class: "btn primary", text: "Benachrichtigen" });
+  const members = [];
+  if (sp) Sync.members(sp).then((ps) => {
+    list.replaceChildren();
+    for (const p of ps.filter((x) => x.type === "user" && x.emailAddress && x.emailAddress.toLowerCase() !== Auth.email.toLowerCase())) {
+      const cb = el("input", { type: "checkbox", value: p.emailAddress }); members.push({ cb, name: p.displayName || p.emailAddress, email: p.emailAddress });
+      list.append(el("label", { class: "mnrow" }, cb, el("span", { text: p.displayName || p.emailAddress }), el("small", { text: p.emailAddress })));
+    }
+    if (!members.length) list.append(el("p", { class: "phint", text: "Keine weiteren Mitglieder – Empfänger bitte unten eintragen." }));
+  }).catch(() => { list.replaceChildren(el("p", { class: "phint", text: "Mitglieder nicht abrufbar (offline?)." })); });
+  const sheet = el("form", { class: "sheet", onsubmit: async (e) => {
+    e.preventDefault();
+    // Freigabe für Gmail sofort (im Tipp) anfordern, sonst blockiert der Browser das Fenster
+    const consent = !localStorage.getItem("imh:gmail") && Auth.client ? Auth._request({ scope: SCOPES + " " + GMAIL_SCOPE, include_granted_scopes: true, login_hint: Auth.email, prompt: "" }, 120000) : null;
+    consent?.catch(() => {});
+    const to = [...members.filter((m) => m.cb.checked).map((m) => m.email), ...extra.value.split(/[,;\s]+/).map((x) => x.trim()).filter((x) => /.+@.+\..+/.test(x))];
+    if (!to.length) { err.hidden = false; err.textContent = "Bitte mindestens einen Empfänger wählen."; consent?.catch(() => {}); return; }
+    const names = to.map((t) => members.find((m) => m.email === t)?.name || t.split("@")[0]);
+    send.disabled = true; send.textContent = "Sende …"; err.hidden = true;
+    const link = appLink(n.id, pi), subject = `Erwähnung in „${n.title}“ (Seite ${pi + 1})`;
+    const text = (msg.value.trim() ? msg.value.trim() + "\n\n" : "") + `Notiz: ${n.title}, Seite ${pi + 1}\nIn der IMH-Notizbuch-App öffnen: ${link}`;
+    let img = null;
+    try { const b = S ? S.box : [0, Math.max(0, E.oy - pg.y), PW, Math.min(pg.h, E.oy - pg.y + E.H / E.z)]; img = await canvasBlob(cropPage(pg, Math.max(0, b[0] - 20), Math.max(0, b[1] - 20), Math.min(PW, b[2] + 20), Math.min(pg.h, b[3] + 20), 1200), "image/png"); } catch {}
+    try {
+      if (consent) await consent;
+      await gmailSend(to, subject, text, img);
+      try { localStorage.setItem("imh-mn", JSON.stringify([...new Set([...to, ...recent])].slice(0, 12))); } catch {}
+      scrim.remove();
+      if (mark.checked) placeMention(S, pg, names, msg.value.trim());
+      toast(`Benachrichtigung an ${names.join(", ")} gesendet ✓`, 3500);
+    } catch (e2) {
+      send.disabled = false; send.textContent = "Benachrichtigen";
+      if (e2?.code === "auth") { err.hidden = false; err.textContent = "Gmail-Freigabe wurde nicht erteilt."; return; }
+      // Rückfall: E-Mail-App öffnen
+      scrim.remove(); if (mark.checked) placeMention(S, pg, names, msg.value.trim());
+      location.href = `mailto:${to.join(",")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
+      if (e2?.code === "http403") toast("Direktversand nicht möglich (Gmail API im Google-Projekt nicht aktiv) – E-Mail-App wurde geöffnet.", 7000);
+    }
+  } },
+    el("h2", { text: "Kollegen erwähnen" }), list, dl, el("label", {}, "Weitere Empfänger (E-Mail)", extra), el("label", {}, "Nachricht", msg),
+    el("label", { class: "mnrow" }, mark, el("span", { text: "Markierung „@Name“ auf der Seite setzen" })),
+    el("p", { class: "phint", text: (S ? "Der ausgewählte Bereich" : "Der sichtbare Seitenausschnitt") + " wird als Bild mitgeschickt, dazu ein Link direkt zur Seite." }), err,
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), send));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim);
+}
+function placeMention(S, pg, names, msg) {
+  const n = state.note; if (!n || !n.pages.includes(pg)) return;
+  const z = 17, w = 420, txt = names.join(", ") + (msg ? ": " + msg : "");
+  let x = S ? S.box[2] + 30 : 80, y = S ? S.box[1] : Math.max(15, (E.oy - pg.y) + 70);
+  if (x + w > PW - 15) x = Math.max(45, PW - 15 - w); y = Math.min(pg.h - 60, y);
+  const it = { t: 2, x, y, w, z, c: "#7a5a22", txt, hw: false, mn: 1 };
+  pg.items.push(it); pushOp({ page: pg.id, removed: [], added: [it] }); markDirty(pg); E.requestDraw();
+}
+const b64u = (bytes) => { let s = ""; const a = new Uint8Array(bytes); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode(...a.subarray(i, i + 0x8000)); return btoa(s); };
+async function gmailSend(to, subject, text, img) {
+  const enc = (t) => b64u(new TextEncoder().encode(t)), B = "imh" + uid();
+  let mime = `To: ${to.join(", ")}\r\nSubject: =?UTF-8?B?${enc(subject)}?=\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="${B}"\r\n\r\n`
+    + `--${B}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${enc(text).replace(/.{76}/g, "$&\r\n")}\r\n`;
+  if (img) mime += `--${B}\r\nContent-Type: image/png; name="Ausschnitt.png"\r\nContent-Disposition: attachment; filename="Ausschnitt.png"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64u(await img.arrayBuffer()).replace(/.{76}/g, "$&\r\n")}\r\n`;
+  mime += `--${B}--`;
+  const raw = b64u(new TextEncoder().encode(mime)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  try { await Drive.json("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ raw }) }); }
+  catch (e) { if (e?.code === "http403" || e?.code === "auth") localStorage.removeItem("imh:gmail"); throw e; }
+  localStorage.setItem("imh:gmail", "1");
+}
+// Link aus einer Benachrichtigung: #n=<Notiz>&p=<Seite>
+function openFromHash(tries = 0) {
+  const m = location.hash.match(/n=([^&]+)(?:&p=(\d+))?/); if (!m) return;
+  const id = decodeURIComponent(m[1]), p = +(m[2] || 0);
+  if (state.ready && state.notes.has(id)) { history.replaceState(null, "", location.pathname); openTodo(id, p); return; }
+  if (tries < 20) setTimeout(() => openFromHash(tries + 1), 1500);
+  else toastLib("Die verlinkte Notiz ist auf diesem Gerät nicht vorhanden – bist du Mitglied des geteilten Notizbuchs?");
+}
+window.addEventListener("hashchange", () => openFromHash());
+
 /* ---------- To-do-Kästchen ---------- */
 function todoBoxFrom(st) {
   const p = st.p, n = p.length / 3; if (n < 8) return null;
@@ -2959,7 +3115,13 @@ function todoCrop(pg, it, W = 520) {
 const fmtDue = (d) => d ? new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) : "";
 const taskLabel = (title, due) => title + (due ? ` · fällig ${fmtDue(due)}` : "");
 function drawTaskChip(ctx, it, L, s) {
-  const z = it.z, x0 = (it.x - z * 1.6) * s, y0 = (it.y - z * 0.35) * s, w = (Math.max(L.w, 10) + z * 2.2) * s, h = (L.h + z * 0.6) * s, done = it.task.done;
+  const z = it.z, x0 = (it.x - z * 1.6) * s, y0 = (it.y - z * 0.35) * s, w = (Math.max(L.w, 10) + z * 2.2) * s, h = (L.h + z * 0.6) * s, done = !!it.task?.done;
+  if (it.mn && !it.task) { // Erwähnung
+    ctx.save(); ctx.fillStyle = "rgba(168,132,79,.13)"; ctx.strokeStyle = "rgba(168,132,79,.6)"; ctx.lineWidth = Math.max(1, s);
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x0, y0, w, h, Math.min(h / 2, z * 0.9 * s)) : ctx.rect(x0, y0, w, h); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#a8844f"; ctx.font = `800 ${z * 0.95 * s}px Manrope, system-ui, sans-serif`; ctx.textBaseline = "middle"; ctx.textAlign = "center"; ctx.fillText("@", (it.x - z * 0.8) * s, (it.y + z * 0.62) * s);
+    ctx.restore(); return;
+  }
   ctx.save(); ctx.fillStyle = done ? "rgba(46,125,79,.10)" : "rgba(43,87,151,.10)"; ctx.strokeStyle = done ? "rgba(46,125,79,.55)" : "rgba(43,87,151,.55)"; ctx.lineWidth = Math.max(1, s);
   ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x0, y0, w, h, Math.min(h / 2, z * 0.9 * s)) : ctx.rect(x0, y0, w, h); ctx.fill(); ctx.stroke();
   const cx = (it.x - z * 0.8) * s, cy = (it.y + z * 0.65) * s, r = z * 0.45 * s;
@@ -3215,6 +3377,7 @@ function selectItems(pg, items, poly) {
     el("button", { type: "button", class: "txtbtn", text: "In Text", title: "Handschrift in Text umwandeln", onclick: selectionToText }),
     el("button", { type: "button", class: "txtbtn", text: "Schreibschrift", title: "Getippten Text in Schreibschrift darstellen", onclick: selectionHandwriting }),
     el("button", { type: "button", html: ICON.task, title: "Als Google-Aufgabe anlegen", "aria-label": "Als Google-Aufgabe anlegen", onclick: taskFromSelection }),
+    el("button", { type: "button", class: "txtbtn", text: "@", title: "Kollegen erwähnen", "aria-label": "Kollegen erwähnen", onclick: openMention }),
     el("button", { type: "button", html: ICON.trash, title: "Auswahl löschen", "aria-label": "Auswahl löschen", onclick: deleteSelection }));
   $("#stage")?.append(bar);
   syncToolbar(); E.requestDraw();
@@ -3406,6 +3569,7 @@ E.draw = function () {
       paintPage(ctx, pg, z, { view: [vx0, vy0 - pg.y, vx1, vy1 - pg.y], hide: E.hide, extra: E.extra && E.extra.pg === pg ? E.extra.items : null });
       ctx.restore();
     }
+    drawFreshOverlay(ctx);
     drawSelOverlay(ctx);
     drawAreaDraft(ctx);
     drawMeasureSel(ctx);
