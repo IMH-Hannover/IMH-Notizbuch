@@ -286,6 +286,12 @@ body{-webkit-touch-callout:none}
 
 /* ---------- Vorlagen-Auswahl ---------- */
 .pclose{border:0;width:34px;height:34px;border-radius:50%;background:var(--bg);display:inline-flex;align-items:center;justify-content:center;padding:0;flex:none}
+.sheet.pdsheet{width:min(560px,100%);max-height:calc(100% - 32px);overflow:auto}
+.pdlist{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto}
+.pdrow{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-size:.95rem}
+.pdrow span,.pdpick span{font-size:.8rem;color:var(--muted)}
+.pdrow.on{border-color:var(--accent);box-shadow:0 0 0 2px rgba(42,92,143,.15)}
+.pdpick{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:10px;background:rgba(42,92,143,.07)}
 .thumb .chgbadge{position:absolute;left:6px;top:6px;padding:2px 8px;border-radius:999px;background:#d68c00;color:#fff;font-size:.72rem;font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.25)}
 .freshbar{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:6px 8px 6px 14px;border-radius:999px;background:var(--panel);box-shadow:0 4px 16px rgba(0,0,0,.18);font-size:.9rem;z-index:6;white-space:nowrap}
 .freshbar .fdot{width:10px;height:10px;border-radius:50%;background:#d68c00}
@@ -1498,7 +1504,7 @@ const Sync = {
         const cv = await Drive.json(`${DRIVE}/files/${rec.drive.id}?fields=version&supportsAllDrives=true`).catch((e) => { if (e.code === "auth" || e.code === "offline") throw e; return null; });
         if (cv && String(cv.version) !== String(rec.drive.version)) { this.again = true; continue; }
       }
-      const body = JSON.stringify({ v: 3, id: rec.id, title: rec.title, folder: rec.folder || "", created: rec.created, updated: rec.updated, pinned: !!rec.pinned, pages: rec.pages });
+      const body = JSON.stringify({ v: 3, id: rec.id, title: rec.title, folder: rec.folder || "", created: rec.created, updated: rec.updated, pinned: !!rec.pinned, ...(rec.pd?.length ? { pd: rec.pd } : {}), pages: rec.pages });
       const res = rec.drive && rec.drive.id ? await Drive.update(rec.drive.id, body, "application/json", { description: rec.title })
         : await Drive.create({ name: "notiz_" + rec.id + ".json", appProperties: { noteId: rec.id }, description: rec.title, parents: [ids.root], mimeType: "application/json" }, body, "application/json");
       const drive = { ...(rec.drive || {}), id: res.id, version: res.version, space: sp, base: { pages: rec.pages.map((p) => p.id), items: Object.fromEntries(rec.pages.map((p) => [p.id, p.items])) } };
@@ -1638,6 +1644,7 @@ function applyToOpen(rec, savedLocal) {
     Object.assign(pg, { h: p.h || A4H, bg: p.bg || null, tpl: p.tpl || "grid", paper: p.paper || "#fffdf9", sc: p.sc || null, ph: p.ph || 0 });
     return pg;
   });
+  if (Array.isArray(rec.pd)) n.pd = rec.pd;
   n.title = rec.title; const ti = $("#note-title"); if (ti && document.activeElement !== ti) ti.value = rec.title;
   n.undo = []; n.redo = []; clearSel(); syncToolbar(); E.layout();
   if (unsaved) markDirtyAll();
@@ -2054,11 +2061,9 @@ async function buildPdf(pages) { // pages: [{jpeg: Uint8Array, w, h (px), pw, ph
   push(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
   return new Blob(parts, { type: "application/pdf" });
 }
-async function exportNotePdf(id) {
-  const say = state.view === "edit" ? (t, ms) => toast(t, ms) : (t) => toastLib(t);
-  try {
+async function notePdfFile(id, say) {
     if (state.note && state.note.id === id && state.note.ver !== state.note.savedVer) await saveNote(state.note);
-    const rec = await Store.get("notes", id); if (!rec) return;
+    const rec = await Store.get("notes", id); if (!rec) return null;
     const out = [];
     for (let i = 0; i < rec.pages.length; i++) {
       say(`PDF wird erstellt: Seite ${i + 1} von ${rec.pages.length} …`);
@@ -2073,7 +2078,13 @@ async function exportNotePdf(id) {
     }
     const blob = await buildPdf(out);
     const name = (rec.title || "Notiz").replace(/[\\/:*?"<>|]/g, "-") + ".pdf";
-    const file = new File([blob], name, { type: "application/pdf" });
+    return { file: new File([blob], name, { type: "application/pdf" }), blob, name, rec };
+}
+async function exportNotePdf(id) {
+  const say = state.view === "edit" ? (t, ms) => toast(t, ms) : (t) => toastLib(t);
+  try {
+    const r = await notePdfFile(id, say); if (!r) return;
+    const { file, blob, name, rec } = r;
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       say("PDF fertig – bitte Ziel wählen (z. B. Gmail oder Drive).", 3000);
       try { await navigator.share({ files: [file], title: rec.title }); } catch (e) { if (e && e.name !== "AbortError") throw e; }
@@ -2269,7 +2280,7 @@ async function openNote(id, preset, fresh) {
   state.view = "edit";
   state.note = { id, title: rec.title || "Notiz", folder: rec.folder || "", created: rec.created || Date.now(), pinned: !!rec.pinned,
     pages: (rec.pages || []).map((p) => { const pg = newPage(p); pg.items = (p.items || []).map(decodeItem).filter(Boolean); return pg; }),
-    undo: [], redo: [], loading: false, status: "ok", statusText: Sync.label(), saveTimer: 0, previewTimer: 0, saving: null, removedPages: [], ver: 0, savedVer: 0 };
+    pd: Array.isArray(rec.pd) ? rec.pd : [], undo: [], redo: [], loading: false, status: "ok", statusText: Sync.label(), saveTimer: 0, previewTimer: 0, saving: null, removedPages: [], ver: 0, savedVer: 0 };
   const n = state.note;
   if (!n.pages.length) n.pages.push(newPage(blankLike(null)));
   n.fresh = new Set(); n.freshBy = rec.chg?.by || "";
@@ -2313,7 +2324,7 @@ function saveNote(n) {
     const ver = n.ver;
     try {
       const old = (await Store.get("notes", n.id)) || {};
-      const rec = { ...old, id: n.id, title: n.title, folder: n.folder || "", created: n.created || Date.now(), pinned: !!n.pinned, updated: Date.now(),
+      const rec = { ...old, id: n.id, title: n.title, folder: n.folder || "", created: n.created || Date.now(), pinned: !!n.pinned, pd: n.pd || [], updated: Date.now(),
         pages: n.pages.map((p) => ({ ...pageMetaOf(p), id: p.id, items: p.items.map(encodeCached) })), dirty: true, deleted: false };
       rec.seen = seenOf(rec); delete rec.chg;
       await Store.put("notes", n.id, rec);
@@ -2613,6 +2624,7 @@ function toggleInsertMenu(anchor) {
     el("button", { onclick: () => { menu.remove(); openFormPicker((k) => insertPages(formPages(k))); } }, el("span", { html: ICON.tpl }), "Seiten aus Vorlage …"),
     el("button", { onclick: () => { menu.remove(); openTaskDialog({ notes: noteRef() }); } }, el("span", { html: ICON.task }), "Google-Aufgabe anlegen …"),
     el("button", { onclick: () => { menu.remove(); openMention(); } }, el("span", { text: "@", class: "mnicon" }), "Kollegen erwähnen …"),
+    el("button", { onclick: () => { menu.remove(); openPdAttach(); } }, el("span", { class: "mnicon", text: "P" }), state.note.pd?.length ? `An Pipedrive-Deal anhängen … (${state.note.pd[0].title})` : "An Pipedrive-Deal anhängen …"),
     el("button", { onclick: () => { menu.remove(); openTaskList(); } }, el("span", { html: ICON.task }), (() => { const c = state.note.pages.reduce((a, p) => a + p.items.filter((it) => (it.box ? !it.box.d : it.task && !it.task.done)).length, 0); return "Aufgaben dieser Notiz" + (c ? ` (${c} offen)` : ""); })()),
     el("button", { onclick: () => { menu.remove(); openRndCalc(); } }, el("span", { html: ICON.tpl }), "RND-Rechner (ImmoWertV) …"),
     el("button", { disabled: noAssets, onclick: () => { menu.remove(); $("#f-camera").click(); } }, el("span", { html: ICON.camera }), "Foto aufnehmen"),
@@ -2935,6 +2947,95 @@ function taskFromSelection() {
   if (S.items.some((it) => it.t === 0)) { recognizeItems(S.items).then((t) => go(t || "")).catch(() => go("")); return; }
   go("");
 }
+/* ---------- Pipedrive ---------- */
+const PD_DOMAIN = "ensimmobilienmanagement-hannoverohg";
+const PD = {
+  get token() { try { return localStorage.getItem("imh:pd") || ""; } catch { return ""; } },
+  async api(path, opts = {}) {
+    const t = this.token; if (!t) throw { code: "pdtoken" };
+    if (navigator.onLine === false) throw { code: "offline" };
+    let r;
+    try { r = await fetch(`https://${PD_DOMAIN}.pipedrive.com/api/v1${path}${path.includes("?") ? "&" : "?"}api_token=${encodeURIComponent(t)}`, opts); }
+    catch { throw { code: "net" }; }
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) throw { code: "pdtoken" };
+    if (!r.ok || j.success === false) throw { code: "http" + r.status, detail: j.error || "" };
+    return j;
+  },
+  dealUrl: (id) => `https://${PD_DOMAIN}.pipedrive.com/deal/${id}`,
+};
+function pdErr(e) { return e?.code === "pdtoken" ? "Pipedrive-Schlüssel fehlt oder ist ungültig." : e?.code === "offline" ? "Keine Internetverbindung." : e?.code === "net" ? "Pipedrive nicht erreichbar." : "Pipedrive-Fehler (" + (e?.code || "?") + (e?.detail ? ": " + e.detail : "") + ")."; }
+function openPdToken(after) {
+  const inp = el("input", { type: "password", placeholder: "API-Schlüssel aus Pipedrive", autocomplete: "off", value: PD.token });
+  const err = el("p", { class: "phint", style: "color:var(--danger)", hidden: true });
+  const ok = el("button", { class: "btn primary", text: "Verbinden" });
+  const sheet = el("form", { class: "sheet", onsubmit: async (e) => {
+    e.preventDefault(); const v = inp.value.trim(); if (!v) { inp.focus(); return; }
+    ok.disabled = true; try { localStorage.setItem("imh:pd", v); } catch {}
+    try { const me = await PD.api("/users/me"); scrim.remove(); toast(`Mit Pipedrive verbunden (${me.data?.name || "ok"}) ✓`, 3000); after && after(); }
+    catch (e2) { ok.disabled = false; err.hidden = false; err.textContent = pdErr(e2); if (e2?.code === "pdtoken") try { localStorage.removeItem("imh:pd"); } catch {} }
+  } },
+    el("h2", { text: "Pipedrive verbinden" }),
+    el("p", { class: "phint", text: "Einmalig pro Gerät: In Pipedrive oben rechts auf dein Profilbild → „Persönliche Einstellungen“ → „API“ → persönlichen API-Schlüssel kopieren und hier einfügen. Der Schlüssel bleibt nur auf diesem Gerät gespeichert." }),
+    el("label", {}, "Persönlicher API-Schlüssel", inp), err,
+    el("div", { class: "row split" }, PD.token ? el("button", { type: "button", class: "btn ghost", text: "Trennen", onclick: () => { try { localStorage.removeItem("imh:pd"); } catch {} scrim.remove(); toast("Pipedrive getrennt.", 2500); } }) : el("span"),
+      el("span", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), ok)));
+  const scrim = el("div", { class: "scrim" }, sheet); document.body.append(scrim); setTimeout(() => inp.focus(), 50);
+}
+async function openPdAttach() {
+  const n = state.note; if (!n) return;
+  if (!PD.token) { openPdToken(openPdAttach); return; }
+  let deal = null;
+  const q = el("input", { type: "search", placeholder: "Deal, Kunde oder Objekt suchen …", autocomplete: "off" });
+  const res = el("div", { class: "pdlist" });
+  const linked = (n.pd || []);
+  if (linked.length) res.append(el("div", { class: "psub", text: "Bereits verknüpft" }), ...linked.map((d) => dealRow({ id: d.id, title: d.title, org: d.org })));
+  const pick = el("div", { class: "pdpick", hidden: true });
+  const memo = el("textarea", { rows: "3", class: "tnotes", placeholder: "Kurz-Zusammenfassung des Gesprächs (optional)" });
+  const withPdf = el("input", { type: "checkbox", checked: true });
+  const err = el("p", { class: "phint", style: "color:var(--danger)", hidden: true });
+  const go = el("button", { class: "btn primary", text: "Anhängen", disabled: true });
+  function dealRow(d) {
+    return el("button", { type: "button", class: "pdrow", onclick: (ev) => { deal = d; pick.hidden = false; pick.replaceChildren(el("b", { text: d.title }), el("span", { text: [d.org, d.person].filter(Boolean).join(" · ") })); go.disabled = false; [...res.querySelectorAll(".pdrow")].forEach((b) => b.classList.toggle("on", b === ev.currentTarget)); } },
+      el("b", { text: d.title }), el("span", { text: [d.org, d.person, d.status === "won" ? "gewonnen" : d.status === "lost" ? "verloren" : ""].filter(Boolean).join(" · ") }));
+  }
+  let timer = 0, seq = 0;
+  q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(async () => {
+    const t = q.value.trim(); if (t.length < 2) return; const my = ++seq;
+    res.replaceChildren(el("p", { class: "phint", text: "Suche …" }));
+    try {
+      const r = await PD.api(`/deals/search?term=${encodeURIComponent(t)}&limit=15`); if (my !== seq) return;
+      const items = (r.data?.items || []).map((x) => x.item).map((d) => ({ id: d.id, title: d.title, org: d.organization?.name || "", person: d.person?.name || "", status: d.status }));
+      res.replaceChildren(...(items.length ? items.map(dealRow) : [el("p", { class: "phint", text: "Kein Deal gefunden." })]));
+    } catch (e) { if (my === seq) res.replaceChildren(el("p", { class: "phint", style: "color:var(--danger)", text: pdErr(e) })); }
+  }, 300); });
+  const sheet = el("form", { class: "sheet pdsheet", onsubmit: async (e) => {
+    e.preventDefault(); if (!deal) return; go.disabled = true; err.hidden = true;
+    try {
+      const pi = E.currentPageIndex(), link = appLink(n.id, pi), when = new Date().toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" });
+      const esc = (t) => t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+      go.textContent = "Notiz …";
+      await PD.api("/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ deal_id: deal.id,
+        content: `<b>Notiz aus dem IMH-Notizbuch: ${esc(n.title)}</b> (${when}${Auth.email ? ", " + esc(Auth.email) : ""})<br>${memo.value.trim() ? esc(memo.value.trim()).replace(/\n/g, "<br>") + "<br>" : ""}${withPdf.checked ? "Handschriftliche Notiz als PDF im Reiter „Dateien“.<br>" : ""}<a href="${link}">In der Notizbuch-App öffnen</a>` }) });
+      if (withPdf.checked) {
+        go.textContent = "PDF …";
+        const r = await notePdfFile(n.id, () => {}); if (!r) throw { code: "pdf" };
+        const fd = new FormData(); fd.append("file", r.blob, r.name); fd.append("deal_id", String(deal.id));
+        go.textContent = "Upload …"; await PD.api("/files", { method: "POST", body: fd });
+      }
+      n.pd = [{ id: deal.id, title: deal.title, org: deal.org || "" }, ...(n.pd || []).filter((d) => d.id !== deal.id)].slice(0, 5); markDirtyAll();
+      scrim.remove(); toast(`An Deal „${deal.title}“ angehängt ✓`, 3500);
+    } catch (e2) { go.disabled = false; go.textContent = "Anhängen"; err.hidden = false; err.textContent = e2?.code === "pdf" ? "PDF konnte nicht erstellt werden." : pdErr(e2); }
+  } },
+    el("h2", { text: "An Pipedrive-Deal anhängen" }), q, res, pick,
+    el("label", {}, "Zusammenfassung", memo),
+    el("label", { class: "mnrow" }, withPdf, el("span", { text: "Notiz als PDF anhängen" })), err,
+    el("div", { class: "row split" }, el("button", { type: "button", class: "btn ghost", text: "Schlüssel …", onclick: () => { scrim.remove(); openPdToken(); } }),
+      el("span", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), go)));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim); setTimeout(() => q.focus(), 50);
+}
+
 /* ---------- Änderungen von Kollegen ---------- */
 const seenOf = (rec) => { const a = []; for (const p of rec.pages || []) for (const x of p.items || []) a.push(hashStr(x)); return a; };
 async function markSeen(id) {
