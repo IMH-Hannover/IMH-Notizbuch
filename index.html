@@ -601,7 +601,14 @@ const TEMPLATES = [
   ["blank", "Leere Seite", null], ["lines", "Liniert", { ly: 8 }], ["lines_n", "Liniert (schmal)", { ly: 6 }], ["lines_w", "Liniert (breit)", { ly: 10 }],
   ["grid", "Kariert", { g: 5 }], ["grid_n", "Kariert (schmal)", { g: 3.5 }], ["grid_w", "Kariert (groß)", { g: 10 }],
   ["dots", "Punktraster", { d: 5 }], ["dots_n", "Punktraster (schmal)", { d: 3.5 }],
+  ["imh", "IMH-Block (kariert)", { g: 5, imh: 1 }], ["imh_l", "IMH-Block (liniert)", { ly: 8, imh: 1 }], ["imh_b", "IMH-Block (blanko)", { imh: 1 }],
 ];
+// Firmenlogo (Vektor) – für Briefblock-Vorlagen
+const IMH_LOGO = new Image(); let IMH_LOGO_OK = false;
+const IMH_LOGO_READY = new Promise((res) => { IMH_LOGO.onload = () => { IMH_LOGO_OK = true; res(true); for (const p of state?.note?.pages || []) if (TPL[p.tpl]?.imh) { p.thumb = null; p._ink = null; } E.requestDraw?.(); }; IMH_LOGO.onerror = () => res(false); });
+IMH_LOGO.src = "icons/imh-logo.svg";
+const IMH_IMPRINT = ["IMH Immobilien & Management - Hannover GmbH · Leisewitzstr. 39a · 30175 Hannover · imh-hannover.de",
+  "Sitz Hannover · Amtsgericht Hannover HRB 230423 · Geschäftsführer: Christopher Edge, Jan Michael Niewerth · USt-IdNr. DE465828616"];
 const TPL = Object.fromEntries(TEMPLATES.map(([k, , v]) => [k, v]));
 const PAPERS = [["#fffdf9", "Weiß"], ["#fbf5e6", "Creme"], ["#fbeeee", "Rosé"], ["#eef6f0", "Mint"], ["#eef2f6", "Hellblau"], ["#eceae6", "Grau"]];
 const PEN_RANGE = [0.5, 24], HL_RANGE = [5, 60];
@@ -715,6 +722,7 @@ const FB = {
   rate: (x, y, label) => [["t", x, y + 3.2, label, 3], ...["gut", "mittel", "schlecht"].flatMap((l, i) => [["cb", x + 40 + i * 20, y], ["t", x + 46 + i * 20, y + 3.2, l, 2.6]]), ["h", x + 102, 195, y + 4]],
 };
 const FORMS = {
+  imhblock: { name: "IMH-Block", group: "Allgemein", tpl: "imh", pages: [[]] },
   rnd: { name: "Besichtigungsprotokoll Restnutzungsdauer", group: "Immobilien & Bau", pages: [
     [...FB.head("Besichtigung Restnutzungsdauer", "Ortstermin zur RND-Ermittlung nach § 4 i. V. m. § 12 Abs. 5 ImmoWertV 2021 (Anlage 1 und 2)"),
      ...FB.field(15, 32, 55, "Auftragszeichen"), ...FB.field(75, 32, 60, "Auftraggeber"), ...FB.field(140, 32, 55, "Datum / Uhrzeit"),
@@ -903,14 +911,14 @@ function openFormPicker(onPick) {
     sheet.append(el("div", { class: "pickgrid" }, ...list.map(([k, f]) => {
       const c = el("canvas"); c.width = 240; c.height = 340;
       const ctx = c.getContext("2d"); ctx.fillStyle = "#fffdf9"; ctx.fillRect(0, 0, 240, 340);
-      drawForm(ctx, f.pages[0], 240 / PW, { gridColor: "#b6c2cf" });
+      if (f.tpl) drawTemplate(ctx, { h: A4H, tpl: f.tpl }, 240 / PW, [0, 0, PW, A4H], { gridColor: "#b6c2cf", gridWidth: 0.7 }); else drawForm(ctx, f.pages[0], 240 / PW, { gridColor: "#b6c2cf" });
       return el("button", { type: "button", onclick: () => { scrim.remove(); onPick(k, f); } }, c, el("span", { text: f.name + (f.pages.length > 1 ? ` (${f.pages.length} S.)` : "") }));
     })));
   }
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
   document.body.append(scrim);
 }
-const formPages = (k) => FORMS[k].pages.map((_, i) => ({ id: uid(), h: A4H, bg: null, tpl: `f_${k}_${i}`, paper: state.paper }));
+const formPages = (k) => FORMS[k].pages.map((_, i) => ({ id: uid(), h: A4H, bg: null, tpl: FORMS[k].tpl || `f_${k}_${i}`, paper: state.paper }));
 
 /* ================= RND-Rechner (Anlage 2 ImmoWertV) ================= */
 const RND_T = [[1.25, 2.625, 1.525, 60], [1.25, 2.625, 1.525, 60], [1.0767, 2.2757, 1.3878, 55], [0.9033, 1.9263, 1.2505, 55], [0.73, 1.577, 1.1133, 40], [0.6725, 1.4578, 1.085, 35], [0.615, 1.3385, 1.0567, 30], [0.5575, 1.2193, 1.0283, 25], [0.5, 1.1, 1, 20], [0.466, 1.027, 0.9906, 19], [0.432, 0.954, 0.9811, 18], [0.398, 0.881, 0.9717, 17], [0.364, 0.808, 0.9622, 16], [0.33, 0.735, 0.9528, 15], [0.304, 0.676, 0.9506, 14], [0.278, 0.617, 0.9485, 13], [0.252, 0.558, 0.9463, 12], [0.226, 0.499, 0.9442, 11], [0.2, 0.44, 0.942, 10], [0.2, 0.44, 0.942, 10], [0.2, 0.44, 0.942, 10]];
@@ -1274,6 +1282,7 @@ function liveSeg(ctx, pg, st, k, tail) {
 function drawTemplate(ctx, pg, s, v, o = {}) {
   const T = TPL[pg.tpl || "grid"]; if (!T) return;
   if (T.form) { drawForm(ctx, T.form, s, o); return; }
+  if (T.imh) { drawImhBlock(ctx, pg, s, v, o, T); return; }
   const w = PW * s, h = pg.h * s, U = PW / 210, P = o.px;
   // Bildschirm: Linien auf ganze Gerätepixel legen und 1 Gerätepixel dünn zeichnen → fein und gestochen scharf
   const ax = P ? (X) => (Math.round((X + P.sx) * P.d) + 0.5) / P.d - P.sx : (X) => X, ay = P ? (Y) => (Math.round((Y + P.sy) * P.d) + 0.5) / P.d - P.sy : (Y) => Y;
@@ -1295,6 +1304,33 @@ function drawTemplate(ctx, pg, s, v, o = {}) {
     const D = T.d * U, r = Math.max(0.6, Math.min(1.8, 0.9 * s));
     ctx.fillStyle = o.gridColor ? o.gridColor : "#aebfd2";
     for (let x = D; x < PW; x += D) { if (x < v[0] - 2 || x > v[2] + 2) continue; for (let y = D; y < pg.h; y += D) { if (y < v[1] - 2 || y > v[3] + 2) continue; ctx.fillRect(x * s - r / 2, y * s - r / 2, r, r); } }
+  }
+}
+// IMH-Briefblock: Logo oben links, Raster im Schreibbereich, Impressum unten
+function drawImhBlock(ctx, pg, s, v, o, T) {
+  const U = PW / 210, top = 35 * U, bottom = Math.floor((pg.h / U - 22) / 5) * 5 * U, blue = "#0050A0";
+  const inner = T.g || T.ly ? { ...T, imh: 0 } : null;
+  if (inner) { // Raster nur im Schreibbereich
+    ctx.save(); ctx.beginPath(); ctx.rect(0, top * s - 1.5, PW * s, (bottom - top) * s + 3); ctx.clip();
+    const fake = { ...pg, tpl: T.g ? "grid" : "lines" }; drawTemplate(ctx, fake, s, [v[0], Math.max(v[1], top), v[2], Math.min(v[3], bottom)], o);
+    ctx.restore();
+  }
+  if (v[1] < top + 2 && v[3] > 0) { // Kopf
+    const lh = 15.5 * U, lw = lh * 969 / 380;
+    if (IMH_LOGO_OK) ctx.drawImage(IMH_LOGO, 15 * U * s, 10 * U * s, lw * s, lh * s);
+    ctx.strokeStyle = blue; ctx.globalAlpha = 0.85; ctx.lineWidth = Math.max(0.6, 0.35 * U * s);
+    ctx.beginPath(); ctx.moveTo(15 * U * s, (top - 3 * U) * s); ctx.lineTo((210 - 15) * U * s, (top - 3 * U) * s); ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.fillStyle = "#7d8a9c"; ctx.font = `500 ${2.6 * U * s}px Manrope, system-ui, sans-serif`; ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
+    ctx.fillText("Datum:", (210 - 52) * U * s, 23.5 * U * s);
+    ctx.strokeStyle = "#b8c3cf"; ctx.lineWidth = Math.max(0.5, 0.2 * U * s); ctx.beginPath(); ctx.moveTo((210 - 50) * U * s, 24 * U * s); ctx.lineTo((210 - 15) * U * s, 24 * U * s); ctx.stroke();
+    ctx.textAlign = "left";
+  }
+  if (v[3] > bottom - 2) { // Fuß mit Impressum
+    ctx.strokeStyle = blue; ctx.globalAlpha = 0.5; ctx.lineWidth = Math.max(0.5, 0.2 * U * s);
+    ctx.beginPath(); ctx.moveTo(15 * U * s, (bottom + 5 * U) * s); ctx.lineTo((210 - 15) * U * s, (bottom + 5 * U) * s); ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.fillStyle = "#8a94a3"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.font = `500 ${2.05 * U * s}px Manrope, system-ui, sans-serif`;
+    IMH_IMPRINT.forEach((t, i) => ctx.fillText(t, 105 * U * s, (bottom + 10 * U + i * 3.6 * U) * s, 180 * U * s));
+    ctx.textAlign = "left";
   }
 }
 // Zeichnet eine Seite in Seitenkoordinaten (Ursprung oben links, Maßstab s). view = sichtbarer Ausschnitt in Seiteneinheiten.
@@ -2307,6 +2343,7 @@ async function buildPdf(pages) { // pages: [{jpeg: Uint8Array, w, h (px), pw, ph
   return new Blob(parts, { type: "application/pdf" });
 }
 async function notePdfFile(id, say) {
+    await IMH_LOGO_READY;
     if (state.note && state.note.id === id && state.note.ver !== state.note.savedVer) await saveNote(state.note);
     const rec = await Store.get("notes", id); if (!rec) return null;
     const out = [];
