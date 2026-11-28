@@ -335,6 +335,22 @@ body{-webkit-touch-callout:none}
 .menu.imenu button.ilink.danger{color:var(--danger,#b3261e)}
 .card .snip{display:block;font-size:.78rem;color:var(--muted);line-height:1.35;margin-top:2px;text-align:left;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 .card .snip mark{background:color-mix(in srgb,#f3c84b 55%,transparent);color:inherit;border-radius:3px;padding:0 1px}
+.lockov{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:var(--bg);animation:fadeIn .2s ease}
+.lockov.shake .lkdots{animation:lkshake .35s}
+@keyframes lkshake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+.lkbox{display:flex;flex-direction:column;align-items:center;gap:14px;padding:24px;max-width:340px;width:100%}
+.lksub{margin:0;color:var(--muted)}
+.lkdots{display:flex;gap:12px;min-height:16px}.lkdots i{width:13px;height:13px;border-radius:50%;border:2px solid var(--accent)}.lkdots i.on{background:var(--accent)}
+.lkmsg{margin:0;min-height:1.2em;color:var(--danger);font-size:.88rem}
+.lkpad{display:grid;grid-template-columns:repeat(3,72px);gap:12px}
+.lkkey{width:72px;height:72px;border-radius:50%;border:0;background:color-mix(in srgb,var(--accent) 8%,var(--panel));font-size:1.5rem;font-weight:600;color:var(--fg);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--line) 70%,transparent)}
+.lkbio{margin-top:6px;display:inline-flex;align-items:center;gap:8px}
+.sheet.secsheet{width:min(560px,100%);max-height:calc(100% - 32px);overflow:auto}
+.secbody{display:flex;flex-direction:column;gap:18px}
+.secsec{display:flex;flex-direction:column;gap:8px}.secsec .phint{margin:0}
+.secsel{flex-direction:row!important;align-items:center;gap:8px!important}.secsel select{min-height:38px;padding:4px 8px}
+.devrow{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;background:var(--bg)}
+.devrow .aut{flex:1;display:flex;flex-direction:column}.devrow small{color:var(--muted)}
 .dropov{position:fixed;inset:0;z-index:90;display:grid;place-items:center;background:rgba(18,16,12,.28);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);pointer-events:none;animation:fadeIn .15s ease}
 .dropbox{display:flex;flex-direction:column;align-items:center;gap:8px;padding:34px 48px;border-radius:22px;background:var(--panel);border:2px dashed var(--accent);box-shadow:var(--shadow-pop);color:var(--accent)}
 .dropbox b{font-size:1.15rem;color:var(--fg)}.dropbox small{color:var(--muted)}.dropbox svg{width:40px;height:40px}
@@ -1383,6 +1399,7 @@ const Store = (() => {
     put: (s, k, v) => tx(s, "readwrite", (o) => o.put(v, k)),
     del: (s, k) => tx(s, "readwrite", (o) => o.delete(k)),
     all: (s) => tx(s, "readonly", (o) => o.getAll()),
+    clear: (s) => tx(s, "readwrite", (o) => o.clear()),
   };
 })();
 const LS = { putBlob: (k, v) => Store.put("blobs", k, v), getBlob: (k) => Store.get("blobs", k).catch(() => null), delBlob: (k) => Store.del("blobs", k).catch(() => {}) };
@@ -1402,6 +1419,7 @@ function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h
 const metaOf = (r) => ({ id: r.id, title: r.title, folder: r.folder || "", created: r.created, updated: r.updated, pages: r.pages.map((p) => p.id), dirty: !!r.dirty, deleted: !!r.deleted, pinned: !!r.pinned, tk: r.pages.reduce((a, p) => a + (p.items || []).filter((x) => typeof x === "string" && x[0] === "T" && (x.includes('"box":1') || (x.includes('"task":') && !x.includes('"done":1') && !x.includes('"box":2')))).length, 0), chg: r.chg || null, tr: r.trashed || 0, ft: fullText(r) });
 
 async function initApp() {
+  Lock.boot();
   try {
     const [metas, folders] = await Promise.all([Store.all("meta"), Store.all("folders")]);
     state.notes = new Map(metas.filter((m) => m && !m.deleted).map((m) => [m.id, m]));
@@ -1409,6 +1427,7 @@ async function initApp() {
   } catch (e) { state.loadErr = "Die lokale Ablage dieses Geräts ist nicht verfügbar (privates Fenster?)."; }
   state.ready = true; render();
   openFromHash();
+  { const w = localStorage.getItem("imh:wiped"); if (w) { localStorage.removeItem("imh:wiped"); setTimeout(() => toastLib(w), 600); } }
   setTimeout(async () => { // ältere Notizen für die Volltextsuche erfassen, alten Papierkorb leeren
     let ch = false;
     for (const m of [...state.notes.values()]) if (!("ft" in m)) { const r = await Store.get("notes", m.id).catch(() => null); if (r) { const nm = metaOf(r); await Store.put("meta", m.id, nm).catch(() => {}); state.notes.set(m.id, nm); ch = true; } }
@@ -1645,6 +1664,7 @@ const Sync = {
         } catch (e) { if (sp === "" || e.code === "auth" || e.code === "offline") throw e; if (e.code === "http404") { await Store.del("kv", "spaces").catch(() => {}); } }
       }
       this.last = Date.now(); localStorage.setItem("imh:lastSync", String(this.last));
+      try { await Devices.check(ids); } catch {}
     } catch (e) {
       if (e && e.code === "http404") { this.ids = null; await Store.del("kv", "ids").catch(() => {}); }
       if (e && e.code !== "auth" && e.code !== "offline" && e.code !== "signedout") this.err = e.code || "fehler";
@@ -1898,6 +1918,7 @@ function accountMenu(box) {
   $("#accmenu")?.remove();
   const m = el("div", { class: "lmenu accmenu", id: "accmenu" },
     el("button", { onclick: () => { m.remove(); Sync.run(); } }, el("span", { html: ICON.sync }), "Jetzt synchronisieren"),
+    el("button", { onclick: () => { m.remove(); openSecurity(); } }, el("span", { html: LOCK_ICON }), "Sicherheit & App-Sperre"),
     el("button", { onclick: () => { m.remove(); Auth.signIn(true); } }, el("span", { html: ICON.google }), "Konto wechseln"),
     el("button", { onclick: () => { m.remove(); Auth.signOut(); } }, el("span", { html: ICON.back }), "Abmelden"));
   box.append(m);
@@ -2098,6 +2119,7 @@ function renderLib() {
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); openFormPicker((k, f) => createNote(f.name + " " + new Date().toLocaleDateString("de-DE"), formPages(k))); } }, el("span", { html: ICON.tpl }), "Neue Notiz aus Vorlage …"),
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); $("#f-any-new").click(); } }, el("span", { html: ICON.pdf }), "PDF oder Bilder als Notiz …"),
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); openDriveDialog("lib"); } }, el("span", { html: DRIVE_ICON }), "Aus Google Drive öffnen …"),
+      el("button", { onclick: () => { libUi.menu = false; render(); openSecurity(); } }, el("span", { html: LOCK_ICON }), "Sicherheit & App-Sperre …"),
       isFolderId(state.folder) ? el("button", { onclick: () => { libUi.menu = false; openDialog({ kind: "folder", id: state.folder }); } }, el("span", { html: ICON.pen }), "Ordner bearbeiten") : null));
   }
   const scroll = el("div", { class: "mainscroll", id: "libscroll" });
@@ -2485,6 +2507,148 @@ $("#f-pdf-new").addEventListener("change", async (e) => {
     await createNote(file.name.replace(/\.pdf$/i, "") || "PDF", pages);
   } catch (err) { state.importing = false; state.notice = importErr(err); render(); }
 });
+
+/* ================= Sicherheit: App-Sperre, Geräte, Fern-Löschung ================= */
+const LOCK_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5M12 14.5v2.5"/></svg>';
+const b64e = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))), b64d = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const Lock = {
+  locked: false, hiddenAt: 0, fails: 0, until: 0,
+  cfg() { try { return JSON.parse(localStorage.getItem("imh:lock") || "null"); } catch { return null; } },
+  save(c) { try { c ? localStorage.setItem("imh:lock", JSON.stringify(c)) : localStorage.removeItem("imh:lock"); } catch {} },
+  async hash(pin, salt) { const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(salt + ":" + pin)); return b64e(d); },
+  bioAvailable: async () => { try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch { return false; } },
+  boot() {
+    if (this.cfg()?.on) this.lock();
+    document.addEventListener("visibilitychange", () => {
+      const c = this.cfg(); if (!c?.on) return;
+      if (document.visibilityState === "hidden") this.hiddenAt = Date.now();
+      else if (this.hiddenAt && Date.now() - this.hiddenAt >= (c.after ?? 5) * 60000) this.lock();
+    });
+  },
+  lock() {
+    const c = this.cfg(); if (!c?.on || this.locked) return;
+    this.locked = true; try { commitText(); } catch {}
+    let pin = "";
+    const dots = el("div", { class: "lkdots" }), msg = el("p", { class: "lkmsg" });
+    const paint = () => { dots.replaceChildren(...Array.from({ length: Math.max(4, pin.length) }, (_, i) => el("i", { class: i < pin.length ? "on" : "" }))); };
+    const tryPin = async () => {
+      if (Date.now() < this.until) { msg.textContent = `Zu viele Versuche – bitte ${Math.ceil((this.until - Date.now()) / 1000)} s warten.`; pin = ""; paint(); return; }
+      if (await this.hash(pin, c.salt) === c.pin) return this.unlock();
+      this.fails++; pin = ""; paint(); ov.classList.remove("shake"); void ov.offsetWidth; ov.classList.add("shake");
+      if (this.fails >= 5) { this.until = Date.now() + 30000; this.fails = 0; msg.textContent = "Zu viele Versuche – 30 Sekunden gesperrt."; } else msg.textContent = "Falsche PIN.";
+    };
+    const key = (k) => el("button", { type: "button", class: "lkkey", text: k, onclick: () => { if (k === "⌫") pin = pin.slice(0, -1); else if (pin.length < 8) pin += k; msg.textContent = ""; paint(); if (pin.length >= c.len) tryPin(); } });
+    const bio = c.cred ? el("button", { type: "button", class: "btn primary lkbio", onclick: () => this.bio() }, el("span", { html: LOCK_ICON }), "Mit Fingerabdruck / Gesicht entsperren") : null;
+    const ov = el("div", { class: "lockov", id: "lockov" }, el("div", { class: "lkbox" },
+      el("div", { class: "brand big" }, el("i"), "IMH Notizbuch"), el("p", { class: "lksub", text: "Gesperrt – PIN eingeben" }), dots, msg,
+      el("div", { class: "lkpad" }, ...["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(key), el("span"), key("0"), key("⌫")), bio));
+    paint(); document.body.append(ov);
+    const kb = (e) => { if (!this.locked) return document.removeEventListener("keydown", kb, true); if (/^[0-9]$/.test(e.key)) { e.preventDefault(); pin += e.key; paint(); if (pin.length >= c.len) tryPin(); } else if (e.key === "Backspace") { pin = pin.slice(0, -1); paint(); } e.stopPropagation(); };
+    document.addEventListener("keydown", kb, true);
+    if (c.cred && document.visibilityState === "visible") setTimeout(() => this.bio(), 300);
+  },
+  unlock() { this.locked = false; this.fails = 0; $("#lockov")?.remove(); },
+  async bio() {
+    const c = this.cfg(); if (!c?.cred) return;
+    try { await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: "public-key", id: b64d(c.cred) }], userVerification: "required", timeout: 60000 } }); this.unlock(); } catch {}
+  },
+  async createBio() {
+    const cred = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: "IMH Notizbuch" },
+      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: Auth.email || "IMH Notizbuch", displayName: Auth.email || "IMH Notizbuch" },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged" }, timeout: 60000 } });
+    return b64e(cred.rawId);
+  },
+};
+// Geräte des Kontos (für Fern-Löschung bei Verlust)
+const Devices = {
+  id() { let d = localStorage.getItem("imh:dev"); if (!d) { d = uid(); localStorage.setItem("imh:dev", d); } return d; },
+  name() { const u = navigator.userAgent; return localStorage.getItem("imh:devname") || (/Android/.test(u) ? (/Mobile/.test(u) ? "Android-Handy" : "Android-Tablet") : /iPad|iPhone/.test(u) ? "iPad/iPhone" : /Windows/.test(u) ? "Windows-PC" : /Mac/.test(u) ? "Mac" : "Gerät"); },
+  async read(ids) { const f = (await Drive.list(`'${ids.root}' in parents and name='_geraete.json' and trashed=false`, "id"))[0]; if (!f) return { f: null, d: { devices: {} } }; try { return { f, d: await (await Drive.download(f.id)).json() }; } catch { return { f, d: { devices: {} } }; } },
+  async write(ids, f, d) { const body = JSON.stringify(d); return f ? Drive.update(f.id, body, "application/json") : Drive.create({ name: "_geraete.json", parents: [ids.root], mimeType: "application/json" }, body, "application/json"); },
+  async check(ids) {
+    const last = +localStorage.getItem("imh:devcheck") || 0; if (Date.now() - last < 30 * 60000) return;
+    const { f, d } = await this.read(ids); const me = this.id(), e = d.devices[me];
+    if (e && e.wipe) { d.devices[me] = { ...e, wipe: false, wiped: Date.now() }; await this.write(ids, f, d).catch(() => {}); await wipeDevice("Dieses Gerät wurde aus der Ferne gesperrt. Alle Notizdaten wurden hier gelöscht – in Google Drive sind sie weiterhin vorhanden."); return; }
+    d.devices[me] = { ...(e || {}), name: this.name(), seen: Date.now(), ua: navigator.userAgent.slice(0, 120) };
+    await this.write(ids, f, d); localStorage.setItem("imh:devcheck", String(Date.now()));
+  },
+};
+async function wipeDevice(msg) {
+  try { for (const st of ["notes", "meta", "folders", "blobs", "kv"]) await Store.clear(st); } catch {}
+  try { Auth.signOut(); } catch {}
+  try { localStorage.clear(); sessionStorage.clear(); } catch {}
+  try { localStorage.setItem("imh:wiped", msg); } catch {}
+  location.replace(location.pathname);
+}
+function openSecurity() {
+  const c = Lock.cfg() || {};
+  const sheet = el("div", { class: "sheet secsheet" }, el("h2", { text: "Sicherheit & App-Sperre" }));
+  const body = el("div", { class: "secbody" }); sheet.append(body);
+  const draw = async () => {
+    const cur = Lock.cfg() || {}; body.replaceChildren();
+    // App-Sperre
+    body.append(el("div", { class: "secsec" }, el("b", { text: "App-Sperre" }),
+      el("p", { class: "phint", text: cur.on ? `Aktiv – ${cur.cred ? "Fingerabdruck/Gesicht oder " : ""}PIN. Sperrt beim Start und nach ${cur.after === 0 ? "jedem Wechsel in eine andere App" : (cur.after ?? 5) + " Minuten im Hintergrund"}.` : "Aus. Wer das Tablet in die Hand bekommt, sieht alle Notizen (Kundendaten)." }),
+      cur.on ? el("div", { class: "row split" },
+        el("label", { class: "secsel" }, "Sperren nach", (() => { const sel = el("select", { onchange: () => { Lock.save({ ...Lock.cfg(), after: +sel.value }); draw(); } }, ...[[0, "sofort"], [1, "1 Minute"], [5, "5 Minuten"], [15, "15 Minuten"], [60, "1 Stunde"]].map(([v, t]) => el("option", { value: v, text: t }))); sel.value = String(cur.after ?? 5); return sel; })()),
+        el("span", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Jetzt sperren", onclick: () => { scrim.remove(); Lock.lock(); } }),
+          el("button", { type: "button", class: "btn ghost danger", text: "Sperre aus", onclick: () => { Lock.save(null); draw(); } })))
+        : el("div", { class: "row" }, el("button", { type: "button", class: "btn primary", text: "App-Sperre einrichten …", onclick: () => setupLock(draw) }))));
+    // Geräte
+    const dev = el("div", { class: "secsec" }, el("b", { text: "Geräte mit diesem Konto" }), el("p", { class: "phint", text: Auth.email ? "Wird geladen …" : "Nach der Google-Anmeldung verfügbar." }));
+    body.append(dev);
+    if (Auth.email) {
+      try {
+        const ids = await Sync.ensureFolders(); const { f, d } = await Devices.read(ids); const me = Devices.id();
+        const rows = Object.entries(d.devices || {}).sort((a, b) => (b[1].seen || 0) - (a[1].seen || 0));
+        dev.lastChild.textContent = "Geht ein Gerät verloren: „Daten löschen“ tippen. Sobald es online ist, werden dort alle Notizen gelöscht und das Konto abgemeldet. In Google Drive bleibt alles erhalten.";
+        for (const [id, x] of rows) {
+          let armed = false;
+          const b = id === me ? el("span", { class: "tkp", text: "dieses Gerät" }) : x.wiped ? el("button", { type: "button", class: "btn ghost small", text: "Daten gelöscht – entfernen", onclick: async () => { delete d.devices[id]; await Devices.write(ids, f, d); draw(); } }) : x.wipe ? el("span", { class: "tkp", style: "color:var(--danger)", text: "Löschung angefordert" })
+            : el("button", { type: "button", class: "btn ghost small danger", text: "Daten löschen", onclick: async () => { if (!armed) { armed = true; b.textContent = "Wirklich?"; return; } b.disabled = true; d.devices[id].wipe = true; d.devices[id].wipeAt = Date.now(); await Devices.write(ids, f, d); draw(); } });
+          dev.append(el("div", { class: "devrow" }, el("span", { class: "aut" }, el("b", { text: x.name || "Gerät" }), el("small", { text: "zuletzt aktiv: " + (x.seen ? new Date(x.seen).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) : "–") })), b));
+        }
+        if (!rows.length) dev.append(el("p", { class: "phint", text: "Noch keine Geräte erfasst – erscheint nach der nächsten Synchronisierung." }));
+        if (!rows.some(([id]) => id === me)) { localStorage.removeItem("imh:devcheck"); Devices.check(ids).catch(() => {}); }
+      } catch { dev.lastChild.textContent = "Geräteliste nicht abrufbar (offline?)."; }
+    }
+    // Dieses Gerät räumen
+    let armed = false;
+    const wipe = el("button", { type: "button", class: "btn ghost danger", text: "Alle Daten auf diesem Gerät löschen", onclick: async () => {
+      const pend = Sync.pending(); if (pend && !armed) { wipe.textContent = `Achtung: ${pend} Änderung(en) noch nicht in Drive – trotzdem löschen?`; armed = true; return; }
+      if (!armed) { armed = true; wipe.textContent = "Wirklich alles hier löschen?"; return; }
+      await wipeDevice("Alle Notizdaten wurden auf diesem Gerät gelöscht.");
+    } });
+    body.append(el("div", { class: "secsec" }, el("b", { text: "Gerät abgeben" }), el("p", { class: "phint", text: "Entfernt alle Notizen, Bilder und Aufnahmen von diesem Gerät und meldet ab. Was synchronisiert ist, bleibt in Google Drive." }), wipe));
+  };
+  sheet.append(el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() })));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim); draw();
+}
+function setupLock(done) {
+  const p1 = el("input", { type: "password", inputmode: "numeric", pattern: "[0-9]*", maxlength: "8", placeholder: "4–8 Ziffern", autocomplete: "new-password" });
+  const p2 = el("input", { type: "password", inputmode: "numeric", pattern: "[0-9]*", maxlength: "8", placeholder: "wiederholen", autocomplete: "new-password" });
+  const bio = el("input", { type: "checkbox" }), bioRow = el("label", { class: "mnrow", hidden: true }, bio, el("span", { text: "Zusätzlich mit Fingerabdruck / Gesicht entsperren" }));
+  Lock.bioAvailable().then((ok) => { if (ok) { bioRow.hidden = false; bio.checked = true; } });
+  const err = el("p", { class: "phint", style: "color:var(--danger)", hidden: true });
+  const ok = el("button", { class: "btn primary", text: "Sperre aktivieren" });
+  const sheet = el("form", { class: "sheet", onsubmit: async (e) => {
+    e.preventDefault(); err.hidden = true;
+    if (!/^[0-9]{4,8}$/.test(p1.value)) { err.hidden = false; err.textContent = "Die PIN muss aus 4 bis 8 Ziffern bestehen."; return; }
+    if (p1.value !== p2.value) { err.hidden = false; err.textContent = "Die beiden PINs stimmen nicht überein."; return; }
+    ok.disabled = true;
+    const salt = b64e(crypto.getRandomValues(new Uint8Array(12))), c = { on: true, salt, pin: await Lock.hash(p1.value, salt), len: p1.value.length, after: 5 };
+    if (bio.checked && !bioRow.hidden) { try { c.cred = await Lock.createBio(); } catch { err.hidden = false; err.textContent = "Fingerabdruck/Gesicht konnte nicht eingerichtet werden – die PIN funktioniert trotzdem."; } }
+    Lock.save(c); scrim.remove(); done && done(); toast2("App-Sperre ist aktiv.");
+  } },
+    el("h2", { text: "App-Sperre einrichten" }),
+    el("p", { class: "phint", text: "Die PIN gilt nur für dieses Gerät. Vergessen? Dann über „Alle Daten auf diesem Gerät löschen“ neu anmelden – in Drive geht nichts verloren." }),
+    el("label", {}, "PIN", p1), el("label", {}, "PIN wiederholen", p2), bioRow, err,
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), ok));
+  const scrim = el("div", { class: "scrim" }, sheet); document.body.append(scrim); setTimeout(() => p1.focus(), 60);
+}
+const toast2 = (t) => (state.view === "edit" ? toast(t, 3000) : toastLib(t));
 
 /* ================= Dateien: Drag & Drop, Zwischenablage, Google Drive ================= */
 const DRIVE_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M8.5 3.5h7l6 10.5-3.5 6h-12L2.5 14z"/><path d="M8.5 3.5l6 10.5h7M2.5 14h12l-3.5 6"/></svg>';
