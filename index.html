@@ -286,6 +286,21 @@ body{-webkit-touch-callout:none}
 
 /* ---------- Vorlagen-Auswahl ---------- */
 .pclose{border:0;width:34px;height:34px;border-radius:50%;background:var(--bg);display:inline-flex;align-items:center;justify-content:center;padding:0;flex:none}
+.recbar,.playbar{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:6px 8px 6px 14px;border-radius:999px;background:var(--panel);box-shadow:0 4px 18px rgba(0,0,0,.2);z-index:7;white-space:nowrap;max-width:calc(100% - 24px)}
+.recbar .rdot{width:12px;height:12px;border-radius:50%;background:#d64828;animation:rpulse 1.2s infinite}
+.recbar .rdot.paused{animation:none;opacity:.4}
+@keyframes rpulse{50%{opacity:.25}}
+.recbar .rtime,.playbar .ptime{font-variant-numeric:tabular-nums;font-weight:700;font-size:.95rem}
+.recbar .rlbl{font-size:.8rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.recbar button{border:0;background:none;font-weight:600;color:var(--accent);padding:6px 10px;border-radius:999px;font-size:.9rem}
+.recbar .okbtn{background:#d64828;color:#fff}
+.playbar input[type=range]{width:min(320px,34vw)}
+.pbtn{border:0;background:none;color:var(--accent);min-width:34px;height:34px;border-radius:999px;display:grid;place-items:center;font-weight:700;font-size:.85rem}
+.pbtn.big{background:var(--accent);color:#fff;width:42px;height:42px;flex:none}
+.pspd{border:1px solid var(--line);background:none;border-radius:999px;padding:4px 10px;font-weight:700;font-size:.8rem;color:var(--accent)}
+.aurow{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+.aurow .aut{flex:1;display:flex;flex-direction:column;gap:2px}.aurow small{color:var(--muted)}
+#t-rec.rec{color:#fff;background:#d64828;border-radius:999px}
 .sheet.pdsheet{width:min(560px,100%);max-height:calc(100% - 32px);overflow:auto}
 .pdlist{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto}
 .pdrow{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-size:.95rem}
@@ -468,6 +483,7 @@ const isAssetId = (s) => typeof s === "string" && /^[0-9a-f]{32}$/.test(s);
 const isLocalId = (s) => typeof s === "string" && /^L[0-9a-z]{6,40}$/.test(s); // Bild nur auf dem Gerät, noch nicht hochgeladen
 const isBgId = (s) => isAssetId(s) || isLocalId(s);
 const ICON = {
+  mic: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>',
   folder: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   all: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="3" width="13" height="17" rx="1.5"/><path d="M8 3v17M20 6v15H8"/></svg>',
   pen: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="M14.5 6.5l3 3"/></svg>',
@@ -1500,11 +1516,12 @@ const Sync = {
       if (rec.deleted) { await trashOld(); await Store.del("notes", m.id); await Store.del("meta", m.id); await LS.delBlob("thumb:" + m.id); state.notes.delete(m.id); continue; }
       if (rec.drive && rec.drive.id && (rec.drive.space || "") !== sp) { await trashOld(); rec.drive = null; } // in ein anderes Notizbuch verschoben
       for (const p of rec.pages) if (isLocalId(p.bg) || isAssetId(p.bg)) await this.pushImage(ids, p.bg, sp);
+      for (const a of rec.au || []) await this.pushAudio(ids, a);
       if (rec.drive && rec.drive.id && rec.drive.version) { // hat jemand anderes inzwischen gespeichert? Dann erst zusammenführen
         const cv = await Drive.json(`${DRIVE}/files/${rec.drive.id}?fields=version&supportsAllDrives=true`).catch((e) => { if (e.code === "auth" || e.code === "offline") throw e; return null; });
         if (cv && String(cv.version) !== String(rec.drive.version)) { this.again = true; continue; }
       }
-      const body = JSON.stringify({ v: 3, id: rec.id, title: rec.title, folder: rec.folder || "", created: rec.created, updated: rec.updated, pinned: !!rec.pinned, ...(rec.pd?.length ? { pd: rec.pd } : {}), pages: rec.pages });
+      const body = JSON.stringify({ v: 3, id: rec.id, title: rec.title, folder: rec.folder || "", created: rec.created, updated: rec.updated, pinned: !!rec.pinned, ...(rec.pd?.length ? { pd: rec.pd } : {}), ...(rec.au?.length ? { au: rec.au } : {}), pages: rec.pages });
       const res = rec.drive && rec.drive.id ? await Drive.update(rec.drive.id, body, "application/json", { description: rec.title })
         : await Drive.create({ name: "notiz_" + rec.id + ".json", appProperties: { noteId: rec.id }, description: rec.title, parents: [ids.root], mimeType: "application/json" }, body, "application/json");
       const drive = { ...(rec.drive || {}), id: res.id, version: res.version, space: sp, base: { pages: rec.pages.map((p) => p.id), items: Object.fromEntries(rec.pages.map((p) => [p.id, p.items])) } };
@@ -1520,6 +1537,21 @@ const Sync = {
     const f = (await Drive.list(`'${ids.img}' in parents and name='${bg}.jpg' and trashed=false`, "id"))[0]
       || await Drive.create({ name: bg + ".jpg", parents: [ids.img], mimeType: "image/jpeg" }, blob, "image/jpeg");
     await kvPut(key, f.id);
+  },
+  async pushAudio(ids, au) {
+    const key = "aud:" + ids.root + ":" + au.id; if (await kvGet(key)) return;
+    const blob = await LS.getBlob(au.id); if (!blob) return; // liegt auf einem anderen Gerät
+    const fk = "audf:" + ids.root; let folder = await kvGet(fk); if (!folder) { folder = await Drive.folder("Aufnahmen", ids.root); await kvPut(fk, folder); }
+    const name = au.id + (String(au.mime).includes("mp4") ? ".m4a" : ".webm");
+    const f = (await Drive.list(`'${folder}' in parents and name='${name}' and trashed=false`, "id"))[0]
+      || await Drive.create({ name, parents: [folder], mimeType: blob.type || "audio/webm", description: "Sprachaufnahme IMH-Notizbuch" }, blob, blob.type || "audio/webm");
+    await kvPut(key, f.id);
+  },
+  async fetchAudio(au) {
+    if (!Auth.email || navigator.onLine === false) return null;
+    const f = (await Drive.list(`name contains '${au.id}' and trashed=false`, "id,name"))[0]; if (!f) return null;
+    const blob = await (await Drive.download(f.id)).blob();
+    await LS.putBlob(au.id, blob); return blob;
   },
   async fetchImage(bg) {
     if (!Auth.email || navigator.onLine === false) return null;
@@ -1622,7 +1654,8 @@ function merge3(local, remote, base) {
     const metaSrc = (newer === local ? L : R) || L || R;
     pages.push({ ...metaSrc, id, items });
   }
-  return { ...remote, title: newer.title, folder: newer.folder, pinned: newer.pinned, updated: Math.max(local.updated || 0, remote.updated || 0), pages };
+  const au = [...(remote.au || [])]; for (const a of local.au || []) if (!au.some((x) => x.id === a.id)) au.push(a);
+  return { ...remote, au, title: newer.title, folder: newer.folder, pinned: newer.pinned, updated: Math.max(local.updated || 0, remote.updated || 0), pages };
 }
 // Änderungen aus Drive in die geöffnete Notiz übernehmen
 function applyToOpen(rec, savedLocal) {
@@ -1645,6 +1678,7 @@ function applyToOpen(rec, savedLocal) {
     return pg;
   });
   if (Array.isArray(rec.pd)) n.pd = rec.pd;
+  if (Array.isArray(rec.au)) n.au = rec.au;
   n.title = rec.title; const ti = $("#note-title"); if (ti && document.activeElement !== ti) ti.value = rec.title;
   n.undo = []; n.redo = []; clearSel(); syncToolbar(); E.layout();
   if (unsaved) markDirtyAll();
@@ -2280,7 +2314,7 @@ async function openNote(id, preset, fresh) {
   state.view = "edit";
   state.note = { id, title: rec.title || "Notiz", folder: rec.folder || "", created: rec.created || Date.now(), pinned: !!rec.pinned,
     pages: (rec.pages || []).map((p) => { const pg = newPage(p); pg.items = (p.items || []).map(decodeItem).filter(Boolean); return pg; }),
-    pd: Array.isArray(rec.pd) ? rec.pd : [], undo: [], redo: [], loading: false, status: "ok", statusText: Sync.label(), saveTimer: 0, previewTimer: 0, saving: null, removedPages: [], ver: 0, savedVer: 0 };
+    pd: Array.isArray(rec.pd) ? rec.pd : [], au: Array.isArray(rec.au) ? rec.au : [], undo: [], redo: [], loading: false, status: "ok", statusText: Sync.label(), saveTimer: 0, previewTimer: 0, saving: null, removedPages: [], ver: 0, savedVer: 0 };
   const n = state.note;
   if (!n.pages.length) n.pages.push(newPage(blankLike(null)));
   n.fresh = new Set(); n.freshBy = rec.chg?.by || "";
@@ -2294,6 +2328,8 @@ async function openNote(id, preset, fresh) {
 }
 async function closeNote() {
   const n = state.note; if (!n) return;
+  if (Rec.mr) await Rec.stop();
+  Play.close();
   commitText();
   clearTimeout(n.saveTimer); clearTimeout(n.previewTimer);
   E.detach();
@@ -2324,7 +2360,7 @@ function saveNote(n) {
     const ver = n.ver;
     try {
       const old = (await Store.get("notes", n.id)) || {};
-      const rec = { ...old, id: n.id, title: n.title, folder: n.folder || "", created: n.created || Date.now(), pinned: !!n.pinned, pd: n.pd || [], updated: Date.now(),
+      const rec = { ...old, id: n.id, title: n.title, folder: n.folder || "", created: n.created || Date.now(), pinned: !!n.pinned, pd: n.pd || [], au: n.au || [], updated: Date.now(),
         pages: n.pages.map((p) => ({ ...pageMetaOf(p), id: p.id, items: p.items.map(encodeCached) })), dirty: true, deleted: false };
       rec.seen = seenOf(rec); delete rec.chg;
       await Store.put("notes", n.id, rec);
@@ -2389,6 +2425,7 @@ function renderEditor() {
       tb("t-shape", "Formen (Kreis, Rechteck, Linie … werden begradigt)", ICON.shape, (e) => toolClick("shape", e.currentTarget)),
       tb("t-measure", "Messen (nochmal tippen: Strecke, Fläche, Maßstab)", ICON.measure, (e) => toolClick("measure", e.currentTarget)),
       tb("t-ruler", "Lineal ein/aus", ICON.ruler, () => toggleRuler()),
+      tb("t-rec", "Sprachaufnahme starten/beenden", ICON.mic, () => Rec.toggle()),
       el("span", { class: "sep" }),
       el("span", { id: "t-colors", class: "trow" }),
       el("span", { class: "sep" }),
@@ -2624,6 +2661,7 @@ function toggleInsertMenu(anchor) {
     el("button", { onclick: () => { menu.remove(); openFormPicker((k) => insertPages(formPages(k))); } }, el("span", { html: ICON.tpl }), "Seiten aus Vorlage …"),
     el("button", { onclick: () => { menu.remove(); openTaskDialog({ notes: noteRef() }); } }, el("span", { html: ICON.task }), "Google-Aufgabe anlegen …"),
     el("button", { onclick: () => { menu.remove(); openMention(); } }, el("span", { text: "@", class: "mnicon" }), "Kollegen erwähnen …"),
+    el("button", { onclick: () => { menu.remove(); openAudioList(); } }, el("span", { html: ICON.mic }), state.note.au?.length ? `Sprachaufnahmen (${state.note.au.length})` : "Sprachaufnahmen …"),
     el("button", { onclick: () => { menu.remove(); openPdAttach(); } }, el("span", { class: "mnicon", text: "P" }), state.note.pd?.length ? `An Pipedrive-Deal anhängen … (${state.note.pd[0].title})` : "An Pipedrive-Deal anhängen …"),
     el("button", { onclick: () => { menu.remove(); openTaskList(); } }, el("span", { html: ICON.task }), (() => { const c = state.note.pages.reduce((a, p) => a + p.items.filter((it) => (it.box ? !it.box.d : it.task && !it.task.done)).length, 0); return "Aufgaben dieser Notiz" + (c ? ` (${c} offen)` : ""); })()),
     el("button", { onclick: () => { menu.remove(); openRndCalc(); } }, el("span", { html: ICON.tpl }), "RND-Rechner (ImmoWertV) …"),
@@ -2947,6 +2985,131 @@ function taskFromSelection() {
   if (S.items.some((it) => it.t === 0)) { recognizeItems(S.items).then((t) => go(t || "")).catch(() => go("")); return; }
   go("");
 }
+/* ---------- Sprachaufnahme ---------- */
+const fmtDur = (s) => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
+const Rec = {
+  mr: null, chunks: [], id: "", t0: 0, acc: 0, startAt: 0, paused: false, ev: [], timer: 0, wake: null, note: null,
+  elapsed() { return this.acc + (this.paused || !this.startAt ? 0 : (Date.now() - this.startAt) / 1000); },
+  toggle() { this.mr ? this.stop() : this.start(); },
+  async start() {
+    if (!state.note) return;
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast("Aufnahmen werden von diesem Browser nicht unterstützt.", 4000); return; }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    catch { toast("Kein Zugriff aufs Mikrofon – bitte in den Browser-Einstellungen für diese Seite erlauben.", 6000); return; }
+    const mime = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find((m) => MediaRecorder.isTypeSupported?.(m)) || "";
+    this.mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : {});
+    this.chunks = []; this.mr.ondataavailable = (e) => { if (e.data && e.data.size) this.chunks.push(e.data); };
+    this.mr.start(5000);
+    this.id = "au" + uid(); this.t0 = Date.now(); this.acc = 0; this.startAt = Date.now(); this.paused = false; this.ev = []; this.note = state.note;
+    try { this.wake = await navigator.wakeLock?.request("screen"); } catch {}
+    Play.close(); this.bar(); this.timer = setInterval(() => { const t = $("#rectime"); if (t) t.textContent = fmtDur(this.elapsed()); }, 500);
+    $("#t-rec")?.classList.add("rec");
+  },
+  pause() {
+    if (!this.mr) return;
+    if (this.paused) { this.mr.resume(); this.startAt = Date.now(); this.paused = false; } else { this.acc = this.elapsed(); this.mr.pause(); this.paused = true; }
+    this.bar();
+  },
+  async stop() {
+    const mr = this.mr; if (!mr) return; this.mr = null; clearInterval(this.timer);
+    const dur = Math.round(this.elapsed());
+    await new Promise((res) => { mr.onstop = res; try { mr.stop(); } catch { res(); } });
+    mr.stream.getTracks().forEach((t) => t.stop());
+    try { await this.wake?.release(); } catch {} this.wake = null;
+    $("#recbar")?.remove(); $("#t-rec")?.classList.remove("rec");
+    const blob = new Blob(this.chunks, { type: mr.mimeType || "audio/webm" }); this.chunks = [];
+    const n = this.note; this.note = null; if (!n || !blob.size) return;
+    await LS.putBlob(this.id, blob);
+    n.au = [...(n.au || []), { id: this.id, dur, t0: this.t0, mime: blob.type, ev: this.ev }];
+    if (state.note === n) { markDirtyAll(); toast(`Aufnahme gespeichert (${fmtDur(dur)}). Abspielen: „+“ → Sprachaufnahmen – dann eine Notizstelle antippen.`, 6000); }
+  },
+  mark(pg, it) {
+    if (!this.mr || this.paused || state.note !== this.note) return;
+    const b = bbox(it); this.ev.push([pg.id, Math.round((b[0] + b[2]) / 2), Math.round((b[1] + b[3]) / 2), Math.round(this.elapsed() * 10) / 10]);
+  },
+  bar() {
+    $("#recbar")?.remove();
+    const bar = el("div", { class: "recbar mpanel", id: "recbar" },
+      el("span", { class: "rdot" + (this.paused ? " paused" : "") }), el("span", { id: "rectime", class: "rtime", text: fmtDur(this.elapsed()) }),
+      el("span", { class: "rlbl", text: this.paused ? "Pausiert" : "Aufnahme läuft – Notizen werden mit der Zeit verknüpft" }),
+      el("button", { type: "button", text: this.paused ? "Weiter" : "Pause", onclick: () => this.pause() }),
+      el("button", { type: "button", class: "okbtn", text: "Beenden", onclick: () => this.stop() }));
+    $("#stage")?.append(bar);
+  },
+};
+const Play = {
+  a: null, au: null, url: "",
+  async open(au) {
+    this.close();
+    let blob = await LS.getBlob(au.id);
+    if (!blob) { toast("Aufnahme wird geladen …"); blob = await Sync.fetchAudio(au).catch(() => null); hideToast(); }
+    if (!blob) { toast("Aufnahme ist auf diesem Gerät nicht verfügbar (noch nicht synchronisiert?).", 4500); return; }
+    this.url = URL.createObjectURL(blob); this.a = new Audio(this.url); this.au = au;
+    this.a.ontimeupdate = () => { this.ui(); E.requestDraw(); }; this.a.onended = () => this.ui(); this.a.onpause = () => this.ui(); this.a.onplay = () => this.ui();
+    this.bar(); this.a.play().catch(() => {}); E.requestDraw();
+    if (au.ev?.length) toast("Tippe auf eine Notizstelle – die Wiedergabe springt dorthin.", 3500);
+  },
+  close() { if (this.a) { this.a.pause(); URL.revokeObjectURL(this.url); } this.a = null; this.au = null; $("#playbar")?.remove(); if (state.view === "edit") E.requestDraw?.(); },
+  seek(t) { if (!this.a) return; try { this.a.currentTime = Math.max(0, Math.min(t, (this.au.dur || 1e9) - 0.5)); } catch {} this.a.play().catch(() => {}); },
+  hitAt(pg, x, y) {
+    if (!this.au) return false; let best = null, bd = Math.max(45, 70 / E.z);
+    for (const e of this.au.ev || []) if (e[0] === pg.id) { const d = Math.hypot(e[1] - x, e[2] - y); if (d < bd) { bd = d; best = e; } }
+    if (!best) return false; this.seek(best[3] - 2); return true;
+  },
+  bar() {
+    $("#playbar")?.remove(); const au = this.au; if (!au) return;
+    const pp = el("button", { type: "button", class: "pbtn", id: "pl-pp", onclick: () => { this.a.paused ? this.a.play().catch(() => {}) : this.a.pause(); } });
+    const rng = el("input", { type: "range", id: "pl-rng", min: "0", max: String(Math.max(1, au.dur || 1)), step: "1", value: "0", oninput: () => this.seek(+rng.value) });
+    const sp = el("button", { type: "button", class: "pspd", text: "1×", onclick: () => { const r = { 1: 1.5, 1.5: 2, 2: 1 }[this.a.playbackRate] || 1; this.a.playbackRate = r; sp.textContent = String(r).replace(".", ",") + "×"; } });
+    const bar = el("div", { class: "playbar mpanel", id: "playbar" }, pp, el("span", { class: "ptime", id: "pl-t", text: "0:00 / " + fmtDur(au.dur) }), rng,
+      el("button", { type: "button", class: "pbtn", title: "15 s zurück", text: "−15", onclick: () => this.seek(this.a.currentTime - 15) }), sp,
+      el("button", { type: "button", class: "pbtn", "aria-label": "Schließen", html: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>', onclick: () => this.close() }));
+    $("#stage")?.append(bar); this.ui();
+  },
+  ui() {
+    if (!this.a) return; const pp = $("#pl-pp"), t = $("#pl-t"), r = $("#pl-rng");
+    if (pp) pp.innerHTML = this.a.paused ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg>' : '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
+    if (t) t.textContent = fmtDur(this.a.currentTime) + " / " + fmtDur(this.au.dur);
+    if (r && document.activeElement !== r) r.value = String(Math.floor(this.a.currentTime));
+  },
+};
+function drawAudioOverlay(ctx) {
+  const au = Play.au, n = state.note; if (!au || !n || !au.ev?.length) return;
+  const now = Play.a ? Play.a.currentTime : 0, pages = new Map(n.pages.map((p) => [p.id, p]));
+  ctx.save();
+  for (const e of au.ev) {
+    const pg = pages.get(e[0]); if (!pg) continue;
+    const [x, y] = E.toScreen(pg, e[1], e[2]); if (y < -20 || y > E.H + 20) continue;
+    const cur = e[3] <= now + 0.3 && e[3] > now - 4;
+    ctx.beginPath(); ctx.arc(x, y, cur ? 11 : 4, 0, Math.PI * 2);
+    ctx.fillStyle = cur ? "rgba(214,72,40,.22)" : "rgba(214,72,40,.35)"; ctx.fill();
+    if (cur) { ctx.strokeStyle = "rgba(214,72,40,.85)"; ctx.lineWidth = 2; ctx.stroke(); }
+  }
+  ctx.restore();
+}
+function openAudioList() {
+  const n = state.note; if (!n) return;
+  const sheet = el("div", { class: "sheet" }, el("h2", { text: "Sprachaufnahmen" }));
+  const list = (n.au || []).slice().sort((a, b) => b.t0 - a.t0);
+  if (!list.length) sheet.append(el("p", { class: "phint", text: "Noch keine Aufnahme. Mit dem Mikrofon-Symbol in der Werkzeugleiste startest du eine Aufnahme (z. B. Kundengespräch). Alles, was du währenddessen schreibst, wird mit der Gesprächsstelle verknüpft." }));
+  for (const a of list) {
+    let armed = false;
+    const del = el("button", { type: "button", class: "btn ghost", text: "Löschen", onclick: () => {
+      if (!armed) { armed = true; del.textContent = "Wirklich?"; return; }
+      n.au = n.au.filter((x) => x.id !== a.id); if (Play.au?.id === a.id) Play.close(); LS.delBlob(a.id); markDirtyAll(); scrim.remove(); openAudioList();
+    } });
+    sheet.append(el("div", { class: "aurow" },
+      el("button", { type: "button", class: "pbtn big", "aria-label": "Abspielen", html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg>', onclick: () => { scrim.remove(); Play.open(a); } }),
+      el("span", { class: "aut" }, el("b", { text: new Date(a.t0).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) }), el("small", { text: `${fmtDur(a.dur)} · ${(a.ev || []).length} verknüpfte Notizstellen` })), del));
+  }
+  sheet.append(el("div", { class: "row" },
+    el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }),
+    Rec.mr ? null : el("button", { type: "button", class: "btn primary", text: "Neue Aufnahme", onclick: () => { scrim.remove(); Rec.start(); } })));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim);
+}
+
 /* ---------- Pipedrive ---------- */
 const PD_DOMAIN = "ensimmobilienmanagement-hannoverohg";
 const PD = {
@@ -3553,7 +3716,7 @@ function commitText() {
   if (item && txt === item.txt) { E.requestDraw(); return; }
   const removed = [], added = [];
   if (item) { const idx = pg.items.indexOf(item); if (idx >= 0) { removed.push({ idx, item }); pg.items.splice(idx, 1); } }
-  if (txt) { const ni = { t: 2, x, y, w, z, c, txt, hw }; pg.items.push(ni); added.push(ni); }
+  if (txt) { const ni = { t: 2, x, y, w, z, c, txt, hw }; pg.items.push(ni); added.push(ni); Rec.mark(pg, ni); }
   if (removed.length || added.length) { pushOp({ page: pg.id, removed, added }); markDirty(pg); }
   E.requestDraw();
 }
@@ -3670,7 +3833,7 @@ E.draw = function () {
       paintPage(ctx, pg, z, { view: [vx0, vy0 - pg.y, vx1, vy1 - pg.y], hide: E.hide, extra: E.extra && E.extra.pg === pg ? E.extra.items : null });
       ctx.restore();
     }
-    drawFreshOverlay(ctx);
+    drawFreshOverlay(ctx); drawAudioOverlay(ctx);
     drawSelOverlay(ctx);
     drawAreaDraft(ctx);
     drawMeasureSel(ctx);
@@ -3979,6 +4142,7 @@ function attachInput(stage) {
       G = null; E.holdEnd();
       if (wasTap && e.pointerType === "touch") {
         const [x, y] = pos(e), h = E.hit(x, y), bx = h && boxAt(h.pg, h.x, h.y);
+        if (h && Play.a && Play.hitAt(h.pg, h.x, h.y)) return;
         if (bx) { toggleBox(h.pg, bx); return; }
       }
       if (wasTap && e.pointerType === "touch" && (state.tool === "shape" || state.tool === "select")) {
@@ -4056,10 +4220,11 @@ function attachInput(stage) {
     const st = L.st;
     if (st.t === 0 && !L.shape && e.type === "pointerup") {
       let ext = 0; for (let i = 0; i < st.p.length; i += 3) ext = Math.max(ext, Math.hypot(st.p[i] - st.p[0], st.p[i + 1] - st.p[1]));
+      if (ext * E.z < 8 && Play.a && Play.hitAt(L.pg, st.p[0], st.p[1])) { E.requestDraw(); return; }
       const bx = ext * E.z < 8 && boxAt(L.pg, st.p[0], st.p[1]);
       if (bx) { E.requestDraw(); toggleBox(L.pg, bx); return; }
       const tb = !st.ds && state.todoBox && !state.penStraight && todoBoxFrom(st);
-      if (tb) { L.pg.items.push(tb); pushOp({ page: L.pg.id, removed: [], added: [tb] }); markDirty(L.pg); E.requestDraw(); todoHint(); return; }
+      if (tb) { L.pg.items.push(tb); Rec.mark(L.pg, tb); pushOp({ page: L.pg.id, removed: [], added: [tb] }); markDirty(L.pg); E.requestDraw(); todoHint(); return; }
     }
     if (L.shape && e.type === "pointerup") {
       let ext = 0; for (let i = 0; i < st.p.length; i += 3) ext = Math.max(ext, Math.hypot(st.p[i] - st.p[0], st.p[i + 1] - st.p[1]));
@@ -4067,7 +4232,7 @@ function attachInput(stage) {
     }
     if (L.shape) { const sh = recognizeShape(st.p); if (sh) st.p = sh; }
     else if (st.t === 0 && state.penStraight) { const ln = straightLine(st.p); if (ln) st.p = ln; }
-    L.pg.items.push(st);
+    L.pg.items.push(st); Rec.mark(L.pg, st);
     pushOp({ page: L.pg.id, removed: [], added: [st] });
     markDirty(L.pg);
     if (st.t !== 0 || st.ds || L.shape || state.penStraight || E.snap || L.dc0 !== E.drawCount) { if (E.snap && !E.hold) E.snap = null; E.requestDraw(); }
