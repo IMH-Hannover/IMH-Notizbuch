@@ -1352,7 +1352,7 @@ function paintPage(ctx, pg, s, o = {}) {
   } else drawTemplate(ctx, pg, s, v, o);
   const vis = (it) => { const b = bbox(it); return !(b[2] < v[0] || b[0] > v[2] || b[3] < v[1] || b[1] > v[3]); };
   PAINT_PG = pg;
-  if (o.fast && inkWeight(pg) > 9000) { const ink = inkCache(pg, o.fast); ctx.drawImage(ink.c, 0, 0, w, h); return; }
+  if (o.fast && inkWeight(pg) > 9000) { const ink = inkCache(pg, o.fast); ctx.drawImage(ink.c, 0, 0, w, h); if (o.extra) for (const it of o.extra) if (vis(it)) drawItem(ctx, it, s); return; }
   for (const it of pg.items) { if (o.hide && o.hide.has(it)) continue; if (vis(it)) drawItem(ctx, it, s); }
   if (o.extra) for (const it of o.extra) if (vis(it)) drawItem(ctx, it, s);
 }
@@ -4550,7 +4550,7 @@ E.attach = function (stage) {
   attachInput(stage);
   E.resize();
 };
-E.detach = function () { E.ro?.disconnect(); E.ro = null; cancelAnimationFrame(E.raf); E.raf = 0; E.stage = null; textEd = null; E.sel = null; E.snap = null; E.clearThumbs(); };
+E.detach = function () { E.liveInk = null; E.ro?.disconnect(); E.ro = null; cancelAnimationFrame(E.raf); E.raf = 0; E.stage = null; textEd = null; E.sel = null; E.snap = null; E.clearThumbs(); };
 E.fitZoom = () => Math.min((E.W - 24) / PW, 1.25);
 E.minZ = () => E.fitZoom() * 0.5; // bis zur halben Seitenbreite herauszoomen: mehr Überblick
 E.maxZ = () => Math.max(E.fitZoom() * 10, 5);
@@ -4618,13 +4618,15 @@ E.draw = function () {
   ctx.fillStyle = E.deskColor; ctx.fillRect(0, 0, E.W, E.H);
   if (n.loading) return;
   const vx0 = E.ox, vx1 = E.ox + E.W / z, vy0 = E.oy, vy1 = E.oy + E.H / z;
+  // gerade geschriebener Strich (noch nicht im Blatt gespeichert) wird immer mitgezeichnet – sonst verschwände er bei jedem Neuzeichnen bis zum Absetzen
+  const extraOf = (pg) => { let a = E.extra && E.extra.pg === pg ? E.extra.items : null; const li = E.liveInk; if (li && li.pg === pg && !(a && a.includes(li.st))) a = a ? [...a, li.st] : [li.st]; return a; };
   if (E.snap) { // Zoomen/Verschieben: Papier, Raster und Tinte als Vektor – durchgehend scharf
     for (const pg of n.pages) {
       if (pg.y + pg.h < vy0 || pg.y > vy1) continue;
       const sx = (0 - E.ox) * z, sy = (pg.y - E.oy) * z;
       pageShadow(ctx, sx, sy, PW * z, pg.h * z);
       ctx.save(); ctx.beginPath(); ctx.rect(sx, sy, PW * z, pg.h * z); ctx.clip(); ctx.translate(sx, sy);
-      paintPage(ctx, pg, z, { px: { d, sx, sy }, view: [vx0, vy0 - pg.y, vx1, vy1 - pg.y], fast: d * z });
+      paintPage(ctx, pg, z, { px: { d, sx, sy }, view: [vx0, vy0 - pg.y, vx1, vy1 - pg.y], fast: d * z, extra: E.liveInk ? extraOf(pg) : null });
       ctx.restore();
     }
     drawSelOverlay(ctx); drawMeasureSel(ctx); drawRuler(ctx);
@@ -4636,7 +4638,7 @@ E.draw = function () {
       pageShadow(ctx, sx, sy, PW * z, pg.h * z);
       ctx.beginPath(); ctx.rect(sx, sy, PW * z, pg.h * z); ctx.clip();
       ctx.translate(sx, sy);
-      paintPage(ctx, pg, z, { px: { d, sx, sy }, view: [vx0, vy0 - pg.y, vx1, vy1 - pg.y], hide: E.hide, extra: E.extra && E.extra.pg === pg ? E.extra.items : null });
+      paintPage(ctx, pg, z, { px: { d, sx, sy }, view: [vx0, vy0 - pg.y, vx1, vy1 - pg.y], hide: E.hide, extra: extraOf(pg) });
       ctx.restore();
     }
     drawFreshOverlay(ctx); drawAudioOverlay(ctx);
@@ -4736,8 +4738,13 @@ function attachInput(stage) {
     const moved = restore && GS && (GS.z !== E.z || GS.ox !== E.ox || GS.oy !== E.oy);
     if (moved) { E.z = GS.z; E.ox = GS.ox; E.oy = GS.oy; }
     G = null; GS = null; E.hold = false; cancelAnimationFrame(inertia); vel = { x: 0, y: 0 };
-    if (moved) { E.clamp(); E.requestDraw(true); } else if (E.snap) E.endFast();
+    clearTimeout(E.settle); E.snap = null; if (E.raf) { cancelAnimationFrame(E.raf); E.raf = 0; }
+    if (moved) E.clamp();
+    E.draw();
   };
+  let lastPen = -1e9; // letzter Zeitpunkt, zu dem der Stift am oder über dem Display war
+  // Kontakt liegt schon länger still und beginnt erst dann zu wandern: aufliegende Hand, keine Geste
+  const resting = (t0) => state.penOnly && performance.now() - t0 > 600;
   const penSeen = (e) => { if (e.pointerType !== "pen") return; penContact = e.type === "pointerdown"; };
   for (const t of ["pointerdown", "pointerup", "pointercancel"]) stage.addEventListener(t, penSeen, true);
   const barrel = { down: false, contact: false, t: 0 }; // Seitentaste des S Pen
@@ -4751,7 +4758,7 @@ function attachInput(stage) {
   const startPinch = () => {
     const ids = [...touches.keys()].slice(0, 2), [a, b] = ids.map((id) => touches.get(id));
     const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
-    G = { type: "pinch", ids, d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: E.z, wx: cx / E.z + E.ox, wy: cy / E.z + E.oy, cx, cy, armed: false };
+    G = { type: "pinch", ids, d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: E.z, wx: cx / E.z + E.ox, wy: cy / E.z + E.oy, cx, cy, armed: false, t0: performance.now() };
     E.holdStart();
   };
   // Stift am Ende kurz ruhig halten → Linie/Form wird begradigt (danach Linie noch nachziehbar)
@@ -4777,11 +4784,12 @@ function attachInput(stage) {
     const out = [], segs = Math.max(1, Math.ceil(d / 5)); for (let k = 0; k <= segs; k++) { const t = k / segs; out.push(sx + (ex - sx) * t, sy + (ey - sy) * t, q); }
     L.st.p = out; E.extra = { pg: L.pg, items: [L.st] }; E.requestDraw();
   };
-  const startPan = (id, x, y) => { G = { type: "pan", id, x, y, t: performance.now(), sx: x, sy: y, moved: false }; vel = { x: 0, y: 0 }; E.holdStart(); };
+  const startPan = (id, x, y) => { G = { type: "pan", id, x, y, t: performance.now(), t0: performance.now(), sx: x, sy: y, moved: false }; vel = { x: 0, y: 0 }; E.holdStart(); };
   const abortLive = () => {
     if (!live) return;
     const L = live; live = null;
     if (L.kind === "stroke" || L.kind === "lasso" || L.kind === "measure") E.lcHide = true;
+    if (L.kind === "stroke") E.liveInk = null;
     if (L.kind === "erase") finishEraseFor(L);
     E.extra = null; E.selPreviewBox = null; if (!textEd) E.hide = null;
     E.snap = null; E.requestDraw();
@@ -4795,9 +4803,9 @@ function attachInput(stage) {
     if (textEd && !live && !G) { commitText(); if (state.tool === "text") return; }
     if (e.pointerType === "pen") {
       if (penOnlyAuto && !state.penOnly) { state.penOnly = true; syncToolbar(); }
-      penBusyUntil = Infinity;
-      // Stift setzt auf: laufende Fingergesten (z. B. aufliegende Hand) sofort beenden; hat die Hand eben erst verschoben/gezoomt, Ansicht zurücksetzen
-      palmCancel(!!GS && performance.now() - GS.t < 1500);
+      penBusyUntil = Infinity; lastPen = performance.now();
+      // Stift setzt auf, während noch etwas aufliegt: das war die Hand – Geste beenden und Ansicht wie vor der Berührung
+      if (touches.size || G || E.snap || E.hold) palmCancel(true);
     }
     cancelAnimationFrame(inertia);
     if (e.pointerType === "touch") {
@@ -4862,11 +4870,12 @@ function attachInput(stage) {
     const st = hl ? { t: 1, c: state.hlColor, w: state.hlSize, p: [h.x, h.y, pressure(e)] } : { t: 0, c: state.penColor, w: state.penSize, pt: state.penType, ds: state.penDash, p: [h.x, h.y, pressure(e)] };
     live = { kind: "stroke", id: e.pointerId, pg: h.pg, st, touch, shape: state.tool === "shape", rside, dc0: E.drawCount };
     if (hl || st.ds) drawLiveHl(live);
-    else { const ctx = E.ctx; const [sx, sy] = E.toScreen(h.pg, h.x, h.y); ctx.setTransform(E.dpr, 0, 0, E.dpr, 0, 0); ctx.fillStyle = inkColor(st); ctx.beginPath(); ctx.arc(sx, sy, segW(st.w, st.p[2], st.p[2], E.z, st.pt) / 2, 0, Math.PI * 2); ctx.fill(); }
+    else { E.liveInk = { pg: h.pg, st }; const ctx = E.ctx; const [sx, sy] = E.toScreen(h.pg, h.x, h.y); ctx.setTransform(E.dpr, 0, 0, E.dpr, 0, 0); ctx.fillStyle = inkColor(st); ctx.beginPath(); ctx.arc(sx, sy, segW(st.w, st.p[2], st.p[2], E.z, st.pt) / 2, 0, Math.PI * 2); ctx.fill(); }
   });
 
   stage.addEventListener("pointermove", (e) => {
     if (!live && E.area && state.tool === "measure" && (e.pointerType !== "touch") && e.buttons === 0) { const [x, y] = pos(e); E.area.hover = E.toPage(E.area.pg, x, y); E.requestDraw(); }
+    if (e.pointerType === "pen") lastPen = performance.now();
     if (e.pointerType === "pen" && !penContact) {
       if (state.penOnly && touches.size && GS && performance.now() - GS.t < 700) palmCancel(true); // Hand lag zuerst auf, Stift kommt nach
       const pressed = !!(e.buttons & 35); // Seitentaste: je nach Gerät als 1, 2 oder 32 gemeldet – ohne Kontakt ist jede davon die Taste
@@ -4890,6 +4899,7 @@ function attachInput(stage) {
         if (!G.armed) { // kleine Wackler zweier Kontakte (aufliegende Hand) zoomen/verschieben nicht
           const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
           if (Math.abs(d - G.d0) <= 14 && Math.hypot(cx - G.cx, cy - G.cy) <= 14) return;
+          if (resting(G.t0)) { palmCancel(true); return; }
           G.armed = true; G.d0 = d; G.z0 = E.z; G.wx = cx / E.z + E.ox; G.wy = cy / E.z + E.oy;
         }
         const over = E.overscroll() > 0;
@@ -4903,6 +4913,7 @@ function attachInput(stage) {
       const [x, y] = pos(e), now = performance.now(), dt = Math.max(1, now - G.t);
       if (!G.moved) { // kleine Wackler (dicker Finger, aufliegende Hand) verschieben das Blatt nicht
         const dx0 = x - G.sx, dy0 = y - G.sy; if (Math.hypot(dx0, dy0) <= 12) return;
+        if (e.pointerType === "touch" && resting(G.t0)) { palmCancel(true); return; }
         G.moved = true; G.lock = Math.abs(dy0) > 2.2 * Math.abs(dx0) ? "y" : Math.abs(dx0) > 2.2 * Math.abs(dy0) ? "x" : ""; G.x = x - Math.sign(dx0) * 2; G.y = y - Math.sign(dy0) * 2;
       }
       const mx = G.lock === "y" ? 0 : x - G.x, my = G.lock === "x" ? 0 : y - G.y;
@@ -5008,7 +5019,7 @@ function attachInput(stage) {
   });
 
   const end = (e) => {
-    if (e.pointerType === "pen") penBusyUntil = performance.now() + 700;
+    if (e.pointerType === "pen") { penBusyUntil = performance.now() + 700; lastPen = performance.now(); }
     if (e.pointerType === "touch" && ignored.has(e.pointerId)) { ignored.delete(e.pointerId); return; }
     if (e.pointerType === "touch") {
       touches.delete(e.pointerId);
@@ -5023,6 +5034,7 @@ function attachInput(stage) {
     }
     if (G && G.type === "pan" && e.pointerId === G.id) {
       const wasTap = !G.moved && e.type === "pointerup";
+      const quickTap = wasTap && performance.now() - G.t0 < 300 && !ignored.size && (!state.penOnly || performance.now() - lastPen > 1500);
       G = null; E.holdEnd();
       if (wasTap && e.pointerType === "touch") {
         const [x, y] = pos(e), h = E.hit(x, y), bx = h && boxAt(h.pg, h.x, h.y);
@@ -5038,7 +5050,8 @@ function attachInput(stage) {
         if (h) openTextEditor(h.pg, textAt(h.pg, h.x, h.y), h.x, h.y);
         return;
       }
-      if (wasTap && e.pointerType === "touch") {
+      if (wasTap && e.pointerType === "touch" && !quickTap) lastTap = null;
+      if (quickTap && e.pointerType === "touch") {
         const [x, y] = pos(e), now = performance.now();
         if (lastTap && now - lastTap.t < 320 && Math.hypot(x - lastTap.x, y - lastTap.y) < 40) {
           lastTap = null;
@@ -5060,6 +5073,7 @@ function attachInput(stage) {
     if (!live || e.pointerId !== live.id) return;
     const L = live; live = null;
     if (L.kind === "stroke" || L.kind === "lasso" || L.kind === "measure") E.lcHide = true;
+    if (L.kind === "stroke") E.liveInk = null;
     if (e.type === "pointercancel" && (L.kind === "stroke" || L.kind === "lasso")) { clearTimeout(L.ht); E.extra = null; E.requestDraw(); return; }
     if (L.kind === "erase") { finishEraseFor(L); return; }
     if (L.kind === "selmove" || L.kind === "selscale" || L.kind === "selsx" || L.kind === "selsy") {
