@@ -3169,7 +3169,7 @@ function openToolPanel(kind, anchor) {
       pStepper(1, 10, 1, state.eraserSize, (v) => "Größe " + v, (v) => { state.eraserSize = v; savePrefs(); }),
       pToggle("Nur Textmarker löschen", state.eraserHlOnly, (v) => { state.eraserHlOnly = v; savePrefs(); }),
       el("hr", { class: "pdiv" }), clearBtn,
-      el("button", { type: "button", class: "ilink", text: "Stifttaste testen …", onclick: () => { menu.remove(); openPenTest(); } }));
+      el("button", { type: "button", class: "ilink", text: "Stift und Handballen testen …", onclick: () => { menu.remove(); openPenTest(); } }));
   } else if (kind === "measure") {
     const pg = state.note.pages[E.currentPageIndex()];
     const scTxt = pg && pg.sc ? `Maßstab dieser Seite: 1 m = ${fmtNum(pg.sc / (PW / 210), 1)} mm auf dem Blatt (≈ 1:${Math.round(1000 / (MM * pg.sc))})` : "Für diese Seite ist noch kein Maßstab festgelegt.";
@@ -3231,16 +3231,26 @@ function renameNote() {
 // Zeigt, was das Gerät beim Drücken der Stifttaste an die App meldet (zur Fehlersuche)
 function openPenTest() {
   const seen = new Map(), out = el("pre", { class: "pentest-out", text: "Noch nichts empfangen." });
-  const area = el("div", { class: "pentest", text: "Stift hier darüber halten und Taste drücken – dann mit gedrückter Taste aufsetzen und ziehen" });
+  const area = el("div", { class: "pentest", text: "Stift: darüber halten, Taste drücken, mit gedrückter Taste aufsetzen und ziehen. Hand: erst einen Finger, dann den Handballen auflegen." });
+  const tdown = new Map(), tseq = []; // Berührungen: Auflagefläche je Folge (Finger / Handballen)
+  const show = () => { out.textContent = [...[...seen.keys()].slice(-6), ...tseq.slice(-4).map((q, i) => `Berührung ${tseq.length - Math.min(4, tseq.length) + i + 1}: Start ${q.s0} · max ${q.max} · gleichzeitig ${q.n}${q.cancel ? " · vom System abgebrochen" : ""}`)].join("\n") || "Noch nichts empfangen."; };
   const log = (e) => {
     e.preventDefault();
-    if (e.type !== "contextmenu" && e.pointerType === "touch") return;
+    if (e.type !== "contextmenu" && e.pointerType === "touch") {
+      const sz = Math.round(Math.max(e.width || 0, e.height || 0));
+      if (e.type === "pointerdown") { if (!tdown.size) tseq.push({ s0: sz, max: sz, n: 0, cancel: false }); tdown.set(e.pointerId, 1); }
+      const q = tseq[tseq.length - 1]; if (!q) return;
+      if (e.type === "pointerdown" || e.type === "pointermove") { q.max = Math.max(q.max, sz); q.n = Math.max(q.n, tdown.size); }
+      if (e.type === "pointercancel") q.cancel = true;
+      if (e.type === "pointerup" || e.type === "pointercancel") tdown.delete(e.pointerId);
+      show(); return;
+    }
     const k = `${e.type} · ${e.pointerType || "?"} · buttons ${e.buttons} · button ${e.button}`;
     seen.delete(k); seen.set(k, 1);
-    out.textContent = [...seen.keys()].slice(-8).join("\n");
+    show();
   };
   for (const t of ["pointerenter", "pointerdown", "pointermove", "pointerup", "pointercancel", "pointerleave", "contextmenu"]) area.addEventListener(t, log);
-  const sheet = el("div", { class: "sheet" }, el("h2", { text: "Stifttaste testen" }), area, out,
+  const sheet = el("div", { class: "sheet" }, el("h2", { text: "Stift und Handballen testen" }), area, out,
     el("button", { type: "button", text: "Schließen", onclick: () => scrim.remove() }));
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
   document.body.append(scrim);
@@ -4833,7 +4843,7 @@ function attachInput(stage) {
         ignored.set(e.pointerId, { x, y }); return;
       }
       if (state.penOnly && nearIgnored(x, y)) { ignored.set(e.pointerId, { x, y }); return; } // weiterer Kontakt direkt neben der aufliegenden Hand
-      touches.set(e.pointerId, { x, y });
+      touches.set(e.pointerId, { x, y, s0: Math.max(e.width || 0, e.height || 0) });
       if (touches.size === 1) GS = { z: E.z, ox: E.ox, oy: E.oy, t: performance.now() };
       if (state.penOnly && touches.size >= 3) { palmCancel(true); return; } // drei und mehr Kontakte: aufliegende Hand, keine Geste
       capture(e.pointerId);
@@ -4918,13 +4928,18 @@ function attachInput(stage) {
     if (e.pointerType === "pen" && !live && !penContact) penBusyUntil = Math.max(penBusyUntil === Infinity ? 0 : penBusyUntil, performance.now() + 600); // Stift schwebt über dem Display
     if (e.pointerType === "touch" && ignored.has(e.pointerId)) { const [x, y] = pos(e); ignored.set(e.pointerId, { x, y }); return; }
     if (e.pointerType === "touch" && touches.has(e.pointerId)) {
-      const [x, y] = pos(e); touches.set(e.pointerId, { x, y });
+      const [x, y] = pos(e), T = touches.get(e.pointerId); T.x = x; T.y = y;
+      if (state.penOnly) { // Auflagefläche wächst nach dem Aufsetzen (Handballen legt sich ab) oder ist groß: Hand, keine Geste
+        const sz = Math.max(e.width || 0, e.height || 0);
+        if (sz > 42 || (T.s0 > 1 && sz > T.s0 * 1.7 + 6)) { palmCancel(true); return; }
+      }
       if (G && G.type === "pinch") {
         const pts = G.ids.map((id) => touches.get(id)); if (!pts[0] || !pts[1]) return;
         const [a, b] = pts; const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
         if (!G.armed) { // kleine Wackler zweier Kontakte (aufliegende Hand) zoomen/verschieben nicht
           const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
           if (Math.abs(d - G.d0) <= 14 && Math.hypot(cx - G.cx, cy - G.cy) <= 14) return;
+          if (state.penOnly && performance.now() - G.t0 < 90) return; // erst abwarten, ob sich die Berührung als Hand herausstellt
           if (resting(G.t0)) { palmCancel(true); return; }
           G.armed = true; G.d0 = d; G.z0 = E.z; G.wx = cx / E.z + E.ox; G.wy = cy / E.z + E.oy;
         }
@@ -4939,6 +4954,7 @@ function attachInput(stage) {
       const [x, y] = pos(e), now = performance.now(), dt = Math.max(1, now - G.t);
       if (!G.moved) { // kleine Wackler (dicker Finger, aufliegende Hand) verschieben das Blatt nicht
         const dx0 = x - G.sx, dy0 = y - G.sy; if (Math.hypot(dx0, dy0) <= 12) return;
+        if (e.pointerType === "touch" && state.penOnly && now - G.t0 < 90) return; // erst abwarten, ob sich die Berührung als Hand herausstellt
         if (e.pointerType === "touch" && resting(G.t0)) { palmCancel(true); return; }
         G.moved = true; G.lock = Math.abs(dy0) > 2.2 * Math.abs(dx0) ? "y" : Math.abs(dx0) > 2.2 * Math.abs(dy0) ? "x" : ""; G.x = x - Math.sign(dx0) * 2; G.y = y - Math.sign(dy0) * 2;
       }
@@ -5048,6 +5064,8 @@ function attachInput(stage) {
   const end = (e) => {
     if (e.pointerType === "pen") { penBusyUntil = performance.now() + 700; lastPen = performance.now(); }
     if (e.pointerType === "touch" && ignored.has(e.pointerId)) { ignored.delete(e.pointerId); return; }
+    // Das System bricht die Berührung ab (z. B. weil es sie als Handballen erkannt hat): alles zurück auf den Stand davor
+    if (e.pointerType === "touch" && e.type === "pointercancel" && touches.has(e.pointerId)) { palmCancel(true); ignored.delete(e.pointerId); return; }
     if (e.pointerType === "touch") {
       touches.delete(e.pointerId);
       if (touches.size === 0) GS = null;
