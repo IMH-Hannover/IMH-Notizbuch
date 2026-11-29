@@ -2506,14 +2506,18 @@ function openSignStamp() {
     const name = inp.value.trim(); if (!name) { inp.focus(); return; }
     state.signName = name; state.signGeo = geoBox.checked; savePrefs();
     btn.disabled = true; btn.textContent = geoBox.checked ? "Ort wird ermittelt …" : "…";
-    const gd = geoBox.checked ? await geoDetail() : { geo: null, why: "" }, geo = gd.geo, now = Date.now();
+    const gd = geoBox.checked ? await geoDetail() : { geo: null, why: "" }, geo = gd.geo;
     scrim.remove();
-    const pg = n.pages[E.currentPageIndex()], z = 11, w = 330;
-    const x = clamp(E.ox + E.W / 2 / E.z - w / 2, 12, PW - w - 12), y = clamp(E.oy + E.H * 0.62 / E.z - pg.y, 12, pg.h - z * 5);
-    const beleg = uid().replace(/[^a-z0-9]/gi, "").slice(-8).toUpperCase();
-    const it = { t: 2, x, y, w, z, c: "#1f3f6e", hw: false, txt: `Unterschrieben von ${name}\n${fmtStamp(now)} Uhr${geo ? " · " + fmtGeo(geo) : ""}\nBeleg ${beleg}` };
-    pg.items.push(it); pushOp({ page: pg.id, removed: [], added: [it] }); markDirty(pg); E.requestDraw();
-    toast(geoBox.checked && !geo ? "Stempel ohne Ort gesetzt: " + gd.why : "Stempel gesetzt – bitte darüber unterschreiben.", geoBox.checked && !geo ? 8000 : 3500);
+    // Platz wählen: der nächste Tipp auf das Blatt setzt den Stempel genau dort hin
+    toast("Jetzt auf die Stelle tippen, an der der Stempel stehen soll.", 60000);
+    E.placing = (pg, px, py) => {
+      const z = 11, w = 330, now = Date.now();
+      const x = clamp(px, 12, PW - w - 12), y = clamp(py, 12, pg.h - z * 5);
+      const beleg = uid().replace(/[^a-z0-9]/gi, "").slice(-8).toUpperCase();
+      const it = { t: 2, x, y, w, z, c: "#1f3f6e", hw: false, txt: `Unterschrieben von ${name}\n${fmtStamp(now)} Uhr${geo ? " · " + fmtGeo(geo) : ""}\nBeleg ${beleg}` };
+      pg.items.push(it); pushOp({ page: pg.id, removed: [], added: [it] }); markDirty(pg); E.requestDraw();
+      toast(geoBox.checked && !geo ? "Stempel ohne Ort gesetzt: " + gd.why : "Stempel gesetzt – bitte darüber unterschreiben.", geoBox.checked && !geo ? 8000 : 3500);
+    };
   };
   const sheet = el("form", { class: "sheet", onsubmit: (e) => { e.preventDefault(); done(); } }, el("h2", { text: "Unterschrift mit Stempel" }),
     el("label", {}, "Name", inp), el("label", { class: "prow" }, el("span", { text: "Ort (GPS) aufnehmen" }), geoBox),
@@ -4774,7 +4778,7 @@ E.attach = function (stage) {
   attachInput(stage);
   E.resize();
 };
-E.detach = function () { E.liveInk = null; E.ro?.disconnect(); E.ro = null; cancelAnimationFrame(E.raf); E.raf = 0; E.stage = null; textEd = null; E.sel = null; E.snap = null; E.clearThumbs(); };
+E.detach = function () { E.liveInk = null; E.placing = null; E.ro?.disconnect(); E.ro = null; cancelAnimationFrame(E.raf); E.raf = 0; E.stage = null; textEd = null; E.sel = null; E.snap = null; E.clearThumbs(); };
 E.fitZoom = () => Math.min((E.W - 24) / PW, 1.25);
 E.minZ = () => E.fitZoom() * 0.5; // bis zur halben Seitenbreite herauszoomen: mehr Überblick
 E.maxZ = () => Math.max(E.fitZoom() * 10, 5);
@@ -5024,6 +5028,11 @@ function attachInput(stage) {
     if (performance.now() - (E.popClosedAt || 0) < 80) return; // Tippen schließt nur das Menü
     closePops();
     const [x, y] = pos(e);
+    if (E.placing) { // Stempel platzieren: dieser Tipp wählt nur die Stelle
+      e.preventDefault(); if (e.pointerType === "touch") ignored.set(e.pointerId, { x, y });
+      const h = E.hit(x, y); if (h) { const f = E.placing; E.placing = null; f(h.pg, h.x, h.y); }
+      return;
+    }
     if (textEd && !live && !G) { commitText(); if (state.tool === "text") return; }
     if (e.pointerType === "pen") {
       if (penOnlyAuto && !state.penOnly) { state.penOnly = true; syncToolbar(); }
