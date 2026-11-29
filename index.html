@@ -2104,24 +2104,39 @@ async function moveTo(payload, target) {
   }
 }
 function pressable(node, onTap, onLong, payload) {
-  let t = 0, long = false, dragging = false, sx = 0, sy = 0, ptype = "", ghost = null, over = null, pid = null;
-  const cleanup = () => { clearTimeout(t); pressing = false; if (pendingRender) { pendingRender = false; setTimeout(renderLibSoon, 0); } node.classList.remove("lifted"); ghost?.remove(); ghost = null; over?.classList.remove("droptarget"); over = null; dragging = false; dragActive = false; };
+  // active: Finger/Stift liegt gerade auf diesem Element. Nur dann zählen Bewegungen – ein schwebender Stift löst nichts aus.
+  let t = 0, active = false, long = false, dragging = false, sx = 0, sy = 0, ptype = "", ghost = null, over = null, pid = null, noClickUntil = 0;
+  const cleanup = () => {
+    clearTimeout(t); active = false; long = false; dragging = false; pressing = false; dragActive = false;
+    if (pendingRender) { pendingRender = false; setTimeout(renderLibSoon, 0); }
+    node.classList.remove("lifted"); ghost = null; over?.classList.remove("droptarget"); over = null;
+    for (const g of document.querySelectorAll(".dragghost")) g.remove(); // nie einen Zieh-Hinweis stehen lassen
+  };
   const targetAt = (x, y) => {
     const tEl = document.elementFromPoint(x, y)?.closest?.("[data-drop]"); if (!tEl || tEl === node) return null;
     const id = tEl.dataset.drop;
     if (payload.kind === "folder" && (id === payload.id || (id && isDescendant(id, payload.id)))) return null;
     return tEl;
   };
-  const engage = () => { if (long) return; clearTimeout(t); long = true; node.classList.add("lifted"); if (payload) { dragActive = true; try { node.setPointerCapture(pid); } catch {} } try { navigator.vibrate?.(12); } catch {} };
+  const engage = () => { if (!active || long) return; clearTimeout(t); long = true; node.classList.add("lifted"); if (payload) { dragActive = true; try { node.setPointerCapture(pid); } catch {} } try { navigator.vibrate?.(12); } catch {} };
+  // Ende eines Langdrucks: auf einen Ordner gezogen → verschieben, sonst immer das Menü
+  const finish = (drop) => {
+    const tgt = drop && dragging && over ? over.dataset.drop : null;
+    cleanup(); noClickUntil = performance.now() + 500;
+    if (tgt != null) moveTo(payload, tgt).catch(() => { state.notice = "Verschieben hat nicht geklappt. Bitte erneut versuchen."; render(); });
+    else onLong();
+  };
   node.addEventListener("pointerdown", (e) => {
     if (e.button > 0) return;
-    cleanup(); pressing = true; long = false; sx = e.clientX; sy = e.clientY; ptype = e.pointerType; pid = e.pointerId;
+    cleanup(); active = true; pressing = true; sx = e.clientX; sy = e.clientY; ptype = e.pointerType; pid = e.pointerId;
     t = setTimeout(engage, 350); // vor dem Langdrücken des Systems (ca. 400–500 ms), das die Berührung sonst abbrechen kann
   });
   node.addEventListener("pointermove", (e) => {
-    if (!long) { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 16) clearTimeout(t); return; }
+    if (!active || e.pointerId !== pid) return;
+    const d = Math.hypot(e.clientX - sx, e.clientY - sy);
+    if (!long) { if (d > 16) clearTimeout(t); return; }
     if (!payload) return;
-    if (!dragging && Math.hypot(e.clientX - sx, e.clientY - sy) > 8) {
+    if (!dragging && d > 28) { // erst nach deutlicher Bewegung ziehen – Zittern beim Halten zählt nicht
       dragging = true;
       ghost = el("div", { class: "dragghost" }, el("span", { html: payload.kind === "folder" ? FOLDER_ICON("#ffffff", false) : ICON.page }), el("span", { text: payload.label }));
       document.body.append(ghost);
@@ -2132,18 +2147,17 @@ function pressable(node, onTap, onLong, payload) {
       if (tEl !== over) { over?.classList.remove("droptarget"); over = tEl; over?.classList.add("droptarget"); }
     }
   });
-  node.addEventListener("pointerup", () => {
-    clearTimeout(t); if (!long) { pressing = false; if (pendingRender) { pendingRender = false; setTimeout(renderLibSoon, 0); } }
-    if (long && dragging) { const tgt = over ? over.dataset.drop : null; cleanup(); if (tgt != null) moveTo(payload, tgt).catch(() => { state.notice = "Verschieben hat nicht geklappt. Bitte erneut versuchen."; render(); }); }
-    else if (long) { cleanup(); onLong(); }
+  node.addEventListener("pointerup", (e) => {
+    if (!active || e.pointerId !== pid) return;
+    if (long) finish(true); else cleanup();
   });
-  // Bricht das System die Berührung nach dem Langdrücken ab, gilt das wie Loslassen: Menü öffnen
-  node.addEventListener("pointercancel", () => { const wasLong = long && !dragging; cleanup(); if (wasLong) { long = false; onLong(); } });
-  node.addEventListener("click", (e) => { if (long) { e.preventDefault(); long = false; return; } onTap(); });
+  // Bricht das System die Berührung nach dem Langdrücken ab, gilt das wie Loslassen ohne Ziel: Menü öffnen
+  node.addEventListener("pointercancel", (e) => { if (!active || e.pointerId !== pid) return; if (long) finish(false); else cleanup(); });
+  node.addEventListener("click", (e) => { if (performance.now() < noClickUntil) { e.preventDefault(); return; } onTap(); });
   node.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    if (ptype === "mouse") { if (!long) { long = true; cleanup(); onLong(); } return; }
-    if (pressing && !long) engage(); // Langdrücken vom System erkannt (Finger/Stift): wie eigener Langdruck behandeln
+    if (ptype === "mouse") { if (!long) { cleanup(); noClickUntil = performance.now() + 500; onLong(); } return; }
+    engage(); // Langdrücken vom System erkannt (Finger/Stift): wie eigener Langdruck behandeln
   });
   return node;
 }
