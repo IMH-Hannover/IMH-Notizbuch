@@ -1,0 +1,29 @@
+name: Sensortest-App
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/sensortest/**'
+      - '.github/workflows/sensortest.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: APK bauen
+        run: bash android/sensortest/build.sh
+      - name: Als Download bereitstellen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete sensortest --yes --cleanup-tag || true
+          gh release create sensortest android/sensortest/out/imh-sensortest.apk --prerelease \
+            --title "IMH Sensortest" \
+            --notes "Test-App: zeigt, was das Tablet einer Android-App bei Finger, Handballen und Stifttaste meldet. Keine Internet- oder sonstigen Berechtigungen."
