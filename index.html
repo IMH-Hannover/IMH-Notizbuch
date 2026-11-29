@@ -4747,8 +4747,6 @@ function attachInput(stage) {
   const capture = (id) => { try { stage.setPointerCapture(id); } catch {} };
   const pos = (e) => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const pressure = (e) => e.pointerType === "pen" ? (e.pressure > 0 ? Math.min(1, e.pressure) : 0.5) : 0.5;
-  const snapCanvas = () => { const c = document.createElement("canvas"); c.width = E.cv.width; c.height = E.cv.height; c.getContext("2d").drawImage(E.cv, 0, 0); return c; };
-  const restoreSnap = (c) => { const ctx = E.ctx; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(c, 0, 0); ctx.setTransform(E.dpr, 0, 0, E.dpr, 0, 0); };
 
   const startPinch = () => {
     const ids = [...touches.keys()].slice(0, 2), [a, b] = ids.map((id) => touches.get(id));
@@ -4783,7 +4781,7 @@ function attachInput(stage) {
   const abortLive = () => {
     if (!live) return;
     const L = live; live = null;
-    if (L.kind === "stroke") E.lcHide = true;
+    if (L.kind === "stroke" || L.kind === "lasso" || L.kind === "measure") E.lcHide = true;
     if (L.kind === "erase") finishEraseFor(L);
     E.extra = null; E.selPreviewBox = null; if (!textEd) E.hide = null;
     E.snap = null; E.requestDraw();
@@ -4854,10 +4852,10 @@ function attachInput(stage) {
         if (A.pts.length >= 3) { const [fx, fy] = E.toScreen(A.pg, A.pts[0][0], A.pts[0][1]); if (Math.hypot(fx - x, fy - y) < 24) { finishArea(); return; } }
         A.pts.push([h.x, h.y]); areaBar(); E.requestDraw(); return;
       }
-      live = { kind: "measure", id: e.pointerId, pg: h.pg, a: [h.x, h.y], b: [h.x, h.y], cal: mode === "cal", snap: snapCanvas(), touch };
+      live = { kind: "measure", id: e.pointerId, pg: h.pg, a: [h.x, h.y], b: [h.x, h.y], cal: mode === "cal", touch };
       return;
     }
-    if (state.tool === "select") { live = { kind: "lasso", id: e.pointerId, pg: h.pg, poly: [[h.x, h.y]], start: [h.x, h.y], rect: state.selMode === "rect", snap: snapCanvas(), touch }; return; }
+    if (state.tool === "select") { live = { kind: "lasso", id: e.pointerId, pg: h.pg, poly: [[h.x, h.y]], start: [h.x, h.y], rect: state.selMode === "rect", touch }; return; }
     const hl = state.tool === "hl";
     let rside = null;
     if (E.ruler && state.tool !== "shape") { rside = rulerEdgeFor(h.x, h.y + h.pg.y); if (rside != null) { const [wx, wy] = rulerProject(h.x, h.y + h.pg.y, rside); h.x = wx; h.y = wy - h.pg.y; } }
@@ -4938,9 +4936,10 @@ function attachInput(stage) {
       const d = Math.hypot(bx - ax, by - ay), ang = Math.atan2(by - ay, bx - ax), st = Math.PI / 4, n = Math.round(ang / st);
       if (Math.abs(ang - n * st) < 0.06) { bx = ax + Math.cos(n * st) * d; by = ay + Math.sin(n * st) * d; }
       live.b = [bx, by];
-      restoreSnap(live.snap);
-      const ctx = E.ctx, [sx, sy] = E.toScreen(pg, 0, 0);
-      ctx.save(); ctx.translate(sx, sy); drawMeasure(ctx, { t: 3, k: "d", p: [ax, ay, bx, by] }, E.z, live.cal ? null : pg); ctx.restore();
+      livePaint(live, "normal", (ctx) => {
+        const L = live, [sx, sy] = E.toScreen(pg, 0, 0);
+        ctx.save(); ctx.translate(sx, sy); drawMeasure(ctx, { t: 3, k: "d", p: [L.a[0], L.a[1], L.b[0], L.b[1]] }, E.z, L.cal ? null : pg); ctx.restore();
+      });
       return;
     }
     if (live.kind === "selmove" || live.kind === "selscale" || live.kind === "selsx" || live.kind === "selsy") {
@@ -4970,9 +4969,10 @@ function attachInput(stage) {
     if (live.kind === "lasso") {
       if (live.rect) { const [x, y] = pos(e), [qx, qy] = E.toPage(pg, x, y), [ax, ay] = live.start; live.poly = [[ax, ay], [qx, ay], [qx, qy], [ax, qy]]; }
       else for (const ev of list) { const [x, y] = pos(ev); live.poly.push(E.toPage(pg, x, y)); }
-      restoreSnap(live.snap);
-      const ctx = E.ctx; ctx.save(); ctx.setLineDash([5, 5]); ctx.strokeStyle = ACCENT; ctx.lineWidth = 1.5; ctx.fillStyle = "rgba(42,92,143,.08)";
-      ctx.beginPath(); live.poly.forEach(([px, py], i) => { const [sx, sy] = E.toScreen(pg, px, py); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); }); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+      livePaint(live, "normal", (ctx) => {
+        ctx.save(); ctx.setLineDash([5, 5]); ctx.strokeStyle = ACCENT; ctx.lineWidth = 1.5; ctx.fillStyle = "rgba(42,92,143,.08)";
+        ctx.beginPath(); live.poly.forEach(([px, py], i) => { const [sx, sy] = E.toScreen(pg, px, py); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); }); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+      });
       return;
     }
     if (live.kind === "text") {
@@ -5059,7 +5059,7 @@ function attachInput(stage) {
     }
     if (!live || e.pointerId !== live.id) return;
     const L = live; live = null;
-    if (L.kind === "stroke") E.lcHide = true;
+    if (L.kind === "stroke" || L.kind === "lasso" || L.kind === "measure") E.lcHide = true;
     if (e.type === "pointercancel" && (L.kind === "stroke" || L.kind === "lasso")) { clearTimeout(L.ht); E.extra = null; E.requestDraw(); return; }
     if (L.kind === "erase") { finishEraseFor(L); return; }
     if (L.kind === "selmove" || L.kind === "selscale" || L.kind === "selsx" || L.kind === "selsy") {
@@ -5140,13 +5140,19 @@ function attachInput(stage) {
     else { const k = e.deltaMode === 1 ? 30 : 1; E.ox += e.deltaX * k / E.z; E.oy += e.deltaY * k / E.z; E.clamp(); E.requestDraw(true); }
   }, { passive: false });
 
-  function drawLiveHl(L) {
+  // Laufende Vorschau (Textmarker, Lasso, Messlinie) auf der eigenen Ebene – höchstens einmal je Bild, das Blatt bleibt unberührt
+  function livePaint(L, blend, fn) {
     if (L.lraf) return;
     L.lraf = requestAnimationFrame(() => {
       L.lraf = 0; if (live !== L) return;
       const ctx = E.liveCtx(); if (!ctx) return;
-      E.lcHide = false; E.lc.style.display = "block";
+      E.lcHide = false; if (E.lc.style.mixBlendMode !== blend) E.lc.style.mixBlendMode = blend; E.lc.style.display = "block";
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, E.lc.width, E.lc.height); ctx.setTransform(E.dpr, 0, 0, E.dpr, 0, 0);
+      fn(ctx);
+    });
+  }
+  function drawLiveHl(L) {
+    livePaint(L, "multiply", (ctx) => {
       const [sx, sy] = E.toScreen(L.pg, 0, 0);
       ctx.save(); ctx.beginPath(); ctx.rect(sx, sy, PW * E.z, L.pg.h * E.z); ctx.clip(); ctx.translate(sx, sy);
       drawItem(ctx, L.st, E.z); ctx.restore();
