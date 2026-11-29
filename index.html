@@ -94,6 +94,7 @@ button{cursor:pointer}
 .dragghost{position:fixed;z-index:100;pointer-events:none;display:flex;align-items:center;gap:8px;background:var(--accent);color:var(--panel);padding:8px 14px;border-radius:999px;font-weight:700;font-size:.85rem;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body{-webkit-touch-callout:none}
 .card,.ftile,.srow{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.card,.ftile{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 .card{display:flex;flex-direction:column;gap:8px;min-width:0;border:0;background:transparent;padding:0;text-align:center}
 .thumb{aspect-ratio:5/4;width:100%;border-radius:14px;border:1px solid var(--line);background:var(--paper);overflow:hidden;position:relative;
   background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:9px 9px;box-shadow:0 1px 3px rgba(10,20,30,.08)}
@@ -2111,13 +2112,14 @@ function pressable(node, onTap, onLong, payload) {
     if (payload.kind === "folder" && (id === payload.id || (id && isDescendant(id, payload.id)))) return null;
     return tEl;
   };
+  const engage = () => { if (long) return; clearTimeout(t); long = true; node.classList.add("lifted"); if (payload) { dragActive = true; try { node.setPointerCapture(pid); } catch {} } try { navigator.vibrate?.(12); } catch {} };
   node.addEventListener("pointerdown", (e) => {
     if (e.button > 0) return;
     cleanup(); pressing = true; long = false; sx = e.clientX; sy = e.clientY; ptype = e.pointerType; pid = e.pointerId;
-    t = setTimeout(() => { long = true; node.classList.add("lifted"); if (payload) { dragActive = true; try { node.setPointerCapture(pid); } catch {} } try { navigator.vibrate?.(12); } catch {} }, 450);
+    t = setTimeout(engage, 350); // vor dem Langdrücken des Systems (ca. 400–500 ms), das die Berührung sonst abbrechen kann
   });
   node.addEventListener("pointermove", (e) => {
-    if (!long) { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) clearTimeout(t); return; }
+    if (!long) { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 16) clearTimeout(t); return; }
     if (!payload) return;
     if (!dragging && Math.hypot(e.clientX - sx, e.clientY - sy) > 8) {
       dragging = true;
@@ -2135,9 +2137,14 @@ function pressable(node, onTap, onLong, payload) {
     if (long && dragging) { const tgt = over ? over.dataset.drop : null; cleanup(); if (tgt != null) moveTo(payload, tgt).catch(() => { state.notice = "Verschieben hat nicht geklappt. Bitte erneut versuchen."; render(); }); }
     else if (long) { cleanup(); onLong(); }
   });
-  node.addEventListener("pointercancel", cleanup);
+  // Bricht das System die Berührung nach dem Langdrücken ab, gilt das wie Loslassen: Menü öffnen
+  node.addEventListener("pointercancel", () => { const wasLong = long && !dragging; cleanup(); if (wasLong) { long = false; onLong(); } });
   node.addEventListener("click", (e) => { if (long) { e.preventDefault(); long = false; return; } onTap(); });
-  node.addEventListener("contextmenu", (e) => { e.preventDefault(); if (ptype === "mouse" && !long) { long = true; cleanup(); onLong(); } });
+  node.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    if (ptype === "mouse") { if (!long) { long = true; cleanup(); onLong(); } return; }
+    if (pressing && !long) engage(); // Langdrücken vom System erkannt (Finger/Stift): wie eigener Langdruck behandeln
+  });
   return node;
 }
 function folderTile(id, f, big) {
@@ -2977,6 +2984,7 @@ function renderEditor() {
         tb("t-pages", "Seitenübersicht", ICON.pages, () => openPageOverview()),
         tb("t-page", "Seitenvorlage und Papierfarbe", ICON.tpl, (e) => openToolPanel("page", e.currentTarget)),
         tb("t-share", "Als PDF teilen", ICON.share, () => exportNotePdf(state.note.id)),
+        el("button", { class: "tool wideonly", id: "t-move", title: "In Ordner verschieben", "aria-label": "In Ordner verschieben", html: ICON.folder, onclick: () => moveOpenNote() }),
         tb("t-more", "Weitere Funktionen", '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>', (e) => toggleMoreMenu(e.currentTarget)),
         el("span", { class: "sep wideonly" }),
         el("button", { class: "tool wideonly", id: "t-zout", title: "Verkleinern", "aria-label": "Verkleinern", text: "−", style: "font-size:1.4rem", onclick: () => E.zoomBy(1 / 1.4) }),
@@ -3228,6 +3236,15 @@ function renameNote() {
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
   document.body.append(scrim); setTimeout(() => { inp.focus(); inp.select(); }, 60);
 }
+function moveOpenNote() {
+  const n = state.note; if (!n) return;
+  const sel = folderOptions(n.folder || "");
+  const done = () => { const f = sel.value; scrim.remove(); if (f === (n.folder || "")) return; n.folder = f; n.metaDirty = true; n.ver++; backupSoon(n); setStatus("busy", "Speichere …"); saveNote(n); toast(f ? "Verschoben nach „" + (state.folders.get(f)?.name || "Ordner") + "“" : "Liegt jetzt ohne Ordner", 2200); };
+  const sheet = el("form", { class: "sheet", onsubmit: (e) => { e.preventDefault(); done(); } }, el("h2", { text: "In Ordner verschieben" }), el("label", {}, "Ordner", sel),
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), el("button", { class: "btn primary", text: "Verschieben" })));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim);
+}
 // Zeigt, was das Gerät beim Drücken der Stifttaste an die App meldet (zur Fehlersuche)
 function openPenTest() {
   const seen = new Map(), out = el("pre", { class: "pentest-out", text: "Noch nichts empfangen." });
@@ -3271,6 +3288,7 @@ function toggleMoreMenu(anchor) {
     el("button", { onclick: () => { menu.remove(); openToolPanel("page", anchor); } }, el("span", { html: ICON.tpl }), "Seitenvorlage & Papier"),
     el("button", { onclick: go(() => exportNotePdf(state.note.id)) }, el("span", { html: ICON.share }), "Als PDF teilen"),
     el("button", { onclick: go(() => renameNote()) }, el("span", { html: ICON.text }), "Umbenennen"),
+    el("button", { onclick: go(() => moveOpenNote()) }, el("span", { html: ICON.folder }), "In Ordner verschieben"),
     el("button", { onclick: go(() => setBarMin(true)) }, el("span", { html: ICON.collapse }), "Vollbild (Leiste ausblenden)"));
   openPop(anchor, menu);
 }
