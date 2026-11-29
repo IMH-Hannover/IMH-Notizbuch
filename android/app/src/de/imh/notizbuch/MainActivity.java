@@ -8,7 +8,11 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
+import android.content.ClipData;
+import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.MotionEvent;
 import android.view.View;
 import android.webkit.GeolocationPermissions;
@@ -21,6 +25,18 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+
 /**
  * Android-Huelle fuer das IMH Notizbuch: zeigt die Web-App unveraendert an, wertet Beruehrungen aber vorher selbst aus.
  * - Handballen (grosse oder laengliche Auflageflaeche) erreicht die Web-App nicht.
@@ -30,6 +46,10 @@ public class MainActivity extends Activity {
     private static final String APP_URL = "https://imh-hannover.github.io/IMH-Notizbuch/";
     private static final String APP_HOST = "imh-hannover.github.io";
     private static final int REQ_FILE = 1, REQ_GEO = 2, REQ_MIC = 3;
+    private static final String REDIRECT = "de.imh.notizbuch:/oauth2redirect";
+    private static final String TOKEN_URL = "https://oauth2.googleapis.com/token";
+    private Uri captureUri;
+    private FileOutputStream shareOut; private File shareFile; private String shareMime;
 
     private InkWebView web;
     private ValueCallback<Uri[]> fileCallback;
@@ -120,8 +140,119 @@ public class MainActivity extends Activity {
     final class Bridge {
         @JavascriptInterface public boolean penButton() { return web.penButton; }
         @JavascriptInterface public String lastTouch() { return web.lastTouch; }
-        @JavascriptInterface public int version() { return 1; }
+        @JavascriptInterface public int version() { return 2; }
+
+        // ---- Google-Anmeldung: laeuft im Browser-Fenster des Systems, die App erhaelt nur das Ergebnis ----
+        @JavascriptInterface public void signIn(String clientId, String scope, String hint, String prompt) { runOnUiThread(() -> startSignIn(clientId, scope, hint, prompt)); }
+        @JavascriptInterface public void refresh() { new Thread(MainActivity.this::refreshToken).start(); }
+        @JavascriptInterface public void signOut() { prefs().edit().remove("refresh").apply(); }
+
+        // ---- Datei aus der Web-App teilen (z. B. PDF): in Stuecken uebergeben, dann Teilen-Dialog ----
+        @JavascriptInterface public synchronized boolean fileBegin(String name, String mime) {
+            try {
+                File dir = new File(getCacheDir(), "share"); dir.mkdirs();
+                File[] old = dir.listFiles(); if (old != null) for (File f : old) f.delete();
+                shareFile = new File(dir, name.replaceAll("[\\\\/:*?\"<>|]", "-")); shareMime = mime;
+                shareOut = new FileOutputStream(shareFile); return true;
+            } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public synchronized boolean fileChunk(String b64) {
+            try { shareOut.write(Base64.decode(b64, Base64.DEFAULT)); return true; } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public synchronized boolean fileShare(String title) {
+            try {
+                shareOut.close(); shareOut = null;
+                final Uri uri = ShareProvider.uriFor(shareFile); final String mime = shareMime;
+                runOnUiThread(() -> {
+                    Intent i = new Intent(Intent.ACTION_SEND); i.setType(mime); i.putExtra(Intent.EXTRA_STREAM, uri);
+                    i.putExtra(Intent.EXTRA_SUBJECT, title); i.setClipData(ClipData.newRawUri(title, uri));
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(i, title));
+                });
+                return true;
+            } catch (Exception e) { return false; }
+        }
     }
+
+    private SharedPreferences prefs() { return getSharedPreferences("auth", MODE_PRIVATE); }
+
+    private static String b64url(byte[] b) { return Base64.encodeToString(b, Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP); }
+
+    private void authResult(final String json) { runOnUiThread(() -> web.evaluateJavascript("window.__imhAuth&&window.__imhAuth(" + json + ")", null)); }
+
+    private void authError(String code) { authResult("{\"error\":\"" + code + "\"}"); }
+
+    private void startSignIn(String clientId, String scope, String hint, String prompt) {
+        try {
+            byte[] r = new byte[32]; new SecureRandom().nextBytes(r);
+            String verifier = b64url(r);
+            String challenge = b64url(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes("US-ASCII")));
+            byte[] st = new byte[12]; new SecureRandom().nextBytes(st); String state = b64url(st);
+            prefs().edit().putString("verifier", verifier).putString("state", state).putString("clientId", clientId).apply();
+            Uri.Builder u = Uri.parse("https://accounts.google.com/o/oauth2/v2/auth").buildUpon()
+                .appendQueryParameter("client_id", clientId).appendQueryParameter("redirect_uri", REDIRECT)
+                .appendQueryParameter("response_type", "code").appendQueryParameter("scope", scope)
+                .appendQueryParameter("code_challenge", challenge).appendQueryParameter("code_challenge_method", "S256")
+                .appendQueryParameter("state", state);
+            if (hint != null && !hint.isEmpty()) u.appendQueryParameter("login_hint", hint);
+            if (prompt != null && !prompt.isEmpty()) u.appendQueryParameter("prompt", prompt);
+            Intent i = new Intent(Intent.ACTION_VIEW, u.build());
+            Bundle b = new Bundle(); b.putBinder("android.support.customtabs.extra.SESSION", null); i.putExtras(b); // als eingebettetes Browser-Fenster (Custom Tab)
+            startActivity(i);
+        } catch (Exception e) { authError("start"); }
+    }
+
+    /** Rueckkehr aus dem Anmeldefenster: Code gegen Zugangsdaten tauschen. */
+    private boolean handleAuthIntent(Intent in) {
+        Uri d = in == null ? null : in.getData();
+        if (d == null || !"de.imh.notizbuch".equals(d.getScheme())) return false;
+        final String code = d.getQueryParameter("code"), state = d.getQueryParameter("state"), err = d.getQueryParameter("error");
+        final SharedPreferences p = prefs();
+        if (err != null || code == null || state == null || !state.equals(p.getString("state", ""))) { authError(err != null ? err : "state"); return true; }
+        new Thread(() -> {
+            try {
+                JSONObject j = post("grant_type=authorization_code&code=" + enc(code) + "&client_id=" + enc(p.getString("clientId", ""))
+                    + "&redirect_uri=" + enc(REDIRECT) + "&code_verifier=" + enc(p.getString("verifier", "")));
+                if (j.has("refresh_token")) p.edit().putString("refresh", j.getString("refresh_token")).remove("verifier").remove("state").apply();
+                deliver(j);
+            } catch (Exception e) { authError("network"); }
+        }).start();
+        return true;
+    }
+
+    private void refreshToken() {
+        SharedPreferences p = prefs();
+        String rt = p.getString("refresh", "");
+        if (rt.isEmpty()) { authError("signedout"); return; }
+        try {
+            JSONObject j = post("grant_type=refresh_token&refresh_token=" + enc(rt) + "&client_id=" + enc(p.getString("clientId", "")));
+            if ("invalid_grant".equals(j.optString("error"))) p.edit().remove("refresh").apply(); // Zugriff wurde entzogen: neu anmelden
+            deliver(j);
+        } catch (Exception e) { authError("network"); }
+    }
+
+    private void deliver(JSONObject j) throws Exception {
+        if (!j.has("access_token")) { authError(j.optString("error", "token")); return; }
+        JSONObject o = new JSONObject(); o.put("access_token", j.getString("access_token")); o.put("expires_in", j.optInt("expires_in", 3600));
+        authResult(o.toString());
+    }
+
+    private static String enc(String s) throws Exception { return URLEncoder.encode(s, "UTF-8"); }
+
+    private static JSONObject post(String body) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(TOKEN_URL).openConnection();
+        c.setRequestMethod("POST"); c.setDoOutput(true); c.setConnectTimeout(15000); c.setReadTimeout(15000);
+        c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+        try (OutputStream o = c.getOutputStream()) { o.write(body.getBytes("UTF-8")); }
+        InputStream in = c.getResponseCode() < 400 ? c.getInputStream() : c.getErrorStream();
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[4096]; int n;
+        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+        in.close();
+        return new JSONObject(bo.toString("UTF-8"));
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); handleAuthIntent(intent); }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -155,6 +286,16 @@ public class MainActivity extends Activity {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = cb;
                 try {
+                    if (p.isCaptureEnabled()) { // "Foto": Kamera oeffnen, Bild landet im eigenen Zwischenspeicher
+                        File dir = new File(getCacheDir(), "share"); dir.mkdirs();
+                        captureUri = ShareProvider.uriFor(new File(dir, "foto-" + System.currentTimeMillis() + ".jpg"));
+                        Intent c = new Intent(MediaStore.ACTION_IMAGE_CAPTURE); c.putExtra(MediaStore.EXTRA_OUTPUT, captureUri);
+                        c.setClipData(ClipData.newRawUri("Foto", captureUri));
+                        c.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivityForResult(c, REQ_FILE);
+                        return true;
+                    }
+                    captureUri = null;
                     Intent i = p.createIntent();
                     if (p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                     startActivityForResult(i, REQ_FILE);
@@ -177,6 +318,7 @@ public class MainActivity extends Activity {
 
         setContentView(web);
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(APP_URL);
+        handleAuthIntent(getIntent());
     }
 
     @Override
@@ -187,13 +329,14 @@ public class MainActivity extends Activity {
         super.onActivityResult(req, result, data);
         if (req != REQ_FILE || fileCallback == null) return;
         Uri[] uris = null;
-        if (result == RESULT_OK && data != null) {
+        if (result == RESULT_OK && captureUri != null) uris = new Uri[] {captureUri};
+        else if (result == RESULT_OK && data != null) {
             if (data.getClipData() != null) {
                 uris = new Uri[data.getClipData().getItemCount()];
                 for (int i = 0; i < uris.length; i++) uris[i] = data.getClipData().getItemAt(i).getUri();
             } else if (data.getData() != null) uris = new Uri[] {data.getData()};
         }
-        fileCallback.onReceiveValue(uris); fileCallback = null;
+        fileCallback.onReceiveValue(uris); fileCallback = null; captureUri = null;
     }
 
     @Override

@@ -1532,9 +1532,21 @@ async function makeThumb(n) {
 /* ================= Google-Anmeldung ================= */
 const CLIENT_ID = "20846939388-d280celgguf2otibgko9e6s41d4gv4tn.apps.googleusercontent.com";
 const SCOPES = "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/tasks";
+const ANDROID_CLIENT_ID = ""; // OAuth-Client vom Typ „Android“ (Paket de.imh.notizbuch) – für die Anmeldung in der Android-Hülle
 const Auth = {
   tok: null, exp: 0, email: localStorage.getItem("imh:email") || "", client: null, pend: [], ready: null, needsTap: false,
   load() {
+    if (Native) { // Android-Hülle: Anmeldung über das Browser-Fenster des Systems, die Hülle liefert die Zugangsdaten
+      if (!this.client) {
+        this.client = { requestAccessToken: (o) => { if (o && o.prompt === "" && !o.interactive && !o.scope) Native.refresh(); else Native.signIn(ANDROID_CLIENT_ID, (o && o.scope) || SCOPES, (o && o.login_hint) || "", (o && o.prompt) || ""); } };
+        window.__imhAuth = (r) => {
+          if (!r || r.error) return this._fail(r || {});
+          const waiting = this.pend.length; this._done(r);
+          if (!waiting && !this.email) this._afterSignIn().catch(() => {}); // App wurde während der Anmeldung neu gestartet
+        };
+      }
+      return Promise.resolve();
+    }
     if (!this.ready) this.ready = new Promise((res, rej) => {
       if (window.google?.accounts?.oauth2) return res();
       const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true;
@@ -1566,22 +1578,24 @@ const Auth = {
     return this._request({ prompt: "", login_hint: this.email }, 20000);
   },
   // Muss direkt aus einem Tippen heraus aufgerufen werden (sonst blockiert der Browser das Anmeldefenster)
+  async _afterSignIn() {
+    const about = await Drive.json("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)");
+    const email = about.user?.emailAddress || "";
+    if (this.email && email && this.email !== email) await Sync.resetForAccount();
+    this.email = email; localStorage.setItem("imh:email", email); localStorage.setItem("imh:welcomed", "1");
+    $(".scrim.welcome")?.remove();
+    Sync.refreshUi(); Sync.run();
+  },
   signIn(choose) {
-    if (Native) { toastLib("Die Google-Anmeldung in der Android-App folgt noch. Notizen werden vorerst nur auf diesem Gerät gespeichert."); return; }
+    if (Native && !ANDROID_CLIENT_ID) { toastLib("Die Google-Anmeldung in der Android-App wird noch eingerichtet. Notizen werden vorerst nur auf diesem Gerät gespeichert."); return; }
+    if (Native) this.load();
     if (!this.client) { this.load().then(() => toastLib("Bitte noch einmal auf „Anmelden“ tippen.")).catch(() => toastLib("Keine Verbindung zu Google. Bitte Internet prüfen.")); return; }
     this.needsTap = false;
-    this._request({ prompt: choose || !this.email ? "select_account" : "", login_hint: choose ? undefined : this.email || undefined }, 180000)
-      .then(async () => {
-        const about = await Drive.json("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)");
-        const email = about.user?.emailAddress || "";
-        if (this.email && email && this.email !== email) await Sync.resetForAccount();
-        this.email = email; localStorage.setItem("imh:email", email); localStorage.setItem("imh:welcomed", "1");
-        $(".scrim.welcome")?.remove();
-        Sync.refreshUi(); Sync.run();
-      }).catch((e) => { if (e?.detail !== "popup_closed") toastLib("Anmeldung nicht abgeschlossen."); Sync.refreshUi(); });
+    this._request({ prompt: choose || !this.email ? "select_account" : "", login_hint: choose ? undefined : this.email || undefined, interactive: true }, 180000)
+      .then(() => this._afterSignIn()).catch((e) => { if (e?.detail !== "popup_closed") toastLib("Anmeldung nicht abgeschlossen."); Sync.refreshUi(); });
   },
   signOut() {
-    try { if (this.tok) google.accounts.oauth2.revoke(this.tok, () => {}); } catch {}
+    try { if (Native) Native.signOut(); else if (this.tok) google.accounts.oauth2.revoke(this.tok, () => {}); } catch {}
     this.tok = null; this.exp = 0; this.email = ""; localStorage.removeItem("imh:email"); Sync.refreshUi();
   },
 };
@@ -2480,6 +2494,17 @@ async function notePdfPages(id, say) {
     return { out, rec };
 }
 
+// Android-Hülle: Datei an den Teilen-Dialog des Systems übergeben (die Web-Ansicht kann das nicht selbst)
+async function nativeShare(blob, name, title) {
+  const u8 = new Uint8Array(await blob.arrayBuffer());
+  if (!Native.fileBegin(name, blob.type || "application/octet-stream")) throw new Error("share");
+  for (let o = 0; o < u8.length; o += 300000) { // in Stücken, als Base64
+    let bin = ""; const part = u8.subarray(o, o + 300000);
+    for (let i = 0; i < part.length; i += 30000) bin += String.fromCharCode.apply(null, part.subarray(i, i + 30000));
+    if (!Native.fileChunk(btoa(bin))) throw new Error("share");
+  }
+  if (!Native.fileShare(title || name)) throw new Error("share");
+}
 /* ================= Unterschrift mit Stempel & versiegeltes PDF ================= */
 const hexOf = (u8) => { let h = ""; for (const b of u8) h += b.toString(16).padStart(2, "0"); return h; };
 const sha256 = async (data) => new Uint8Array(await crypto.subtle.digest("SHA-256", data));
@@ -2615,7 +2640,7 @@ async function exportSealedPdf(id) {
       } catch {}
     }
     if (state.view === "edit") hideToast();
-    const canShare = navigator.canShare && navigator.canShare({ files: [file] });
+    const canShare = !!Native || (navigator.canShare && navigator.canShare({ files: [file] }));
     const line = (k, v) => el("p", { style: "margin:0;font-size:.86rem" }, el("b", { text: k + ": " }), v);
     const sheet = el("div", { class: "sheet" }, el("h2", { text: "Versiegeltes PDF" }),
       line("Zeitstempel", tsa ? "unabhängig bestätigt von " + new URL(tsa).hostname + " (im PDF eingebettet)" : "kein Zeitstempeldienst erreichbar – Zeitangaben stammen vom Gerät"),
@@ -2625,7 +2650,8 @@ async function exportSealedPdf(id) {
       line("Prüfwert der Datei (SHA-256)", el("span", { style: "font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.74rem;word-break:break-all;user-select:text;-webkit-user-select:text", text: fileHash })),
       el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }),
         el("button", { type: "button", class: "btn primary", text: canShare ? "Teilen" : "Herunterladen", onclick: async () => {
-          if (canShare) { try { await navigator.share({ files: [file], title: rec.title }); } catch (e) { if (e && e.name !== "AbortError") toast("Teilen hat nicht geklappt.", 3000); } }
+          if (Native) { try { await nativeShare(blob, name, rec.title); } catch { toast("Teilen hat nicht geklappt.", 3000); } }
+          else if (canShare) { try { await navigator.share({ files: [file], title: rec.title }); } catch (e) { if (e && e.name !== "AbortError") toast("Teilen hat nicht geklappt.", 3000); } }
           else { const a = el("a", { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); }
         } })));
     const scrim = el("div", { class: "scrim" }, sheet); document.body.append(scrim);
@@ -2637,7 +2663,8 @@ async function exportNotePdf(id) {
   try {
     const r = await notePdfFile(id, say); if (!r) return;
     const { file, blob, name, rec } = r;
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    if (Native) { say("PDF fertig – bitte Ziel wählen (z. B. Gmail oder Drive).", 3000); await nativeShare(blob, name, rec.title); }
+    else if (navigator.canShare && navigator.canShare({ files: [file] })) {
       say("PDF fertig – bitte Ziel wählen (z. B. Gmail oder Drive).", 3000);
       try { await navigator.share({ files: [file], title: rec.title }); } catch (e) { if (e && e.name !== "AbortError") throw e; }
     } else {
