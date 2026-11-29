@@ -1411,7 +1411,7 @@ const state = {
   tool: "pen", penColor: "#1b1f24", penSize: 2.6, penType: 0, penDash: 0, penStraight: false, todoBox: true, photoStamp: true, hlColor: "#ffd400", hlSize: 18, textSize: 1, penOnly: null,
   barMin: false, textHw: false, measureMode: "d", eraserMode: "stroke", eraserSize: 4, eraserHlOnly: false, selMode: "lasso", selPartial: true, tpl: "grid", paper: "#fffdf9",
 };
-const PREF_KEYS = ["barMin", "textHw", "measureMode", "penColor", "penSize", "penType", "penDash", "penStraight", "todoBox", "photoStamp", "hlColor", "hlSize", "textSize", "penOnly", "folder", "eraserMode", "eraserSize", "eraserHlOnly", "selMode", "selPartial", "tpl", "paper"];
+const PREF_KEYS = ["barMin", "textHw", "measureMode", "penColor", "penSize", "penType", "penDash", "penStraight", "todoBox", "photoStamp", "signName", "signGeo", "hlColor", "hlSize", "textSize", "penOnly", "folder", "eraserMode", "eraserSize", "eraserHlOnly", "selMode", "selPartial", "tpl", "paper"];
 let penOnlyAuto = true;
 try {
   const pref = JSON.parse(localStorage.getItem("karo:prefs") || "{}");
@@ -2424,28 +2424,42 @@ function renderDialog() {
 }
 
 /* ================= PDF-Export ================= */
-async function buildPdf(pages) { // pages: [{jpeg: Uint8Array, w, h (px), pw, ph (pt)}]
+const SEAL_LEN = 16384; // reservierter Platz (Bytes) für den Zeitstempel im PDF
+async function buildPdf(pages, seal) { // pages: [{jpeg: Uint8Array, w, h (px), pw, ph (pt)}]; seal: Platz für Dokument-Zeitstempel (RFC 3161) vorsehen
   const enc = new TextEncoder(), parts = [], offs = [];
   let len = 0; const push = (x) => { const b = typeof x === "string" ? enc.encode(x) : x; parts.push(b); len += b.length; };
   const obj = (n, body) => { offs[n] = len; push(`${n} 0 obj\n`); body(); push("\nendobj\n"); };
-  push("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+  push(seal ? "%PDF-1.7\n%\xE2\xE3\xCF\xD3\n" : "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
   const n = pages.length, kids = pages.map((_, i) => `${3 + i * 3} 0 R`).join(" ");
-  obj(1, () => push("<< /Type /Catalog /Pages 2 0 R >>"));
+  const fo = 3 + n * 3, so = fo + 1; let brAt = 0, cAt = 0; // Signaturfeld und Zeitstempel-Objekt
+  obj(1, () => push(`<< /Type /Catalog /Pages 2 0 R${seal ? ` /AcroForm << /Fields [${fo} 0 R] /SigFlags 3 >> /Extensions << /ESIC << /BaseVersion /1.7 /ExtensionLevel 5 >> >>` : ""} >>`));
   obj(2, () => push(`<< /Type /Pages /Kids [${kids}] /Count ${n} >>`));
   pages.forEach((p, i) => {
     const po = 3 + i * 3, co = po + 1, io = po + 2;
     const cs = `q ${p.pw.toFixed(2)} 0 0 ${p.ph.toFixed(2)} 0 0 cm /Im0 Do Q`;
-    obj(po, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${p.pw.toFixed(2)} ${p.ph.toFixed(2)}] /Resources << /XObject << /Im0 ${io} 0 R >> >> /Contents ${co} 0 R >>`));
+    obj(po, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${p.pw.toFixed(2)} ${p.ph.toFixed(2)}] /Resources << /XObject << /Im0 ${io} 0 R >> >> /Contents ${co} 0 R${seal && i === 0 ? ` /Annots [${fo} 0 R]` : ""} >>`));
     obj(co, () => { push(`<< /Length ${cs.length} >>\nstream\n`); push(cs); push("\nendstream"); });
     obj(io, () => { push(`<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpeg.length} >>\nstream\n`); push(p.jpeg); push("\nendstream"); });
   });
-  const xref = len, total = 3 + n * 3;
+  if (seal) {
+    obj(fo, () => push(`<< /Type /Annot /Subtype /Widget /FT /Sig /T (Zeitstempel) /Rect [0 0 0 0] /F 132 /P 3 0 R /V ${so} 0 R >>`));
+    obj(so, () => { push("<< /Type /DocTimeStamp /Filter /Adobe.PPKLite /SubFilter /ETSI.RFC3161 /ByteRange [0 "); brAt = len; push("0000000000 0000000000 0000000000] /Contents "); cAt = len; push("<" + "0".repeat(SEAL_LEN * 2) + "> >>"); });
+  }
+  const xref = len, total = 3 + n * 3 + (seal ? 2 : 0);
   push(`xref\n0 ${total}\n0000000000 65535 f \n`);
   for (let i = 1; i < total; i++) push(String(offs[i]).padStart(10, "0") + " 00000 n \n");
   push(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
-  return new Blob(parts, { type: "application/pdf" });
+  const blob = new Blob(parts, { type: "application/pdf" });
+  if (seal) blob.seal = { brAt, cAt };
+  return blob;
 }
 async function notePdfFile(id, say) {
+    const r = await notePdfPages(id, say); if (!r) return null;
+    const blob = await buildPdf(r.out), rec = r.rec;
+    const name = (rec.title || "Notiz").replace(/[\\/:*?"<>|]/g, "-") + ".pdf";
+    return { file: new File([blob], name, { type: "application/pdf" }), blob, name, rec };
+}
+async function notePdfPages(id, say) {
     await IMH_LOGO_READY;
     if (state.note && state.note.id === id && state.note.ver !== state.note.savedVer) await saveNote(state.note);
     const rec = await Store.get("notes", id); if (!rec) return null;
@@ -2461,9 +2475,130 @@ async function notePdfFile(id, say) {
       c.width = c.height = 1;
       out.push({ jpeg, w: W, h: H, pw: 595.28, ph: 595.28 * pg.h / PW });
     }
-    const blob = await buildPdf(out);
-    const name = (rec.title || "Notiz").replace(/[\\/:*?"<>|]/g, "-") + ".pdf";
-    return { file: new File([blob], name, { type: "application/pdf" }), blob, name, rec };
+    return { out, rec };
+}
+
+/* ================= Unterschrift mit Stempel & versiegeltes PDF ================= */
+const hexOf = (u8) => { let h = ""; for (const b of u8) h += b.toString(16).padStart(2, "0"); return h; };
+const sha256 = async (data) => new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+const SIGN_RE = /^Unterschrieben von /;
+// Stempel unter die Unterschrift setzen: Name, Datum, Uhrzeit, Ort, Beleg-Nummer
+function openSignStamp() {
+  const n = state.note; if (!n) return;
+  const inp = el("input", { value: state.signName || "", autocomplete: "name", placeholder: "Vor- und Nachname", "aria-label": "Name" });
+  const geoBox = el("input", { type: "checkbox", class: "sw-toggle", checked: state.signGeo !== false });
+  const btn = el("button", { class: "btn primary", text: "Stempel setzen" });
+  const done = async () => {
+    const name = inp.value.trim(); if (!name) { inp.focus(); return; }
+    state.signName = name; state.signGeo = geoBox.checked; savePrefs();
+    btn.disabled = true; btn.textContent = geoBox.checked ? "Ort wird ermittelt …" : "…";
+    const geo = geoBox.checked ? await getGeo() : null, now = Date.now();
+    scrim.remove();
+    const pg = n.pages[E.currentPageIndex()], z = 11, w = 330;
+    const x = clamp(E.ox + E.W / 2 / E.z - w / 2, 12, PW - w - 12), y = clamp(E.oy + E.H * 0.62 / E.z - pg.y, 12, pg.h - z * 5);
+    const beleg = uid().replace(/[^a-z0-9]/gi, "").slice(-8).toUpperCase();
+    const it = { t: 2, x, y, w, z, c: "#1f3f6e", hw: false, txt: `Unterschrieben von ${name}\n${fmtStamp(now)} Uhr${geo ? " · " + fmtGeo(geo) : ""}\nBeleg ${beleg}` };
+    pg.items.push(it); pushOp({ page: pg.id, removed: [], added: [it] }); markDirty(pg); E.requestDraw();
+    toast(geoBox.checked && !geo ? "Stempel gesetzt (Ort nicht verfügbar) – bitte darüber unterschreiben." : "Stempel gesetzt – bitte darüber unterschreiben.", 3500);
+  };
+  const sheet = el("form", { class: "sheet", onsubmit: (e) => { e.preventDefault(); done(); } }, el("h2", { text: "Unterschrift mit Stempel" }),
+    el("label", {}, "Name", inp), el("label", { class: "prow" }, el("span", { text: "Ort (GPS) aufnehmen" }), geoBox),
+    el("p", { class: "hint", style: "margin:0;font-size:.82rem;color:var(--muted)", text: "Setzt Name, Datum, Uhrzeit und Ort auf die Seite. Danach mit dem Stift darüber unterschreiben und die Notiz als versiegeltes PDF ausgeben." }),
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), btn));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim); if (!inp.value) setTimeout(() => inp.focus(), 60);
+}
+// Unabhängiger Zeitstempel (RFC 3161): Dienst bestätigt Prüfwert + Zeit mit seiner Signatur
+const TSA_URLS = ["https://freetsa.org/tsr", "https://timestamp.digicert.com", "https://timestamp.sectigo.com", "https://rfc3161.ai.moda"];
+async function tsaToken(url, hash) {
+  const alg = [0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00]; // SHA-256
+  const nonce = crypto.getRandomValues(new Uint8Array(8)); nonce[0] = (nonce[0] & 0x7f) || 1;
+  const body = [0x02, 0x01, 0x01, 0x30, alg.length + 34, ...alg, 0x04, 0x20, ...hash, 0x02, 0x08, ...nonce, 0x01, 0x01, 0xff];
+  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/timestamp-query" }, body: new Uint8Array([0x30, body.length, ...body]), signal: ctl.signal });
+    if (!r.ok) throw new Error("http");
+    const d = new Uint8Array(await r.arrayBuffer());
+    const tlv = (o) => { let len = d[o + 1], h = 2; if (len & 0x80) { const k = len & 0x7f; len = 0; for (let i = 0; i < k; i++) len = len * 256 + d[o + 2 + i]; h = 2 + k; } return { tag: d[o], h, len, end: o + h + len }; };
+    const outer = tlv(0), st = tlv(outer.h), si = tlv(outer.h + st.h); // Antwort { Status { Zahl … }, Zeitstempel }
+    if (outer.tag !== 0x30 || st.tag !== 0x30 || si.tag !== 2 || d[outer.h + st.h + si.h + si.len - 1] > 1 || st.end >= outer.end) throw new Error("status");
+    return d.slice(st.end, tlv(st.end).end);
+  } finally { clearTimeout(to); }
+}
+async function tsaProbe() { // welcher Dienst ist von diesem Gerät aus erreichbar?
+  const h = await sha256(crypto.getRandomValues(new Uint8Array(32)));
+  for (const u of TSA_URLS) { try { await tsaToken(u, h); return u; } catch {} }
+  return null;
+}
+function protocolPage(info) {
+  const W = 1654, H = Math.round(W * 297 / 210), c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+  let y = 190; const X = 150, F = (px, wt = 500, mono) => { g.font = `${wt} ${px}px ${mono ? "ui-monospace, Menlo, Consolas, monospace" : "Manrope, system-ui, sans-serif"}`; };
+  g.fillStyle = "#1f3f6e"; F(54, 700); g.fillText("Signaturprotokoll", X, y); y += 26; g.fillRect(X, y, W - 2 * X, 3); y += 80;
+  const row = (k, v, mono) => { g.fillStyle = "#6b7280"; F(27, 600); g.fillText(k, X, y); g.fillStyle = "#111827"; F(mono ? 26 : 30, 500, mono); for (const ln of [].concat(v)) { g.fillText(ln, X + 420, y, W - 2 * X - 420); y += 42; } y += 22; };
+  row("Dokument", info.title); row("Seiten", String(info.pages));
+  row("Versiegelt am", fmtStamp(info.time) + " Uhr (Zeit des Geräts)");
+  row("Versiegelt von", [info.name, info.email].filter(Boolean).join(" · ") || "—");
+  row("Ort", info.geo ? fmtGeo(info.geo) + " (GPS des Geräts)" : "nicht erfasst");
+  row("Unterschriften", info.signs.length ? info.signs : "kein Unterschriftsstempel im Dokument");
+  row("Prüfwert der Seiten", [info.hash.slice(0, 32), info.hash.slice(32)], true);
+  row("Zeitstempel", info.tsa ? ["Unabhängiger Zeitstempel (RFC 3161) eingebettet,", "ausgestellt von " + new URL(info.tsa).hostname + ".", "Prüfbar im PDF-Programm unter „Signaturen“."] : ["Kein unabhängiger Zeitstempeldienst erreichbar.", "Alle Zeitangaben stammen vom Gerät."]);
+  y += 30; g.fillStyle = "#6b7280"; F(24);
+  for (const ln of ["Der Prüfwert (SHA-256) ist aus dem Bildinhalt aller Seiten berechnet. Jede nachträgliche Änderung", "einer Seite ergibt einen anderen Prüfwert. Einfache elektronische Signatur im Sinne der", "eIDAS-Verordnung – keine qualifizierte elektronische Signatur.", "Erstellt mit IMH Notizbuch."]) { g.fillText(ln, X, y); y += 36; }
+  return c;
+}
+async function exportSealedPdf(id) {
+  const say = state.view === "edit" ? (t, ms) => toast(t, ms) : (t) => toastLib(t);
+  try {
+    const r = await notePdfPages(id, say); if (!r) return;
+    const { out, rec } = r, now = Date.now();
+    say("PDF wird versiegelt …");
+    const [geo, tsa0] = await Promise.all([state.signGeo !== false ? getGeo() : null, navigator.onLine === false ? null : tsaProbe()]);
+    let all = 0; for (const p of out) all += p.jpeg.length; const cat = new Uint8Array(all); { let o = 0; for (const p of out) { cat.set(p.jpeg, o); o += p.jpeg.length; } }
+    const hash = hexOf(await sha256(cat));
+    const signs = []; for (const p of rec.pages) for (const x of p.items || []) { const it = x[0] === "T" ? decodeItem(x) : null; if (it && SIGN_RE.test(it.txt || "")) signs.push(it.txt.replace(/\n/g, " · ").replace(SIGN_RE, "")); }
+    let tsa = tsa0, bytes = null;
+    for (let pass = 0; pass < 2 && !bytes; pass++) {
+      const pc = protocolPage({ title: rec.title || "Notiz", pages: out.length, time: now, name: state.signName || "", email: Auth.email || "", geo, signs, hash, tsa });
+      const pj = new Uint8Array(await (await canvasBlob(pc, "image/jpeg", 0.9)).arrayBuffer());
+      const blob = await buildPdf([...out, { jpeg: pj, w: pc.width, h: pc.height, pw: 595.28, ph: 841.89 }], !!tsa);
+      const b = new Uint8Array(await blob.arrayBuffer());
+      if (!tsa) { bytes = b; break; }
+      try { // Prüfwert über die Datei ohne den reservierten Platz bilden, vom Dienst bestätigen lassen, Bestätigung einsetzen
+        const a = blob.seal.cAt, e = a + SEAL_LEN * 2 + 2, pad = (v) => String(v).padStart(10, "0");
+        b.set(new TextEncoder().encode(`${pad(a)} ${pad(e)} ${pad(b.length - e)}`), blob.seal.brAt);
+        const part = new Uint8Array(a + b.length - e); part.set(b.subarray(0, a)); part.set(b.subarray(e), a);
+        const tok = await tsaToken(tsa, await sha256(part)); if (tok.length > SEAL_LEN) throw new Error("size");
+        b.set(new TextEncoder().encode(hexOf(tok)), a + 1); bytes = b;
+      } catch { tsa = null; } // Dienst doch nicht erreichbar: ohne Zeitstempel neu aufbauen
+    }
+    const fileHash = hexOf(await sha256(bytes));
+    const name = (rec.title || "Notiz").replace(/[\\/:*?"<>|]/g, "-") + " (versiegelt).pdf";
+    const blob = new Blob([bytes], { type: "application/pdf" }), file = new File([blob], name, { type: "application/pdf" });
+    let drive = null; // Kopie in Google Drive: Google hält Eingangszeit und Prüfwert unabhängig vom Gerät fest
+    if (Auth.email && navigator.onLine !== false) {
+      try {
+        say("Kopie wird in Google Drive abgelegt …");
+        const ids = await Sync.ensureFolders(), folder = await Drive.folder("Versiegelt", ids.root);
+        const f = await Drive.create({ name, parents: [folder], mimeType: "application/pdf", description: `Versiegelt ${fmtStamp(now)} · SHA-256 ${fileHash}`, appProperties: { imhSealed: "1", sha256: fileHash } }, blob, "application/pdf");
+        drive = await Drive.json(`${DRIVE}/files/${f.id}?fields=createdTime,sha256Checksum&supportsAllDrives=true`);
+      } catch {}
+    }
+    if (state.view === "edit") hideToast();
+    const canShare = navigator.canShare && navigator.canShare({ files: [file] });
+    const line = (k, v) => el("p", { style: "margin:0;font-size:.86rem" }, el("b", { text: k + ": " }), v);
+    const sheet = el("div", { class: "sheet" }, el("h2", { text: "Versiegeltes PDF" }),
+      line("Zeitstempel", tsa ? "unabhängig bestätigt von " + new URL(tsa).hostname + " (im PDF eingebettet)" : "kein Zeitstempeldienst erreichbar – Zeitangaben stammen vom Gerät"),
+      line("Kopie in Google Drive", drive ? `abgelegt im Ordner „Versiegelt“, Eingang bei Google ${fmtStamp(Date.parse(drive.createdTime))} Uhr${drive.sha256Checksum && drive.sha256Checksum !== fileHash ? " (Prüfwert weicht ab!)" : ""}` : "nicht abgelegt"),
+      line("Prüfwert der Datei (SHA-256)", el("span", { style: "font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.74rem;word-break:break-all;user-select:text;-webkit-user-select:text", text: fileHash })),
+      el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }),
+        el("button", { type: "button", class: "btn primary", text: canShare ? "Teilen" : "Herunterladen", onclick: async () => {
+          if (canShare) { try { await navigator.share({ files: [file], title: rec.title }); } catch (e) { if (e && e.name !== "AbortError") toast("Teilen hat nicht geklappt.", 3000); } }
+          else { const a = el("a", { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); }
+        } })));
+    const scrim = el("div", { class: "scrim" }, sheet); document.body.append(scrim);
+    return { bytes, tsa, fileHash, drive };
+  } catch (e) { say("Versiegeltes PDF konnte nicht erstellt werden.", 5000); }
 }
 async function exportNotePdf(id) {
   const say = state.view === "edit" ? (t, ms) => toast(t, ms) : (t) => toastLib(t);
@@ -3334,6 +3469,9 @@ function toggleInsertMenu(anchor) {
       tile(ICON.camera, "Foto", () => $("#f-camera").click()),
       tile(ICON.image, "Datei", () => $("#f-any").click()),
       tile(DRIVE_ICON, "Drive", () => openDriveDialog("edit"))),
+    sec("Unterschrift",
+      tile('<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17c2.5-6 4.5-9 6-9s.5 5 2 5 2-3 3.200-3 1 3 2.300 3H21M3 21h18"/></svg>', "Stempel", openSignStamp),
+      tile('<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5.500c0 4.300-2.900 7.600-7 9.500-4.100-1.900-7-5.200-7-9.500V6l7-3z"/><path d="M9 12l2.200 2.200L15.200 10"/></svg>', "Versiegeltes PDF", () => exportSealedPdf(state.note.id))),
     sec("Aufgaben & Team",
       tile(IC.list, "To-dos", openTaskList, open),
       tile(ICON.task, "Google-Aufgabe", () => openTaskDialog({ notes: noteRef() })),
