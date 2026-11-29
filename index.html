@@ -2482,6 +2482,20 @@ async function notePdfPages(id, say) {
 const hexOf = (u8) => { let h = ""; for (const b of u8) h += b.toString(16).padStart(2, "0"); return h; };
 const sha256 = async (data) => new Uint8Array(await crypto.subtle.digest("SHA-256", data));
 const SIGN_RE = /^Unterschrieben von /;
+// Standort für Stempel/Protokoll: erst genau (GPS), sonst grob (WLAN/Mobilfunk); meldet, warum es nicht geklappt hat
+function geoDetail() {
+  if (!navigator.geolocation) return Promise.resolve({ geo: null, why: "Dieses Gerät liefert keinen Standort." });
+  const once = (opts, ms) => new Promise((res) => {
+    const t = setTimeout(() => res({ code: 3 }), ms + 500);
+    navigator.geolocation.getCurrentPosition((p) => { clearTimeout(t); res({ geo: { lat: p.coords.latitude, lon: p.coords.longitude } }); }, (e) => { clearTimeout(t); res({ code: e.code }); }, { ...opts, timeout: ms });
+  });
+  return (async () => {
+    let r = await once({ enableHighAccuracy: true, maximumAge: 60000 }, 9000);
+    if (!r.geo && r.code !== 1) r = await once({ enableHighAccuracy: false, maximumAge: 600000 }, 7000);
+    if (r.geo) return { geo: r.geo, why: "" };
+    return { geo: null, why: r.code === 1 ? "Standort ist für die App nicht freigegeben (Android-Einstellungen › Apps › Berechtigungen › Standort)." : "Standort konnte nicht ermittelt werden (kein GPS-/Netzsignal oder Standort am Gerät aus)." };
+  })();
+}
 // Stempel unter die Unterschrift setzen: Name, Datum, Uhrzeit, Ort, Beleg-Nummer
 function openSignStamp() {
   const n = state.note; if (!n) return;
@@ -2492,14 +2506,14 @@ function openSignStamp() {
     const name = inp.value.trim(); if (!name) { inp.focus(); return; }
     state.signName = name; state.signGeo = geoBox.checked; savePrefs();
     btn.disabled = true; btn.textContent = geoBox.checked ? "Ort wird ermittelt …" : "…";
-    const geo = geoBox.checked ? await getGeo() : null, now = Date.now();
+    const gd = geoBox.checked ? await geoDetail() : { geo: null, why: "" }, geo = gd.geo, now = Date.now();
     scrim.remove();
     const pg = n.pages[E.currentPageIndex()], z = 11, w = 330;
     const x = clamp(E.ox + E.W / 2 / E.z - w / 2, 12, PW - w - 12), y = clamp(E.oy + E.H * 0.62 / E.z - pg.y, 12, pg.h - z * 5);
     const beleg = uid().replace(/[^a-z0-9]/gi, "").slice(-8).toUpperCase();
     const it = { t: 2, x, y, w, z, c: "#1f3f6e", hw: false, txt: `Unterschrieben von ${name}\n${fmtStamp(now)} Uhr${geo ? " · " + fmtGeo(geo) : ""}\nBeleg ${beleg}` };
     pg.items.push(it); pushOp({ page: pg.id, removed: [], added: [it] }); markDirty(pg); E.requestDraw();
-    toast(geoBox.checked && !geo ? "Stempel gesetzt (Ort nicht verfügbar) – bitte darüber unterschreiben." : "Stempel gesetzt – bitte darüber unterschreiben.", 3500);
+    toast(geoBox.checked && !geo ? "Stempel ohne Ort gesetzt: " + gd.why : "Stempel gesetzt – bitte darüber unterschreiben.", geoBox.checked && !geo ? 8000 : 3500);
   };
   const sheet = el("form", { class: "sheet", onsubmit: (e) => { e.preventDefault(); done(); } }, el("h2", { text: "Unterschrift mit Stempel" }),
     el("label", {}, "Name", inp), el("label", { class: "prow" }, el("span", { text: "Ort (GPS) aufnehmen" }), geoBox),
@@ -2563,7 +2577,7 @@ async function exportSealedPdf(id) {
     const r = await notePdfPages(id, say); if (!r) return;
     const { out, rec } = r, now = Date.now();
     say("PDF wird versiegelt …");
-    const [geo, tsa0] = await Promise.all([state.signGeo !== false ? getGeo() : null, navigator.onLine === false ? null : tsaProbe()]);
+    const [gd, tsa0] = await Promise.all([state.signGeo !== false ? geoDetail() : { geo: null, why: "in den Stempel-Einstellungen ausgeschaltet" }, navigator.onLine === false ? null : tsaProbe()]), geo = gd.geo;
     let all = 0; for (const p of out) all += p.jpeg.length; const cat = new Uint8Array(all); { let o = 0; for (const p of out) { cat.set(p.jpeg, o); o += p.jpeg.length; } }
     const hash = hexOf(await sha256(cat));
     const signs = []; for (const p of rec.pages) for (const x of p.items || []) { const it = x[0] === "T" ? decodeItem(x) : null; if (it && SIGN_RE.test(it.txt || "")) signs.push(it.txt.replace(/\n/g, " · ").replace(SIGN_RE, "")); }
@@ -2600,6 +2614,7 @@ async function exportSealedPdf(id) {
     const sheet = el("div", { class: "sheet" }, el("h2", { text: "Versiegeltes PDF" }),
       line("Zeitstempel", tsa ? "unabhängig bestätigt von " + new URL(tsa).hostname + " (im PDF eingebettet)" : "kein Zeitstempeldienst erreichbar – Zeitangaben stammen vom Gerät"),
       tsa && issuers.length ? line("Aussteller laut Zertifikat", issuers.join(" · ")) : null,
+      line("Ort", geo ? fmtGeo(geo) : "nicht erfasst – " + gd.why),
       line("Kopie in Google Drive", drive ? `abgelegt im Ordner „Versiegelt“, Eingang bei Google ${fmtStamp(Date.parse(drive.createdTime))} Uhr${drive.sha256Checksum && drive.sha256Checksum !== fileHash ? " (Prüfwert weicht ab!)" : ""}` : "nicht abgelegt"),
       line("Prüfwert der Datei (SHA-256)", el("span", { style: "font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.74rem;word-break:break-all;user-select:text;-webkit-user-select:text", text: fileHash })),
       el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }),
