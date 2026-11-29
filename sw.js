@@ -1,5 +1,5 @@
 // IMH Notizbuch – Service Worker: App läuft offline, Updates kommen im Hintergrund.
-const VERSION = "2026-11-29-20";
+const VERSION = "2026-11-29-21";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/imh-logo.svg", "vendor/pdfjs/pdf.min.js", "vendor/pdfjs/pdf.worker.min.js"];
 const SHELL_CACHE = "shell-" + VERSION, FONT_CACHE = "fonts-v1";
 

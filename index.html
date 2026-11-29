@@ -4994,9 +4994,9 @@ function attachInput(stage) {
   // Kontakt liegt schon länger still und beginnt erst dann zu wandern: aufliegende Hand, keine Geste
   // Handballen an der gemeldeten Auflagefläche: deutlich größer als eine Fingerkuppe oder länglich
   const palmSize = (e) => { const a = Math.max(e.width || 0, e.height || 0) * (window.devicePixelRatio || 1), b = Math.min(e.width || 0, e.height || 0) * (window.devicePixelRatio || 1); return a >= 13 || (a >= 11 && b > 0 && a / b >= 1.7); };
-  const resting = (t0) => state.penOnly && performance.now() - t0 > 600;
+  const resting = (t0) => !Native && state.penOnly && performance.now() - t0 > 600;
   // Wie weit sich eine Berührung bewegen muss, bevor sie das Blatt bewegt. Im Nur-Stift-Modus deutlich mehr – und noch mehr, wenn eben noch geschrieben wurde.
-  const slop = (base) => !state.penOnly ? base : performance.now() - lastPen < 4000 ? 70 : 40;
+  const slop = (base) => !state.penOnly || Native ? base : performance.now() - lastPen < 4000 ? 70 : 40;
   // Android-Hülle meldet die Stifttaste direkt: kurz im Schweben = Stift ↔ Radierer, gehalten und aufgesetzt = radieren bis zum Loslassen
   if (Native) window.__imhPenButton = (b) => {
     const now = performance.now();
@@ -5191,7 +5191,7 @@ function attachInput(stage) {
         if (!G.armed) { // kleine Wackler zweier Kontakte (aufliegende Hand) zoomen/verschieben nicht
           const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
           const sl = slop(14); if (Math.abs(d - G.d0) <= sl && Math.hypot(cx - G.cx, cy - G.cy) <= sl) return;
-          if (state.penOnly && performance.now() - G.t0 < 90) return; // erst abwarten, ob sich die Berührung als Hand herausstellt
+          if (!Native && state.penOnly && performance.now() - G.t0 < 90) return; // erst abwarten, ob sich die Berührung als Hand herausstellt
           if (resting(G.t0)) { palmCancel(true); return; }
           G.armed = true; G.d0 = d; G.z0 = E.z; G.wx = cx / E.z + E.ox; G.wy = cy / E.z + E.oy;
         }
