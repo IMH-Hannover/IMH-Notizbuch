@@ -4552,7 +4552,7 @@ E.attach = function (stage) {
 };
 E.detach = function () { E.ro?.disconnect(); E.ro = null; cancelAnimationFrame(E.raf); E.raf = 0; E.stage = null; textEd = null; E.sel = null; E.snap = null; E.clearThumbs(); };
 E.fitZoom = () => Math.min((E.W - 24) / PW, 1.25);
-E.minZ = () => E.fitZoom();
+E.minZ = () => E.fitZoom() * 0.5; // bis zur halben Seitenbreite herauszoomen: mehr Überblick
 E.maxZ = () => Math.max(E.fitZoom() * 10, 5);
 E.clearThumbs = () => { for (const pg of E.thumbs) pg.thumb = null; E.thumbs = []; };
 E.resize = function () {
@@ -4705,8 +4705,10 @@ E.zoomAt = function (sx, sy, z) {
   const wx = sx / E.z + E.ox, wy = sy / E.z + E.oy;
   E.z = clamp(z, E.minZ(), E.maxZ());
   E.ox = wx - sx / E.z; E.oy = wy - sy / E.z;
-  E.clamp(); E.requestDraw(true);
+  E.noOver(); E.clamp(); E.requestDraw(true);
 };
+// Zoomen allein zieht nicht über das Blattende hinaus (sonst entstünde dabei ungewollt eine neue Seite)
+E.noOver = () => { E.oy = Math.min(E.oy, Math.max(0, E.totalH + 60 / E.z - E.H / E.z)); };
 E.zoomBy = (f) => E.zoomAt(E.W / 2, E.H / 2, E.z * f);
 E.zoomFit = () => E.zoomAt(E.W / 2, E.H / 2, E.fitZoom());
 E.scrollToPage = function (i) { const n = state.note; const pg = n.pages[i]; if (!pg) return; E.oy = pg.y - 10 / E.z; E.clamp(); E.requestDraw(); };
@@ -4892,8 +4894,10 @@ function attachInput(stage) {
           if (Math.abs(d - G.d0) <= 14 && Math.hypot(cx - G.cx, cy - G.cy) <= 14) return;
           G.armed = true; G.d0 = d; G.z0 = E.z; G.wx = cx / E.z + E.ox; G.wy = cy / E.z + E.oy;
         }
+        const over = E.overscroll() > 0;
         E.z = clamp(G.z0 * Math.hypot(a.x - b.x, a.y - b.y) / G.d0, E.minZ(), E.maxZ());
         E.ox = G.wx - cx / E.z; E.oy = G.wy - cy / E.z;
+        if (!over) E.noOver();
         E.clamp(); E.requestDraw(true); return;
       }
     }
