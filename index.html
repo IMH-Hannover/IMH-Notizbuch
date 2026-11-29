@@ -156,6 +156,7 @@ body{-webkit-touch-callout:none}
 .toggle{display:inline-flex;align-items:center;gap:6px;font-size:.8rem;font-weight:700;color:var(--muted);padding:0 6px;min-height:42px;cursor:pointer;user-select:none;white-space:nowrap;flex:none}
 .toggle input{width:18px;height:18px;accent-color:var(--accent)}
 .stage{flex:1;min-height:0;position:relative;overflow:hidden;background:var(--desk);touch-action:none;user-select:none;-webkit-user-select:none}
+.stage > canvas.livecv{display:none;pointer-events:none;z-index:2;mix-blend-mode:multiply}
 .erasecur{position:absolute;left:0;top:0;border-radius:50%;border:1.5px solid rgba(42,92,143,.85);background:rgba(255,255,255,.35);pointer-events:none;z-index:3;will-change:transform;display:none}
 .pentest{height:150px;border:2px dashed var(--line);border-radius:10px;display:grid;place-items:center;text-align:center;color:var(--muted);font-weight:700;touch-action:none;user-select:none;-webkit-user-select:none}
 .pentest-out{font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;min-height:6.5em;margin:0}
@@ -4647,6 +4648,13 @@ E.draw = function () {
   E.updateChip();
   positionTextEditor();
   positionSelBar();
+  if (E.lcHide) { E.lcHide = false; if (E.lc) E.lc.style.display = "none"; } // fertiger Textmarker-Strich steht jetzt im Blatt
+};
+// Ebene für den gerade gezogenen Textmarker-/Strichel-Strich: nur dieser Strich wird je Bild neu gezeichnet, nicht das ganze Blatt
+E.liveCtx = function () {
+  if (!E.lc || !E.lc.isConnected) { if (!E.stage) return null; E.lc = el("canvas", { class: "livecv" }); E.cv.after(E.lc); E.lctx = E.lc.getContext("2d"); }
+  if (E.lc.width !== E.cv.width || E.lc.height !== E.cv.height) { E.lc.width = E.cv.width; E.lc.height = E.cv.height; }
+  return E.lctx;
 };
 let SHADOW = null;
 function pageShadow(ctx, x, y, w, h) {
@@ -4773,6 +4781,7 @@ function attachInput(stage) {
   const abortLive = () => {
     if (!live) return;
     const L = live; live = null;
+    if (L.kind === "stroke") E.lcHide = true;
     if (L.kind === "erase") finishEraseFor(L);
     E.extra = null; E.selPreviewBox = null; if (!textEd) E.hide = null;
     E.snap = null; E.requestDraw();
@@ -4852,7 +4861,7 @@ function attachInput(stage) {
     if (E.ruler && state.tool !== "shape") { rside = rulerEdgeFor(h.x, h.y + h.pg.y); if (rside != null) { const [wx, wy] = rulerProject(h.x, h.y + h.pg.y, rside); h.x = wx; h.y = wy - h.pg.y; } }
     const st = hl ? { t: 1, c: state.hlColor, w: state.hlSize, p: [h.x, h.y, pressure(e)] } : { t: 0, c: state.penColor, w: state.penSize, pt: state.penType, ds: state.penDash, p: [h.x, h.y, pressure(e)] };
     live = { kind: "stroke", id: e.pointerId, pg: h.pg, st, touch, shape: state.tool === "shape", rside, dc0: E.drawCount };
-    if (hl || st.ds) { live.snap = snapCanvas(); drawLiveHl(live); }
+    if (hl || st.ds) drawLiveHl(live);
     else { const ctx = E.ctx; const [sx, sy] = E.toScreen(h.pg, h.x, h.y); ctx.setTransform(E.dpr, 0, 0, E.dpr, 0, 0); ctx.fillStyle = inkColor(st); ctx.beginPath(); ctx.arc(sx, sy, segW(st.w, st.p[2], st.p[2], E.z, st.pt) / 2, 0, Math.PI * 2); ctx.fill(); }
   });
 
@@ -5046,6 +5055,7 @@ function attachInput(stage) {
     }
     if (!live || e.pointerId !== live.id) return;
     const L = live; live = null;
+    if (L.kind === "stroke") E.lcHide = true;
     if (e.type === "pointercancel" && (L.kind === "stroke" || L.kind === "lasso")) { clearTimeout(L.ht); E.extra = null; E.requestDraw(); return; }
     if (L.kind === "erase") { finishEraseFor(L); return; }
     if (L.kind === "selmove" || L.kind === "selscale" || L.kind === "selsx" || L.kind === "selsy") {
@@ -5127,11 +5137,16 @@ function attachInput(stage) {
   }, { passive: false });
 
   function drawLiveHl(L) {
-    restoreSnap(L.snap);
-    const ctx = E.ctx;
-    const [sx, sy] = E.toScreen(L.pg, 0, 0);
-    ctx.save(); ctx.beginPath(); ctx.rect(sx, sy, PW * E.z, L.pg.h * E.z); ctx.clip(); ctx.translate(sx, sy);
-    drawItem(ctx, L.st, E.z); ctx.restore();
+    if (L.lraf) return;
+    L.lraf = requestAnimationFrame(() => {
+      L.lraf = 0; if (live !== L) return;
+      const ctx = E.liveCtx(); if (!ctx) return;
+      E.lcHide = false; E.lc.style.display = "block";
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, E.lc.width, E.lc.height); ctx.setTransform(E.dpr, 0, 0, E.dpr, 0, 0);
+      const [sx, sy] = E.toScreen(L.pg, 0, 0);
+      ctx.save(); ctx.beginPath(); ctx.rect(sx, sy, PW * E.z, L.pg.h * E.z); ctx.clip(); ctx.translate(sx, sy);
+      drawItem(ctx, L.st, E.z); ctx.restore();
+    });
   }
 }
 function selHit(x, y) {
