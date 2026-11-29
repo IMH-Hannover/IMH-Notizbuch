@@ -1411,7 +1411,7 @@ const state = {
   tool: "pen", penColor: "#1b1f24", penSize: 2.6, penType: 0, penDash: 0, penStraight: false, todoBox: true, photoStamp: true, hlColor: "#ffd400", hlSize: 18, textSize: 1, penOnly: null,
   barMin: false, textHw: false, measureMode: "d", eraserMode: "stroke", eraserSize: 4, eraserHlOnly: false, selMode: "lasso", selPartial: true, tpl: "grid", paper: "#fffdf9",
 };
-const PREF_KEYS = ["barMin", "textHw", "measureMode", "penColor", "penSize", "penType", "penDash", "penStraight", "todoBox", "photoStamp", "signName", "signGeo", "twoFinger", "hlColor", "hlSize", "textSize", "penOnly", "folder", "eraserMode", "eraserSize", "eraserHlOnly", "selMode", "selPartial", "tpl", "paper"];
+const PREF_KEYS = ["barMin", "textHw", "measureMode", "penColor", "penSize", "penType", "penDash", "penStraight", "todoBox", "photoStamp", "signName", "signGeo", "hlColor", "hlSize", "textSize", "penOnly", "folder", "eraserMode", "eraserSize", "eraserHlOnly", "selMode", "selPartial", "tpl", "paper"];
 let penOnlyAuto = true;
 try {
   const pref = JSON.parse(localStorage.getItem("karo:prefs") || "{}");
@@ -3339,7 +3339,6 @@ function openToolPanel(kind, anchor) {
       pStepper(PEN_RANGE[0], PEN_RANGE[1], 0.1, state.penSize, fmtMM, (w) => { state.penSize = w; upd(); }, true), styles,
       pToggle("Linien begradigen", state.penStraight, (v) => { state.penStraight = v; savePrefs(); }),
       pToggle("Gezeichnetes Kästchen ☐ wird To-do", state.todoBox, (v) => { state.todoBox = v; savePrefs(); }),
-      pToggle("Blatt nur mit zwei Fingern verschieben", state.twoFinger === true, (v) => { state.twoFinger = v; savePrefs(); }),
       pColors(PEN_PAL, state.penColor, (c) => { state.penColor = c; upd(); }));
   } else if (kind === "hl") {
     const prev = penPreview("hl"), upd = () => { prev.redraw(); syncToolbar(); savePrefs(); };
@@ -5077,7 +5076,7 @@ function attachInput(stage) {
       }
       if (!live && (state.tool === "select" || state.tool === "shape") && E.sel) { const k = selHit(x, y); if (k) { live = { kind: k, id: e.pointerId, x0: x, y0: y, moved: false, touch: true }; return; } }
       if (!live && E.ruler) { const k = rulerHit(x, y); if (k) { live = { kind: "ruler", mode: k === "rot" ? "rot" : "move", id: e.pointerId, x0: x, y0: y, r0: { ...E.ruler }, touch: true }; return; } }
-      if (state.penOnly || live) { startPan(e.pointerId, x, y); if (state.penOnly && state.twoFinger === true) G.noPan = true; return; }
+      if (state.penOnly || live) { startPan(e.pointerId, x, y); return; }
     } else if (e.pointerType === "mouse" && e.button === 1) { startPan(e.pointerId, x, y); capture(e.pointerId); return; }
     if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2) return;
     if (live) return;
