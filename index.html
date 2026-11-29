@@ -2525,6 +2525,16 @@ async function tsaToken(url, hash) {
     return d.slice(st.end, tlv(st.end).end);
   } finally { clearTimeout(to); }
 }
+// Namen (CN) aus den Zertifikaten im Zeitstempel lesen: wer hat ihn tatsächlich ausgestellt?
+function tsaNames(tok) {
+  const out = [];
+  for (let i = 0; i + 6 < tok.length; i++) {
+    if (tok[i] !== 0x06 || tok[i + 1] !== 0x03 || tok[i + 2] !== 0x55 || tok[i + 3] !== 0x04 || tok[i + 4] !== 0x03) continue;
+    const tag = tok[i + 5], len = tok[i + 6]; if (![0x0c, 0x13, 0x14, 0x16].includes(tag) || len > 127 || i + 7 + len > tok.length) continue;
+    const name = new TextDecoder().decode(tok.subarray(i + 7, i + 7 + len)); if (name && !out.includes(name)) out.push(name);
+  }
+  return out;
+}
 async function tsaProbe() { // welcher Dienst ist von diesem Gerät aus erreichbar?
   const h = await sha256(crypto.getRandomValues(new Uint8Array(32)));
   for (const u of TSA_URLS) { try { await tsaToken(u, h); return u; } catch {} }
@@ -2557,7 +2567,7 @@ async function exportSealedPdf(id) {
     let all = 0; for (const p of out) all += p.jpeg.length; const cat = new Uint8Array(all); { let o = 0; for (const p of out) { cat.set(p.jpeg, o); o += p.jpeg.length; } }
     const hash = hexOf(await sha256(cat));
     const signs = []; for (const p of rec.pages) for (const x of p.items || []) { const it = x[0] === "T" ? decodeItem(x) : null; if (it && SIGN_RE.test(it.txt || "")) signs.push(it.txt.replace(/\n/g, " · ").replace(SIGN_RE, "")); }
-    let tsa = tsa0, bytes = null;
+    let tsa = tsa0, bytes = null, issuers = [];
     for (let pass = 0; pass < 2 && !bytes; pass++) {
       const pc = protocolPage({ title: rec.title || "Notiz", pages: out.length, time: now, name: state.signName || "", email: Auth.email || "", geo, signs, hash, tsa });
       const pj = new Uint8Array(await (await canvasBlob(pc, "image/jpeg", 0.9)).arrayBuffer());
@@ -2569,7 +2579,7 @@ async function exportSealedPdf(id) {
         b.set(new TextEncoder().encode(`${pad(a)} ${pad(e)} ${pad(b.length - e)}`), blob.seal.brAt);
         const part = new Uint8Array(a + b.length - e); part.set(b.subarray(0, a)); part.set(b.subarray(e), a);
         const tok = await tsaToken(tsa, await sha256(part)); if (tok.length > SEAL_LEN) throw new Error("size");
-        b.set(new TextEncoder().encode(hexOf(tok)), a + 1); bytes = b;
+        b.set(new TextEncoder().encode(hexOf(tok)), a + 1); bytes = b; issuers = tsaNames(tok);
       } catch { tsa = null; } // Dienst doch nicht erreichbar: ohne Zeitstempel neu aufbauen
     }
     const fileHash = hexOf(await sha256(bytes));
@@ -2589,6 +2599,7 @@ async function exportSealedPdf(id) {
     const line = (k, v) => el("p", { style: "margin:0;font-size:.86rem" }, el("b", { text: k + ": " }), v);
     const sheet = el("div", { class: "sheet" }, el("h2", { text: "Versiegeltes PDF" }),
       line("Zeitstempel", tsa ? "unabhängig bestätigt von " + new URL(tsa).hostname + " (im PDF eingebettet)" : "kein Zeitstempeldienst erreichbar – Zeitangaben stammen vom Gerät"),
+      tsa && issuers.length ? line("Aussteller laut Zertifikat", issuers.join(" · ")) : null,
       line("Kopie in Google Drive", drive ? `abgelegt im Ordner „Versiegelt“, Eingang bei Google ${fmtStamp(Date.parse(drive.createdTime))} Uhr${drive.sha256Checksum && drive.sha256Checksum !== fileHash ? " (Prüfwert weicht ab!)" : ""}` : "nicht abgelegt"),
       line("Prüfwert der Datei (SHA-256)", el("span", { style: "font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.74rem;word-break:break-all;user-select:text;-webkit-user-select:text", text: fileHash })),
       el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }),
@@ -2597,7 +2608,7 @@ async function exportSealedPdf(id) {
           else { const a = el("a", { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); }
         } })));
     const scrim = el("div", { class: "scrim" }, sheet); document.body.append(scrim);
-    return { bytes, tsa, fileHash, drive };
+    return { bytes, tsa, fileHash, drive, issuers };
   } catch (e) { say("Versiegeltes PDF konnte nicht erstellt werden.", 5000); }
 }
 async function exportNotePdf(id) {
