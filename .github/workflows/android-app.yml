@@ -1,0 +1,32 @@
+name: Android-App
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/app/**'
+      - '.github/workflows/android-app.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: APK bauen
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: bash android/app/build.sh
+      - name: Als Download bereitstellen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete android-app --yes --cleanup-tag || true
+          gh release create android-app android/app/out/imh-notizbuch.apk --prerelease \
+            --title "IMH Notizbuch für Android (Testfassung ${{ github.run_number }})" \
+            --notes "Android-Hülle für das IMH Notizbuch: erkennt den Handballen an der Auflagefläche und meldet die Stifttaste."

@@ -644,6 +644,7 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const c of kids.flat()) if (c != null) n.append(c.nodeType ? c : document.createTextNode(c));
   return n;
 };
+const Native = window.IMHNative || null; // Android-Hülle: meldet Stifttaste, filtert den Handballen
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmtDate = (ms) => { try { return new Date(ms).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
@@ -1566,6 +1567,7 @@ const Auth = {
   },
   // Muss direkt aus einem Tippen heraus aufgerufen werden (sonst blockiert der Browser das Anmeldefenster)
   signIn(choose) {
+    if (Native) { toastLib("Die Google-Anmeldung in der Android-App folgt noch. Notizen werden vorerst nur auf diesem Gerät gespeichert."); return; }
     if (!this.client) { this.load().then(() => toastLib("Bitte noch einmal auf „Anmelden“ tippen.")).catch(() => toastLib("Keine Verbindung zu Google. Bitte Internet prüfen.")); return; }
     this.needsTap = false;
     this._request({ prompt: choose || !this.email ? "select_account" : "", login_hint: choose ? undefined : this.email || undefined }, 180000)
@@ -4995,6 +4997,19 @@ function attachInput(stage) {
   const resting = (t0) => state.penOnly && performance.now() - t0 > 600;
   // Wie weit sich eine Berührung bewegen muss, bevor sie das Blatt bewegt. Im Nur-Stift-Modus deutlich mehr – und noch mehr, wenn eben noch geschrieben wurde.
   const slop = (base) => !state.penOnly ? base : performance.now() - lastPen < 4000 ? 70 : 40;
+  // Android-Hülle meldet die Stifttaste direkt: kurz im Schweben = Stift ↔ Radierer, gehalten und aufgesetzt = radieren bis zum Loslassen
+  if (Native) window.__imhPenButton = (b) => {
+    const now = performance.now();
+    if (b) { if (!barrel.down) { barrel.down = true; barrel.contact = penContact; barrel.t = now; } return; }
+    if (!barrel.down) return;
+    barrel.down = false; barrel.upT = -1e9;
+    if (live && live.kind === "erase" && live.byBarrel) { const L = live; live = null; finishEraseFor(L); return; }
+    if (!barrel.contact && now - barrel.t < 900) {
+      const to = state.tool === "eraser" ? (state.prevTool || "pen") : "eraser";
+      if (to === "eraser") state.prevTool = state.tool;
+      setTool(to); toast(to === "eraser" ? "Radierer an (Stifttaste nochmal: zurück)" : "Stift an", 1600);
+    }
+  };
   const penSeen = (e) => { if (e.pointerType !== "pen") return; penContact = e.type === "pointerdown"; };
   for (const t of ["pointerdown", "pointerup", "pointercancel"]) stage.addEventListener(t, penSeen, true);
   const barrel = { down: false, contact: false, t: 0 }; // Seitentaste des S Pen
@@ -5096,6 +5111,7 @@ function attachInput(stage) {
     const h = E.hit(x, y); if (!h) { if (touch) startPan(e.pointerId, x, y); return; }
     e.preventDefault();
     capture(e.pointerId);
+    if (e.pointerType === "pen" && Native) { try { barrel.down = !!Native.penButton(); } catch {} }
     if (e.pointerType === "pen") { // Taste gehalten und aufgesetzt: radieren, solange der Stift aufliegt
       if (!barrel.down && performance.now() - (barrel.upT || -1e9) < 80) { clearTimeout(barrel.tog); barrel.down = true; }
       if ((e.buttons & 34) || e.button === 2 || e.button === 5) barrel.down = true;
@@ -5104,7 +5120,7 @@ function attachInput(stage) {
     const penMouse = e.pointerType === "mouse" && performance.now() - lastPen < 4000; // Stift mit gedrückter Taste meldet sich als Maus
     if (penMouse) lastPen = performance.now();
     const erasing = penMouse || state.tool === "eraser" || (e.buttons & 32) || (e.buttons & 2) || e.button === 2 || e.button === 5 || (e.pointerType === "pen" && barrel.down);
-    if (erasing) { live = { kind: "erase", id: e.pointerId, pg: h.pg, before: h.pg.items.slice(), touch, bb: e.pointerType === "pen" && state.tool !== "eraser" ? (e.buttons & 34) : 0 }; eraseAt(live, h.x, h.y); eraseCursor(h.pg, h.x, h.y); return; }
+    if (erasing) { live = { kind: "erase", id: e.pointerId, pg: h.pg, before: h.pg.items.slice(), touch, bb: e.pointerType === "pen" && state.tool !== "eraser" ? (e.buttons & 34) : 0, byBarrel: !!Native && e.pointerType === "pen" && barrel.down && state.tool !== "eraser" }; eraseAt(live, h.x, h.y); eraseCursor(h.pg, h.x, h.y); return; }
     if (state.tool === "text") {
       live = { kind: "text", id: e.pointerId, pg: h.pg, item: textAt(h.pg, h.x, h.y), x0: x, y0: y, px: h.x, py: h.y, moved: false, touch };
       return;
@@ -5146,7 +5162,7 @@ function attachInput(stage) {
         if (live) { const [px, py] = E.toPage(live.pg, x, y); eraseAt(live, px, py); eraseCursor(live.pg, px, py); return; }
       }
       if (state.penOnly && touches.size && GS && performance.now() - GS.t < 700) palmCancel(true); // Hand lag zuerst auf, Stift kommt nach
-      const pressed = !!(e.buttons & 35); // Seitentaste: je nach Gerät als 1, 2 oder 32 gemeldet – ohne Kontakt ist jede davon die Taste
+      const pressed = Native ? barrel.down : !!(e.buttons & 35); // Seitentaste: je nach Gerät als 1, 2 oder 32 gemeldet – ohne Kontakt ist jede davon die Taste
       if (pressed && !barrel.down) { barrel.down = true; barrel.contact = false; barrel.t = performance.now(); }
       else if (!pressed && barrel.down) {
         barrel.down = false; barrel.upT = barrel.contact ? -1e9 : performance.now();
