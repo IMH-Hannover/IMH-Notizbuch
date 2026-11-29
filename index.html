@@ -1358,7 +1358,8 @@ function paintPage(ctx, pg, s, o = {}) {
 }
 
 // Tinten-Puffer: nur für sehr volle Seiten, damit Zoomen auch dort flüssig bleibt
-const inkKey = (pg) => pg.items.length + ":" + (pg.items[0] ? encodeCached(pg.items[0]).length : 0) + ":" + (pg.items.length ? encodeCached(pg.items[pg.items.length - 1]) : "");
+const inkIds = new WeakMap(); let inkSeq = 0;
+const inkKey = (pg) => { let h = 7; for (const it of pg.items) { let id = inkIds.get(it); if (!id) inkIds.set(it, id = ++inkSeq); h = (Math.imul(h, 31) + id) | 0; } return pg.items.length + ":" + h; };
 function inkWeight(pg) {
   const k = pg.items.length + ":" + (pg.items[pg.items.length - 1] ? encodeCached(pg.items[pg.items.length - 1]).length : 0);
   if (pg._iw && pg._iw.k === k) return pg._iw.v;
@@ -1731,11 +1732,12 @@ const Sync = {
       const rr = await (await Drive.download(f.id)).json();
       if (!rr || !rr.id || !Array.isArray(rr.pages)) continue;
       if (state.note && state.note.id === nid && state.note.ver !== state.note.savedVer) await saveNote(state.note);
+      await withRecLock(nid, async () => {
       local = await Store.get("notes", nid); // frisch lesen: während des Downloads kann gespeichert worden sein
       if (sp && !(rr.folder && state.folders.has(rr.folder))) rr.folder = spaceFolderId(sp);
       const base = { pages: rr.pages.map((p) => p.id), items: Object.fromEntries(rr.pages.map((p) => [p.id, p.items || []])) };
       let rec;
-      if (!local || !local.dirty) rec = { ...rr, dirty: false, deleted: !!rr.deleted };
+      if (!local || !local.dirty) rec = { ...rr, dirty: false, deleted: !!rr.deleted, ...(local && local.gone ? { gone: local.gone } : {}) };
       else rec = { ...merge3(local, rr, local.drive && local.drive.base), dirty: true, deleted: !!local.deleted };
       rec.drive = { ...(local && local.drive), id: f.id, version: f.version, base, space: sp };
       rec.seen = local?.seen; // was hier schon gesehen wurde
@@ -1746,6 +1748,7 @@ const Sync = {
       if (rec.deleted) state.notes.delete(nid); else state.notes.set(nid, m);
       if (state.note && state.note.id === nid) applyToOpen(rec, local);
       else if (!rec.deleted) { const n = { id: nid, pages: rec.pages.slice(0, 1).map((p) => { const pg = newPage(p); pg.items = (p.items || []).map(decodeItem).filter(Boolean); return pg; }) }; makeThumb(n); }
+      });
     }
     // in Drive gelöschte Notizen dieses Notizbuchs auch hier entfernen (nur wenn hier nichts Ungespeichertes wartet)
     for (const m of await Store.all("meta")) {
@@ -1781,9 +1784,11 @@ const Sync = {
         : await Drive.create({ name: "notiz_" + rec.id + ".json", appProperties: { noteId: rec.id }, description: rec.title, parents: [ids.root], mimeType: "application/json" }, body, "application/json");
       const drive = { ...(rec.drive || {}), id: res.id, version: res.version, space: sp, base: { pages: rec.pages.map((p) => p.id), items: Object.fromEntries(rec.pages.map((p) => [p.id, p.items])) } };
       await this.pushPreviews(ids, { ...rec, drive });
-      const cur = (await Store.get("notes", m.id)) || rec; // erst nach allen Netzwerk-Wartezeiten lesen
-      cur.drive = drive; cur.dirty = cur.updated !== stamp;
-      await Store.put("notes", m.id, cur); const nm = metaOf(cur); await Store.put("meta", m.id, nm); state.notes.set(m.id, nm); this.changed = true;
+      await withRecLock(m.id, async () => {
+        const cur = (await Store.get("notes", m.id)) || rec; // erst nach allen Netzwerk-Wartezeiten lesen
+        cur.drive = drive; cur.dirty = cur.updated !== stamp;
+        await Store.put("notes", m.id, cur); const nm = metaOf(cur); await Store.put("meta", m.id, nm); state.notes.set(m.id, nm); this.changed = true;
+      });
     }
   },
   async pushImage(ids, bg, sp) {
@@ -1958,6 +1963,7 @@ const Sync = {
 // Drei-Wege-Zusammenführung: Striche beider Geräte bleiben erhalten, gelöschte bleiben gelöscht
 function merge3(local, remote, base) {
   base = base || { pages: [], items: {} };
+  const gone = local.gone && Object.keys(local.gone).length ? local.gone : null; // auf diesem Gerät Gelöschtes
   const newer = (local.updated || 0) >= (remote.updated || 0) ? local : remote;
   const lp = new Map(local.pages.map((p) => [p.id, p])), rp = new Map(remote.pages.map((p) => [p.id, p])), bp = new Set(base.pages);
   const order = [...remote.pages.map((p) => p.id), ...local.pages.map((p) => p.id).filter((id) => !rp.has(id))];
@@ -1967,13 +1973,13 @@ function merge3(local, remote, base) {
     if (bp.has(id) && (!L || !R)) continue; // auf einer Seite gelöscht
     const B = new Set(base.items[id] || []), Ls = new Set(L ? L.items : []), Rs = new Set(R ? R.items : []);
     const removedLocally = [...B].filter((s) => !Ls.has(s)), removedSet = new Set(removedLocally);
-    const items = (R ? R.items : []).filter((s) => !removedSet.has(s));
+    const items = (R ? R.items : []).filter((s) => !removedSet.has(s) && !(gone && !Ls.has(s) && gone[hashStr(s)]));
     for (const s of L ? L.items : []) if (!B.has(s) && !Rs.has(s)) items.push(s);
     const metaSrc = (newer === local ? L : R) || L || R;
     pages.push({ ...metaSrc, id, items });
   }
   const au = [...(remote.au || [])]; for (const a of local.au || []) if (!au.some((x) => x.id === a.id)) au.push(a);
-  return { ...remote, au, cust: !!newer.cust, by: newer.by || "", trashed: newer.trashed || 0, title: newer.title, folder: newer.folder, pinned: newer.pinned, updated: Math.max(local.updated || 0, remote.updated || 0), pages };
+  return { ...remote, au, cust: !!newer.cust, by: newer.by || "", trashed: newer.trashed || 0, title: newer.title, folder: newer.folder, pinned: newer.pinned, updated: Math.max(local.updated || 0, remote.updated || 0), pages, ...(local.gone ? { gone: local.gone } : {}) };
 }
 // Änderungen aus Drive in die geöffnete Notiz übernehmen
 function applyToOpen(rec, savedLocal) {
@@ -1981,9 +1987,11 @@ function applyToOpen(rec, savedLocal) {
   if (rec.deleted) { toast("Diese Notiz wurde auf einem anderen Gerät gelöscht.", 6000); return; }
   commitText();
   const before = new Set(); for (const p of n.pages) for (const it of p.items) before.add(encodeCached(it));
-  const unsaved = n.ver !== n.savedVer;
-  if (unsaved) { // seit dem letzten Speichern Gezeichnetes nicht verwerfen
-    const mem = { updated: Date.now(), title: n.title, folder: n.folder, pinned: n.pinned, pages: n.pages.map((p) => ({ ...pageMetaOf(p), id: p.id, items: p.items.map(encodeCached) })) };
+  // weicht die offene Notiz vom zuletzt gelesenen Speicherstand ab (ungespeichert oder gerade erst gespeichert), geht nichts davon verloren – auch Radiertes bleibt weg
+  const memEnc = n.pages.map((p) => p.items.map(encodeCached));
+  const unsaved = n.ver !== n.savedVer || (!!savedLocal && (savedLocal.pages.length !== n.pages.length || savedLocal.pages.some((p, i) => p.id !== n.pages[i].id || (p.items || []).length !== memEnc[i].length || (p.items || []).some((x, k) => x !== memEnc[i][k]))));
+  if (unsaved) {
+    const mem = { updated: Date.now(), title: n.title, folder: n.folder, pinned: n.pinned, gone: savedLocal?.gone, pages: n.pages.map((p) => ({ ...pageMetaOf(p), id: p.id, items: p.items.map(encodeCached) })) };
     const b = savedLocal ? { pages: savedLocal.pages.map((p) => p.id), items: Object.fromEntries(savedLocal.pages.map((p) => [p.id, p.items || []])) } : null;
     rec = merge3(mem, rec, b);
   }
@@ -2903,19 +2911,29 @@ function setStatus(kind, text, n = state.note) {
   if (!n || n !== state.note) return; n.status = kind; n.statusText = text;
   const s = $("#status"); if (s) { s.className = "status" + (kind === "busy" ? " busy" : kind === "err" ? " err" : "") + (/Nur auf|Offline/.test(text) ? " local" : ""); s.lastChild.textContent = text; s.title = text; }
 }
+// Lesen→Ändern→Schreiben eines Notiz-Datensatzes nacheinander statt verschränkt (Speichern ↔ Synchronisation)
+const recLocks = new Map();
+const withRecLock = (id, fn) => { const p = (recLocks.get(id) || Promise.resolve()).then(() => fn(), () => fn()); recLocks.set(id, p.catch(() => {})); return p; };
 const encCache = new WeakMap();
 const encodeCached = (it) => { let e = encCache.get(it); if (e === undefined) { e = encodeItem(it); encCache.set(it, e); } return e; };
 function saveNote(n) {
   const run = async () => {
     const ver = n.ver;
-    try {
+    try { await withRecLock(n.id, async () => {
       const old = (await Store.get("notes", n.id)) || {};
       const rec = { ...old, id: n.id, title: n.title, folder: n.folder || "", created: n.created || Date.now(), pinned: !!n.pinned, cust: !!n.cust, by: Auth.email || old.by || "", pd: n.pd || [], au: n.au || [], updated: Date.now(),
         pages: n.pages.map((p) => ({ ...pageMetaOf(p), id: p.id, items: p.items.map(encodeCached) })), dirty: true, deleted: false };
       rec.seen = seenOf(rec); delete rec.chg;
+      { // hier Gelöschtes merken, damit es beim Zusammenführen mit Drive nicht zurückkommt
+        const now = Date.now(), cur = new Set(rec.seen), gone = { ...(old.gone || {}) };
+        const curStr = new Set(); for (const p of rec.pages) for (const x of p.items) curStr.add(x);
+        for (const p of old.pages || []) for (const x of p.items || []) if (!curStr.has(x)) gone[hashStr(x)] = now;
+        for (const k of Object.keys(gone)) if (cur.has(k) || cur.has(+k) || now - gone[k] > 3 * 864e5) delete gone[k];
+        rec.gone = gone;
+      }
       await Store.put("notes", n.id, rec);
       const m = metaOf(rec); await Store.put("meta", n.id, m); state.notes.set(n.id, m);
-      n.savedVer = ver;
+      n.savedVer = ver; });
       if (n.ver === ver) setStatus("ok", Sync.label(), n);
       Sync.soon();
     } catch (e) {
@@ -3221,7 +3239,7 @@ function openPenTest() {
     seen.delete(k); seen.set(k, 1);
     out.textContent = [...seen.keys()].slice(-8).join("\n");
   };
-  for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel", "contextmenu"]) area.addEventListener(t, log);
+  for (const t of ["pointerenter", "pointerdown", "pointermove", "pointerup", "pointercancel", "pointerleave", "contextmenu"]) area.addEventListener(t, log);
   const sheet = el("div", { class: "sheet" }, el("h2", { text: "Stifttaste testen" }), area, out,
     el("button", { type: "button", text: "Schließen", onclick: () => scrim.remove() }));
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
@@ -4841,9 +4859,13 @@ function attachInput(stage) {
     const h = E.hit(x, y); if (!h) { if (touch) startPan(e.pointerId, x, y); return; }
     e.preventDefault();
     capture(e.pointerId);
-    if (e.pointerType === "pen" && barrel.down) barrel.contact = true;
+    if (e.pointerType === "pen") { // Taste gehalten und aufgesetzt: radieren, solange der Stift aufliegt
+      if (!barrel.down && performance.now() - (barrel.upT || -1e9) < 80) { clearTimeout(barrel.tog); barrel.down = true; }
+      if ((e.buttons & 34) || e.button === 2 || e.button === 5) barrel.down = true;
+      if (barrel.down) { clearTimeout(barrel.tog); barrel.contact = true; }
+    }
     const erasing = state.tool === "eraser" || (e.buttons & 32) || (e.buttons & 2) || e.button === 2 || e.button === 5 || (e.pointerType === "pen" && barrel.down);
-    if (erasing) { live = { kind: "erase", id: e.pointerId, pg: h.pg, before: h.pg.items.slice(), touch }; eraseAt(live, h.x, h.y); eraseCursor(h.pg, h.x, h.y); return; }
+    if (erasing) { live = { kind: "erase", id: e.pointerId, pg: h.pg, before: h.pg.items.slice(), touch, bb: e.pointerType === "pen" && state.tool !== "eraser" ? (e.buttons & 34) : 0 }; eraseAt(live, h.x, h.y); eraseCursor(h.pg, h.x, h.y); return; }
     if (state.tool === "text") {
       live = { kind: "text", id: e.pointerId, pg: h.pg, item: textAt(h.pg, h.x, h.y), x0: x, y0: y, px: h.x, py: h.y, moved: false, touch };
       return;
@@ -4881,11 +4903,15 @@ function attachInput(stage) {
       const pressed = !!(e.buttons & 35); // Seitentaste: je nach Gerät als 1, 2 oder 32 gemeldet – ohne Kontakt ist jede davon die Taste
       if (pressed && !barrel.down) { barrel.down = true; barrel.contact = false; barrel.t = performance.now(); }
       else if (!pressed && barrel.down) {
-        barrel.down = false;
+        barrel.down = false; barrel.upT = barrel.contact ? -1e9 : performance.now();
         if (!barrel.contact && performance.now() - barrel.t < 900) { // kurz gedrückt, ohne das Display zu berühren: Stift ↔ Radierer
-          const to = state.tool === "eraser" ? (state.prevTool || "pen") : "eraser";
-          if (to === "eraser") state.prevTool = state.tool;
-          setTool(to); toast(to === "eraser" ? "Radierer an (Stifttaste nochmal: zurück)" : "Stift an", 1600);
+          // kurz verzögert: meldet das Gerät die Taste beim Aufsetzen fälschlich als losgelassen, wird stattdessen radiert (siehe pointerdown)
+          clearTimeout(barrel.tog);
+          barrel.tog = setTimeout(() => {
+            const to = state.tool === "eraser" ? (state.prevTool || "pen") : "eraser";
+            if (to === "eraser") state.prevTool = state.tool;
+            setTool(to); toast(to === "eraser" ? "Radierer an (Stifttaste nochmal: zurück)" : "Stift an", 1600);
+          }, 100);
         }
       }
     }
@@ -4925,6 +4951,7 @@ function attachInput(stage) {
     e.preventDefault();
     const evs = (e.getCoalescedEvents && e.getCoalescedEvents()) || []; const list = evs.length ? evs : [e];
     const pg = live.pg;
+    if (live.kind === "erase" && live.bb && !(e.buttons & 34)) { const L = live; live = null; finishEraseFor(L); return; } // Taste losgelassen: Radieren endet
     if (live.kind === "erase") { let px = 0, py = 0; for (const ev of list) { const [x, y] = pos(ev); [px, py] = E.toPage(pg, x, y); eraseAt(live, px, py); } eraseCursor(pg, px, py); return; }
     if (live.kind === "ruler") {
       const [x, y] = pos(e), R = E.ruler, r0 = live.r0;
