@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <title>IMH Notizbuch</title>
-<meta name="theme-color" content="#243a5e">
+<meta name="theme-color" content="#243a5e" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171614" media="(prefers-color-scheme: dark)">
 <meta name="description" content="Handschriftliche Notizen mit Stift – offline, synchronisiert mit Google Drive.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
@@ -36,6 +37,8 @@ img{max-width:100%}
   --paper:#f6f3ec; --grid:#c4d2e2; --desk:#0f0e0d; --sel:#2c2a26; --crumb:#272522; --chip:rgba(236,232,225,.9); --chip-fg:#171614;
   --shadow:0 1px 2px rgba(0,0,0,.4), 0 10px 24px -10px rgba(0,0,0,.6); color-scheme:dark }
 html,body{height:100%}
+/* Browser-Zoom (Zwei-Finger-Zoom, Doppeltipp) überall aus – gezoomt wird nur in der Notiz, dort über die eigene Kamera der Zeichenfläche */
+html{touch-action:pan-x pan-y}
 body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;overflow:hidden}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
