@@ -3428,6 +3428,7 @@ function moveOpenNote() {
 function openPenTest() {
   const STEPS = [
     ["Finger", "Lege EINEN Finger in das Feld, bewege ihn kurz und nimm ihn wieder weg."],
+    ["Daumen fest", "Drücke den Daumen fest und flach in das Feld, bewege ihn kurz und nimm ihn wieder weg."],
     ["Handballen", "Lege die Hand so in das Feld, wie beim Schreiben (Handballen auf dem Display), und nimm sie wieder weg. Ohne Stift."],
     ["Taste im Schweben", "Halte den Stift knapp ÜBER das Feld (nicht aufsetzen) und drücke die Stifttaste zwei Mal kurz."],
     ["Taste halten und ziehen", "Halte die Stifttaste gedrückt, setze den Stift im Feld auf, ziehe einen Strich und hebe ab. Erst dann die Taste loslassen."],
@@ -3437,10 +3438,11 @@ function openPenTest() {
   const head = el("h2", {}), area = el("div", { class: "pentest" }), out = el("pre", { class: "pentest-out" });
   const next = el("button", { type: "button", class: "btn primary", text: "Weiter" });
   const summary = () => res.map((r, i) => {
-    const t = r.ids.size ? `Fläche ${Math.round(r.w)}×${Math.round(r.h)} · Druck ${r.pr.toFixed(2)} · gleichzeitig ${r.n} · Kontakte ${r.ids.size}${r.cancel ? " · abgebrochen " + r.cancel : ""}` : "";
+    const q = window.devicePixelRatio || 1;
+    const t = r.ids.size ? `Fläche ${(r.w * q).toFixed(1)}×${(r.h * q).toFixed(1)} (Start ${((r.w0 || 0) * q).toFixed(1)}×${((r.h0 || 0) * q).toFixed(1)}) · Druck ${r.pr.toFixed(2)} · gleichzeitig ${r.n} · Kontakte ${r.ids.size}${r.cancel ? " · abgebrochen " + r.cancel : ""}` : "";
     const p = [...r.sig.keys()].slice(0, 14).join(" | ") + (r.bn ? ` || mit Taste: ${r.bn} Bewegungen · Weg ${Math.round(r.bw || 0)} · Druck max ${(r.bp || 0).toFixed(2)}` : "");
     return `${i + 1} ${STEPS[i][0]}: ${[t, p].filter(Boolean).join(" || ") || "nichts empfangen"}`;
-  }).join("\n");
+  }).join("\n") + `\nBildpunktverhältnis ${(window.devicePixelRatio || 1).toFixed(2)}`;
   const show = () => {
     if (k >= STEPS.length) { head.textContent = "Ergebnis – bitte fotografieren"; area.hidden = true; out.textContent = summary(); next.textContent = "Schließen"; return; }
     head.textContent = `Test ${k + 1} von ${STEPS.length}: ${STEPS[k][0]}`; area.textContent = STEPS[k][1];
@@ -3451,6 +3453,7 @@ function openPenTest() {
     e.preventDefault(); if (k >= STEPS.length) return; const r = res[k];
     if (e.pointerType === "touch") {
       if (e.type === "pointerdown") { r.down.add(e.pointerId); r.ids.add(e.pointerId); }
+      if (e.type === "pointerdown" && r.w0 == null) { r.w0 = e.width || 0; r.h0 = e.height || 0; }
       r.w = Math.max(r.w, e.width || 0); r.h = Math.max(r.h, e.height || 0); r.pr = Math.max(r.pr, e.pressure || 0); r.n = Math.max(r.n, r.down.size);
       if (e.type === "pointercancel") r.cancel++;
       if (e.type === "pointerup" || e.type === "pointercancel") r.down.delete(e.pointerId);
@@ -4987,6 +4990,8 @@ function attachInput(stage) {
   };
   let lastPen = -1e9; // letzter Zeitpunkt, zu dem der Stift am oder über dem Display war
   // Kontakt liegt schon länger still und beginnt erst dann zu wandern: aufliegende Hand, keine Geste
+  // Handballen an der gemeldeten Auflagefläche: deutlich größer als eine Fingerkuppe oder länglich
+  const palmSize = (e) => { const a = Math.max(e.width || 0, e.height || 0) * (window.devicePixelRatio || 1), b = Math.min(e.width || 0, e.height || 0) * (window.devicePixelRatio || 1); return a >= 13 || (a >= 11 && b > 0 && a / b >= 1.7); };
   const resting = (t0) => state.penOnly && performance.now() - t0 > 600;
   // Wie weit sich eine Berührung bewegen muss, bevor sie das Blatt bewegt. Im Nur-Stift-Modus deutlich mehr – und noch mehr, wenn eben noch geschrieben wurde.
   const slop = (base) => !state.penOnly ? base : performance.now() - lastPen < 4000 ? 70 : 40;
@@ -5060,7 +5065,7 @@ function attachInput(stage) {
     cancelAnimationFrame(inertia);
     if (e.pointerType === "touch") {
       if (performance.now() < penBusyUntil || (live && !live.touch)) { ignored.set(e.pointerId, { x, y }); return; }
-      if (Math.max(e.width || 0, e.height || 0) > 42) { // Handballen (große Auflagefläche) – auch wenn schon kleinere Kontakte derselben Hand aufliegen
+      if (palmSize(e)) { // Handballen (große Auflagefläche) – auch wenn schon kleinere Kontakte derselben Hand aufliegen
         if (state.penOnly && touches.size) palmCancel(true);
         ignored.set(e.pointerId, { x, y }); return;
       }
@@ -5162,7 +5167,7 @@ function attachInput(stage) {
       const [x, y] = pos(e), T = touches.get(e.pointerId); T.x = x; T.y = y;
       if (state.penOnly) { // Auflagefläche wächst nach dem Aufsetzen (Handballen legt sich ab) oder ist groß: Hand, keine Geste
         const sz = Math.max(e.width || 0, e.height || 0);
-        if (sz > 42 || (T.s0 > 1 && sz > T.s0 * 1.7 + 6)) { palmCancel(true); return; }
+        if (palmSize(e) || sz > 42 || (T.s0 > 1 && sz > T.s0 * 1.7 + 6)) { palmCancel(true); return; }
       }
       if (G && G.type === "pinch") {
         const pts = G.ids.map((id) => touches.get(id)); if (!pts[0] || !pts[1]) return;
