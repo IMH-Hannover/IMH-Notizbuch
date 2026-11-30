@@ -168,6 +168,7 @@ body{-webkit-touch-callout:none}
 .textframe .tfmove{position:absolute;left:-30px;top:-30px;width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;pointer-events:auto;touch-action:none;box-shadow:0 2px 6px rgba(0,0,0,.25);cursor:move}
 .textframe .tfwidth{position:absolute;right:-9px;top:50%;width:12px;height:32px;margin-top:-16px;border-radius:6px;background:#fff;border:2px solid var(--accent);pointer-events:auto;touch-action:none;cursor:ew-resize}
 .textframe .tfbar{position:absolute;right:0;top:-36px;display:flex;gap:4px;pointer-events:auto}
+.textframe .tfbtn.danger{color:var(--danger)}
 .textframe .tfbtn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:3px 9px;font-weight:700;font-size:.85rem;color:var(--accent);box-shadow:0 1px 4px rgba(0,0,0,.12)}
 .textedit{position:absolute;border:1.5px dashed var(--accent);background:rgba(255,255,255,.55);padding:0;margin:0;resize:none;overflow:hidden;line-height:1.3;font-family:var(--f-body);font-weight:500;outline:none;border-radius:2px;white-space:pre-wrap;overflow-wrap:break-word;touch-action:auto;user-select:text;-webkit-user-select:text}
 .menu{position:absolute;z-index:20;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.22);padding:6px;display:flex;flex-direction:column;min-width:230px}
@@ -389,6 +390,8 @@ body{-webkit-touch-callout:none}
 .tdg svg{width:18px;height:18px}
 .thumb .tkbadge{position:absolute;left:6px;bottom:6px;display:flex;align-items:center;gap:3px;padding:2px 7px 2px 4px;border-radius:999px;background:#2b5797;color:#fff;font-size:.72rem;box-shadow:0 1px 3px rgba(0,0,0,.25)}
 .thumb .tkbadge svg{width:14px;height:14px}
+.thumb .aubadge{position:absolute;right:6px;bottom:6px;display:flex;align-items:center;gap:3px;padding:2px 6px 2px 4px;border-radius:999px;background:#c2401f;color:#fff;font-size:.72rem;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.thumb .aubadge svg{width:14px;height:14px}
 .tkrow{display:flex;align-items:center;gap:10px;text-align:left;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:#1f3f6e;font-size:.95rem}
 .tkrow.done{color:#2e7d4f}.tkrow.done .tkt{text-decoration:line-through}
 .tkrow .tkt{flex:1}.tkrow .tkp{font-size:.8rem;color:var(--muted)}
@@ -644,7 +647,9 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const c of kids.flat()) if (c != null) n.append(c.nodeType ? c : document.createTextNode(c));
   return n;
 };
-const Native = window.IMHNative || null; // Android-Hülle: meldet Stifttaste, filtert den Handballen
+const Native = window.IMHNative || null;
+// Handy ohne Stift: dort wird getippt, nicht gezeichnet
+const isPhone = () => Math.min(screen.width, screen.height) < 600 && matchMedia("(pointer: coarse)").matches && !localStorage.getItem("imh:pen"); // Android-Hülle: meldet Stifttaste, filtert den Handballen
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmtDate = (ms) => { try { return new Date(ms).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
@@ -1017,7 +1022,7 @@ function decNums(str, start) {
 // Format v3: Stift "q"+Art+Stil+Farbe(6)+Breite*10+Punkte, Marker "k"+Farbe(6)+Breite*10+Punkte (Punkte: 1/20 Einheit, Druck 0..63, Deltas)
 function encodeItem(it) {
   if (it.t === 3) return "M" + JSON.stringify({ k: it.k, p: it.p.map((v) => Math.round(v * 10) / 10) });
-  if (it.t === 2) return "T" + JSON.stringify({ x: Math.round(it.x * 10) / 10, y: Math.round(it.y * 10) / 10, w: Math.round(it.w), z: Math.round(it.z * 10) / 10, c: it.c, txt: it.txt, ...(it.hw ? { hw: 1 } : {}), ...(it.box ? { box: it.box.d ? 2 : 1 } : {}), ...(it.mn ? { mn: 1 } : {}), ...(it.task ? { task: { id: it.task.id, l: it.task.l, ...(it.task.due ? { due: it.task.due } : {}), ...(it.task.done ? { done: 1 } : {}) } } : {}) });
+  if (it.t === 2) return "T" + JSON.stringify({ x: Math.round(it.x * 10) / 10, y: Math.round(it.y * 10) / 10, w: Math.round(it.w), z: Math.round(it.z * 10) / 10, c: it.c, txt: it.txt, ...(it.hw ? { hw: 1 } : {}), ...(it.box ? { box: it.box.d ? 2 : 1 } : {}), ...(it.mn ? { mn: 1 } : {}), ...(it.au ? { au: it.au } : {}), ...(it.task ? { task: { id: it.task.id, l: it.task.l, ...(it.task.due ? { due: it.task.due } : {}), ...(it.task.done ? { done: 1 } : {}) } } : {}) });
   let s = (it.t === 1 ? "k" : "q" + (it.pt || 0) + (it.ds || 0)) + it.c.slice(1, 7) + encNum(Math.max(1, Math.round(it.w * 10)));
   let px = 0, py = 0, pp = 0;
   for (let i = 0; i < it.p.length; i += 3) {
@@ -1030,7 +1035,7 @@ function encodeItem(it) {
 function decodeItem(s) {
   try {
     if (s[0] === "M") { const o = JSON.parse(s.slice(1)); return Array.isArray(o.p) && o.p.length >= 4 ? { t: 3, k: o.k === "a" ? "a" : "d", p: o.p.map(Number) } : null; }
-    if (s[0] === "T") { const o = JSON.parse(s.slice(1)); return { t: 2, x: +o.x || 0, y: +o.y || 0, w: +o.w || 300, z: +o.z || 22, c: isHex(o.c) ? o.c : (PEN[o.c] || PEN[0]), txt: String(o.txt || ""), hw: !!o.hw, ...(o.box ? { box: { d: o.box === 2 } } : {}), ...(o.mn ? { mn: true } : {}), ...(o.task && typeof o.task.id === "string" ? { task: { id: o.task.id, l: String(o.task.l || "@default"), due: o.task.due ? String(o.task.due) : "", done: !!o.task.done } } : {}) }; }
+    if (s[0] === "T") { const o = JSON.parse(s.slice(1)); return { t: 2, x: +o.x || 0, y: +o.y || 0, w: +o.w || 300, z: +o.z || 22, c: isHex(o.c) ? o.c : (PEN[o.c] || PEN[0]), txt: String(o.txt || ""), hw: !!o.hw, ...(o.box ? { box: { d: o.box === 2 } } : {}), ...(o.mn ? { mn: true } : {}), ...(typeof o.au === "string" ? { au: o.au } : {}), ...(o.task && typeof o.task.id === "string" ? { task: { id: o.task.id, l: String(o.task.l || "@default"), due: o.task.due ? String(o.task.due) : "", done: !!o.task.done } } : {}) }; }
     if (s[0] === "q" || s[0] === "k") {
       const t = s[0] === "k" ? 1 : 0, off = t ? 1 : 3, c = "#" + s.slice(off, off + 6);
       const n = decNums(s, off + 6), p = [];
@@ -1222,7 +1227,7 @@ const bboxCache = new WeakMap();
 function bbox(it) {
   let b = bboxCache.get(it); if (b) return b;
   if (it.t === 2 && it.box) b = [it.x, it.y, it.x + it.z, it.y + it.z];
-  else if (it.t === 2) { const L = layoutText(it); b = it.task || it.mn ? [it.x - it.z * 1.6, it.y - it.z * 0.35, it.x + Math.max(L.w, 10) + it.z * 0.6, it.y + L.h + it.z * 0.25] : [it.x, it.y, it.x + Math.max(L.w, 10), it.y + L.h]; }
+  else if (it.t === 2) { const L = layoutText(it); b = it.task || it.mn || it.au ? [it.x - it.z * 1.6, it.y - it.z * 0.35, it.x + Math.max(L.w, 10) + it.z * 0.6, it.y + L.h + it.z * 0.25] : [it.x, it.y, it.x + Math.max(L.w, 10), it.y + L.h]; }
   else if (it.t === 3) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let i = 0; i < it.p.length; i += 2) { x0 = Math.min(x0, it.p[i]); x1 = Math.max(x1, it.p[i]); y0 = Math.min(y0, it.p[i + 1]); y1 = Math.max(y1, it.p[i + 1]); } b = [x0 - 30, y0 - 30, x1 + 30, y1 + 30]; }
   else {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -1241,6 +1246,7 @@ function drawItem(ctx, it, s) {
   if (it.t === 2 && it.box) { drawTodoBox(ctx, it, s); return; }
   if (it.t === 2) {
     const L = layoutText(it);
+    if (it.au) drawAudioChip(ctx, it, L, s);
     if (it.task || it.mn) drawTaskChip(ctx, it, L, s);
     ctx.fillStyle = it.task ? (it.task.done ? "#2e7d4f" : "#1f3f6e") : it.mn ? "#7a5a22" : it.c; ctx.font = FONT(it.z * s, it.hw); ctx.textBaseline = "top";
     L.lines.forEach((ln, i) => ctx.fillText(ln, it.x * s, (it.y + i * it.z * 1.3 + it.z * 0.12) * s));
@@ -1462,7 +1468,7 @@ function fullText(r) {
 }
 const norm = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss");
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
-const metaOf = (r) => ({ id: r.id, title: r.title, folder: r.folder || "", created: r.created, updated: r.updated, pages: r.pages.map((p) => p.id), dirty: !!r.dirty, deleted: !!r.deleted, pinned: !!r.pinned, tk: r.pages.reduce((a, p) => a + (p.items || []).filter((x) => typeof x === "string" && x[0] === "T" && (x.includes('"box":1') || (x.includes('"task":') && !x.includes('"done":1') && !x.includes('"box":2')))).length, 0), chg: r.chg || null, tr: r.trashed || 0, ft: fullText(r) });
+const metaOf = (r) => ({ id: r.id, title: r.title, folder: r.folder || "", created: r.created, updated: r.updated, pages: r.pages.map((p) => p.id), dirty: !!r.dirty, deleted: !!r.deleted, pinned: !!r.pinned, au: (r.au || []).length, tk: r.pages.reduce((a, p) => a + (p.items || []).filter((x) => typeof x === "string" && x[0] === "T" && (x.includes('"box":1') || (x.includes('"task":') && !x.includes('"done":1') && !x.includes('"box":2')))).length, 0), chg: r.chg || null, tr: r.trashed || 0, ft: fullText(r) });
 
 async function initApp() {
   Lock.boot();
@@ -1473,6 +1479,8 @@ async function initApp() {
   } catch (e) { state.loadErr = "Die lokale Ablage dieses Geräts ist nicht verfügbar (privates Fenster?)."; }
   state.ready = true; render();
   if (Native) nativeIncoming();
+  // einmalig: Kennzeichen „Sprachaufnahme“ für vorhandene Notizen nachtragen
+  (async () => { let ch = false; for (const m of [...state.notes.values()]) { if (m.au !== undefined) continue; const r = await Store.get("notes", m.id).catch(() => null); if (!r) continue; const nm = metaOf(r); await Store.put("meta", m.id, nm); if (state.notes.has(m.id)) state.notes.set(m.id, nm); if (nm.au) ch = true; } if (ch && state.view === "lib") renderLibSoon(); })().catch(() => {});
   openFromHash();
   { const w = localStorage.getItem("imh:wiped"); if (w) { localStorage.removeItem("imh:wiped"); setTimeout(() => toastLib(w), 600); } }
   setTimeout(async () => { // ältere Notizen für die Volltextsuche erfassen, alten Papierkorb leeren
@@ -2194,6 +2202,7 @@ function noteCard(id, n) {
     : d.toLocaleDateString("de-DE", d.getFullYear() === today.getFullYear() ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
   if (n.pinned) thumb.append(el("span", { class: "pin", title: "Angeheftet", html: ICON.star }));
   if (n.chg) thumb.append(el("span", { class: "chgbadge", title: `Geändert von ${n.chg.by}`, text: "Neu · " + String(n.chg.by).split(" ")[0] }));
+  if (n.au) thumb.append(el("span", { class: "aubadge", title: `${n.au} Sprachaufnahme${n.au > 1 ? "n" : ""}`, html: ICON.mic + (n.au > 1 ? `<b>${n.au}</b>` : "") }));
   if (n.tk) thumb.append(el("span", { class: "tkbadge", title: `${n.tk} offene${n.tk > 1 ? "" : "s"} To-do${n.tk > 1 ? "s" : ""}`, html: ICON.task + `<b>${n.tk}</b>` }));
   const card = el("button", { class: "card" + ((n.pages || []).length > 1 ? " stack" : ""), "aria-label": "Öffnen: " + (n.title || "Notiz") }, thumb,
     el("span", { class: "t", text: n.title || "Notiz" }),
@@ -3119,6 +3128,10 @@ async function openNote(id, preset, fresh) {
   render();
   if (n.fresh.size) setTimeout(() => { freshBar(); E.requestDraw(); }, 200);
   if (fresh) { n.ver++; saveNote(n); }
+  if (isPhone()) { // Notiz am Handy: Textwerkzeug; eine leere Notiz öffnet sofort das Schreibfeld mit Tastatur
+    setTool("text");
+    if (!n.pages.some((p) => p.items.length)) { const go = () => { if (state.note === n && !textEd && E.W) openTextEditor(n.pages[0], null, 44, 90); }; go(); if (!textEd) setTimeout(go, 120); }
+  }
   setTimeout(() => refreshTaskChips(n), 1500);
   setTimeout(() => { loadPdfJs().catch(() => {}); }, 3000); // PDF-Leser vorladen
 }
@@ -3935,8 +3948,9 @@ const Rec = {
     const blob = new Blob(this.chunks, { type: mr.mimeType || "audio/webm" }); this.chunks = [];
     const n = this.note; this.note = null; if (!n || !blob.size) return;
     await LS.putBlob(this.id, blob);
-    n.au = [...(n.au || []), { id: this.id, dur, t0: this.t0, mime: blob.type, ev: this.ev }];
-    if (state.note === n) { markDirtyAll(); toast(`Aufnahme gespeichert (${fmtDur(dur)}). Abspielen: „+“ → Sprachaufnahmen – dann eine Notizstelle antippen.`, 6000); }
+    const rec = { id: this.id, dur, t0: this.t0, mime: blob.type, ev: this.ev };
+    n.au = [...(n.au || []), rec];
+    if (state.note === n) { placeAudioChip(rec); markDirtyAll(); toast(`Aufnahme gespeichert (${fmtDur(dur)}). Die rote Marke auf der Seite spielt sie ab; verschieben lässt sie sich mit dem Auswahlwerkzeug.`, 6000); }
   },
   mark(pg, it) {
     if (!this.mr || this.paused || state.note !== this.note) return;
@@ -4011,11 +4025,14 @@ function openAudioList() {
     let armed = false;
     const del = el("button", { type: "button", class: "btn ghost", text: "Löschen", onclick: () => {
       if (!armed) { armed = true; del.textContent = "Wirklich?"; return; }
-      n.au = n.au.filter((x) => x.id !== a.id); if (Play.au?.id === a.id) Play.close(); LS.delBlob(a.id); markDirtyAll(); scrim.remove(); openAudioList();
+      n.au = n.au.filter((x) => x.id !== a.id); if (Play.au?.id === a.id) Play.close(); LS.delBlob(a.id);
+      for (const pg of n.pages) pg.items = pg.items.filter((it) => it.au !== a.id); // zugehörige Marken entfernen
+      markDirtyAll(); E.requestDraw(); scrim.remove(); openAudioList();
     } });
     sheet.append(el("div", { class: "aurow" },
       el("button", { type: "button", class: "pbtn big", "aria-label": "Abspielen", html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg>', onclick: () => { scrim.remove(); Play.open(a); } }),
-      el("span", { class: "aut" }, el("b", { text: new Date(a.t0).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) }), el("small", { text: `${fmtDur(a.dur)} · ${(a.ev || []).length} verknüpfte Notizstellen` })), del));
+      el("span", { class: "aut" }, el("b", { text: new Date(a.t0).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) }), el("small", { text: `${fmtDur(a.dur)} · ${(a.ev || []).length} verknüpfte Notizstellen` })),
+      n.pages.some((pg) => pg.items.some((it) => it.au === a.id)) ? null : el("button", { type: "button", class: "btn ghost", text: "Marke setzen", onclick: () => { scrim.remove(); placeAudioChip(a); } }), del));
   }
   sheet.append(el("div", { class: "row" },
     el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }),
@@ -4413,6 +4430,36 @@ function todoCrop(pg, it, W = 520) {
 }
 const fmtDue = (d) => d ? new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) : "";
 const taskLabel = (title, due) => title + (due ? ` · fällig ${fmtDue(due)}` : "");
+// Marke für eine Sprachaufnahme: antippen spielt ab, verschieben wie jedes Textelement
+function drawAudioChip(ctx, it, L, s) {
+  const z = it.z, x0 = (it.x - z * 1.6) * s, y0 = (it.y - z * 0.35) * s, w = (Math.max(L.w, 10) + z * 2.2) * s, h = (L.h + z * 0.6) * s;
+  const on = Play.au && Play.au.id === it.au && Play.a && !Play.a.paused;
+  ctx.save(); ctx.fillStyle = on ? "rgba(214,72,40,.24)" : "rgba(214,72,40,.11)"; ctx.strokeStyle = "rgba(214,72,40,.7)"; ctx.lineWidth = Math.max(1, s);
+  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x0, y0, w, h, Math.min(h / 2, z * 0.9 * s)) : ctx.rect(x0, y0, w, h); ctx.fill(); ctx.stroke();
+  const cx = (it.x - z * 0.85) * s, cy = (it.y + z * 0.65) * s, r = z * 0.42 * s; ctx.fillStyle = "#c2401f"; ctx.beginPath();
+  if (on) { ctx.rect(cx - r * 0.8, cy - r, r * 0.6, r * 2); ctx.rect(cx + r * 0.2, cy - r, r * 0.6, r * 2); } else { ctx.moveTo(cx - r * 0.7, cy - r); ctx.lineTo(cx + r, cy); ctx.lineTo(cx - r * 0.7, cy + r); ctx.closePath(); }
+  ctx.fill(); ctx.restore();
+}
+function audioAt(pg, x, y) {
+  for (let i = pg.items.length - 1; i >= 0; i--) { const it = pg.items[i]; if (!it.au) continue; const b = bbox(it); if (x >= b[0] - 4 && x <= b[2] + 4 && y >= b[1] - 4 && y <= b[3] + 4) return it; }
+  return null;
+}
+function playChip(it) {
+  const a = (state.note?.au || []).find((x) => x.id === it.au);
+  if (!a) { toast("Diese Aufnahme gibt es nicht mehr.", 3000); return; }
+  if (Play.au && Play.au.id === a.id && Play.a) { Play.a.paused ? Play.a.play().catch(() => {}) : Play.a.pause(); E.requestDraw(); return; }
+  Play.open(a);
+}
+function audioChipItem(a, pg) {
+  const z = 16, w = 300, d = new Date(a.t0);
+  const x = clamp(E.ox + 24 / E.z + z * 1.6, z * 1.8, PW - w - 12), y = clamp(E.oy + 70 / E.z - pg.y, 20, pg.h - 60);
+  return { t: 2, x, y, w, z, c: "#b23a1e", hw: false, au: a.id, txt: `Aufnahme ${d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })} ${d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} · ${fmtDur(a.dur)}` };
+}
+function placeAudioChip(a) {
+  const n = state.note; if (!n) return;
+  const pg = n.pages[E.currentPageIndex()], it = audioChipItem(a, pg);
+  pg.items.push(it); pushOp({ page: pg.id, removed: [], added: [it] }); markDirty(pg); E.requestDraw();
+}
 function drawTaskChip(ctx, it, L, s) {
   const z = it.z, x0 = (it.x - z * 1.6) * s, y0 = (it.y - z * 0.35) * s, w = (Math.max(L.w, 10) + z * 2.2) * s, h = (L.h + z * 0.6) * s, done = !!it.task?.done;
   if (it.mn && !it.task) { // Erwähnung
@@ -4768,16 +4815,28 @@ let textEd = null; // {pg, item, x, y, w, z, c, ta}
 function openTextEditor(pg, item, x, y) {
   commitText();
   if (item?.box) { toggleBox(pg, item); return; }
+  if (item?.au) { playChip(item); return; }
   if (item?.task) { openTaskInfo(pg, item); return; }
-  const z = item ? item.z : TXT[state.textSize];
+  const phone = !item && isPhone(); if (phone) x = 44; // am Handy: Text über die ganze Blattbreite, gut lesbare Größe
+  const z = item ? item.z : phone ? Math.max(TXT[state.textSize], 30) : TXT[state.textSize];
   const c = item ? item.c : state.penColor, hw = item ? !!item.hw : !!state.textHw;
-  const w = item ? item.w : Math.max(120, Math.min(520, PW - x - 16));
+  const w = item ? item.w : phone ? PW - 88 : Math.max(120, Math.min(520, PW - x - 16));
   const ta = el("textarea", { class: "textedit", id: "textedit", spellcheck: "true", "aria-label": "Text" });
   ta.value = item ? item.txt : "";
   textEd = { pg, item, x: item ? item.x : x, y: item ? item.y : y - z * 0.6, w, z, c, hw, ta };
   if (hw) ta.classList.add("hw");
   ta.addEventListener("input", () => positionTextEditor());
-  ta.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); commitText(); } });
+  ta.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); commitText(); return; }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { // Aufzählung / Nummerierung in der nächsten Zeile fortsetzen
+      const v = ta.value, p = ta.selectionStart, ls = v.lastIndexOf("\n", p - 1) + 1, line = v.slice(ls, p), m = line.match(/^(• |- |(\d+)\. )/);
+      if (!m) return;
+      e.preventDefault();
+      if (line === m[1]) { ta.value = v.slice(0, ls) + v.slice(p); ta.setSelectionRange(ls, ls); } // leerer Punkt: Liste beenden
+      else { const nx = m[2] ? (+m[2] + 1) + ". " : m[1]; ta.value = v.slice(0, p) + "\n" + nx + v.slice(ta.selectionEnd); const q = p + 1 + nx.length; ta.setSelectionRange(q, q); }
+      positionTextEditor();
+    }
+  });
   $("#stage").append(ta, textFrame());
   E.hide = item ? new Set([item]) : null; E.requestDraw();
   positionTextEditor();
@@ -4813,11 +4872,17 @@ function textFrame() {
   };
   const size = (d) => el("button", { type: "button", class: "tfbtn", text: d > 0 ? "A+" : "A−", onpointerdown: (e) => { e.preventDefault(); e.stopPropagation(); },
     onclick: (e) => { e.preventDefault(); if (!textEd) return; textEd.z = clamp(Math.round(textEd.z * (d > 0 ? 1.15 : 1 / 1.15) * 10) / 10, 8, 120); positionTextEditor(); try { textEd.ta.focus({ preventScroll: true }); } catch {} } });
+  const act = (label, title, fn, danger) => el("button", { type: "button", class: "tfbtn" + (danger ? " danger" : ""), title, text: label, onpointerdown: (e) => { e.preventDefault(); e.stopPropagation(); },
+    onclick: (e) => { e.preventDefault(); if (!textEd) return; fn(); if (textEd) try { textEd.ta.focus({ preventScroll: true }); } catch {} } });
   return el("div", { class: "textframe", id: "textframe" },
     drag(el("div", { class: "tfmove", title: "Verschieben", html: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg>' }),
       (T, dx, dy, x0, y0) => { T.x = clamp(x0 + dx, 0, PW - 20); T.y = clamp(y0 + dy, 0, T.pg.h - 10); }),
     drag(el("div", { class: "tfwidth", title: "Breite ändern" }), (T, dx, dy, x0, y0, w0) => { T.w = clamp(w0 + dx, 40, PW - T.x); }),
-    el("div", { class: "tfbar" }, size(-1), size(1)));
+    el("div", { class: "tfbar" },
+      act("•", "Aufzählung", () => { const ta = textEd.ta, v = ta.value, p = ta.selectionStart, ls = v.lastIndexOf("\n", p - 1) + 1; const has = /^(• |- )/.test(v.slice(ls)); ta.value = has ? v.slice(0, ls) + v.slice(ls + 2) : v.slice(0, ls) + "• " + v.slice(ls); const q = p + (has ? -2 : 2); ta.setSelectionRange(q, q); positionTextEditor(); }),
+      size(-1), size(1),
+      act("Löschen", "Textfeld löschen", () => { textEd.ta.value = ""; commitText(); }, true),
+      act("Fertig", "Fertig", () => commitText())));
 }
 function commitText() {
   if (!textEd) return;
@@ -5122,6 +5187,7 @@ function attachInput(stage) {
     }
     if (textEd && !live && !G) { commitText(); if (state.tool === "text") return; }
     if (e.pointerType === "pen") {
+      try { if (!localStorage.getItem("imh:pen")) localStorage.setItem("imh:pen", "1"); } catch {}
       if (penOnlyAuto && !state.penOnly) { state.penOnly = true; syncToolbar(); }
       penBusyUntil = Infinity; lastPen = performance.now();
       // Stift setzt auf, während noch etwas aufliegt: das war die Hand – Geste beenden und Ansicht wie vor der Berührung
@@ -5400,6 +5466,7 @@ function attachInput(stage) {
       G = null; E.holdEnd();
       if (wasTap && e.pointerType === "touch") {
         const [x, y] = pos(e), h = E.hit(x, y), bx = h && boxAt(h.pg, h.x, h.y);
+        { const ai = h && audioAt(h.pg, h.x, h.y); if (ai) { playChip(ai); return; } }
         if (h && Play.a && Play.hitAt(h.pg, h.x, h.y)) return;
         if (bx) { toggleBox(h.pg, bx); return; }
       }
@@ -5482,6 +5549,7 @@ function attachInput(stage) {
     if (L.snapped) E.extra = null;
     if (st.t === 0 && !L.shape && e.type === "pointerup") {
       let ext = 0; for (let i = 0; i < st.p.length; i += 3) ext = Math.max(ext, Math.hypot(st.p[i] - st.p[0], st.p[i + 1] - st.p[1]));
+      { const ai = ext * E.z < 8 && audioAt(L.pg, st.p[0], st.p[1]); if (ai) { E.requestDraw(); playChip(ai); return; } }
       if (ext * E.z < 8 && Play.a && Play.hitAt(L.pg, st.p[0], st.p[1])) { E.requestDraw(); return; }
       const bx = !L.snapped && ext * E.z < 8 && boxAt(L.pg, st.p[0], st.p[1]);
       if (bx) { E.requestDraw(); toggleBox(L.pg, bx); return; }
