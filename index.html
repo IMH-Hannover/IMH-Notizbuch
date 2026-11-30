@@ -1538,7 +1538,7 @@ const Auth = {
   load() {
     if (Native) { // Android-Hülle: Anmeldung über das Browser-Fenster des Systems, die Hülle liefert die Zugangsdaten
       if (!this.client) {
-        this.client = { requestAccessToken: (o) => { if (o && o.prompt === "" && !o.interactive && !o.scope) Native.refresh(); else Native.signIn(ANDROID_CLIENT_ID, (o && o.scope) || SCOPES, (o && o.login_hint) || "", (o && o.prompt) || ""); } };
+        this.client = { requestAccessToken: (o) => { if (o && o.prompt === "" && !o.interactive && !o.scope) Native.refresh(); else { const a = [ANDROID_CLIENT_ID, (o && o.scope) || SCOPES, (o && o.login_hint) || "", (o && o.prompt) || "select_account"]; if (Native.version() >= 4) Native.signIn(...a, "*"); else Native.signIn(...a); } } }; // "*": nur Firmenkonten anbieten, keine privaten
         window.__imhAuth = (r) => {
           if (!r || r.error) return this._fail(r || {});
           const waiting = this.pend.length; this._done(r);

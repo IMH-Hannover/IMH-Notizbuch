@@ -140,10 +140,12 @@ public class MainActivity extends Activity {
     final class Bridge {
         @JavascriptInterface public boolean penButton() { return web.penButton; }
         @JavascriptInterface public String lastTouch() { return web.lastTouch; }
-        @JavascriptInterface public int version() { return 3; }
+        @JavascriptInterface public int version() { return 4; }
 
         // ---- Google-Anmeldung: laeuft im Browser-Fenster des Systems, die App erhaelt nur das Ergebnis ----
-        @JavascriptInterface public void signIn(String clientId, String scope, String hint, String prompt) { runOnUiThread(() -> startSignIn(clientId, scope, hint, prompt)); }
+        @JavascriptInterface public void signIn(String clientId, String scope, String hint, String prompt) { runOnUiThread(() -> startSignIn(clientId, scope, hint, prompt, "")); }
+        /** hd: nur Konten dieser Google-Workspace-Domain anbieten ("*" = beliebiges Firmenkonto, keine privaten Konten). */
+        @JavascriptInterface public void signIn(String clientId, String scope, String hint, String prompt, String hd) { runOnUiThread(() -> startSignIn(clientId, scope, hint, prompt, hd)); }
         @JavascriptInterface public void refresh() { new Thread(MainActivity.this::refreshToken).start(); }
         @JavascriptInterface public void signOut() { prefs().edit().remove("refresh").apply(); }
 
@@ -182,7 +184,7 @@ public class MainActivity extends Activity {
 
     private void authError(String code) { authResult("{\"error\":\"" + code + "\"}"); }
 
-    private void startSignIn(String clientId, String scope, String hint, String prompt) {
+    private void startSignIn(String clientId, String scope, String hint, String prompt, String hd) {
         try {
             byte[] r = new byte[32]; new SecureRandom().nextBytes(r);
             String verifier = b64url(r);
@@ -196,6 +198,7 @@ public class MainActivity extends Activity {
                 .appendQueryParameter("state", state);
             if (hint != null && !hint.isEmpty()) u.appendQueryParameter("login_hint", hint);
             if (prompt != null && !prompt.isEmpty()) u.appendQueryParameter("prompt", prompt);
+            if (hd != null && !hd.isEmpty()) u.appendQueryParameter("hd", hd);
             Intent i = new Intent(Intent.ACTION_VIEW, u.build());
             Bundle b = new Bundle(); b.putBinder("android.support.customtabs.extra.SESSION", null); i.putExtras(b); // als eingebettetes Browser-Fenster (Custom Tab)
             startActivity(i);
