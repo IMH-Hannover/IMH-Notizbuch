@@ -432,6 +432,16 @@ body{-webkit-touch-callout:none}
 .selbar button{color:var(--accent)}
 .selbar button[aria-label="Auswahl löschen"]{color:var(--danger)}
 .hwlabel{font-family:Caveat,cursive;font-size:1.15rem;font-weight:600}
+.textedit div{min-height:1.3em}
+.textedit b,.textedit strong{font-weight:700}
+.txbar{position:absolute;left:0;right:0;bottom:0;z-index:25;display:flex;align-items:center;gap:4px;padding:6px max(8px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px));background:var(--panel);border-top:1px solid var(--line);overflow-x:auto;scrollbar-width:none;touch-action:pan-x;box-shadow:0 -4px 14px -8px rgba(0,0,0,.35)}
+.txbar::-webkit-scrollbar{display:none}
+.txb{flex:none;min-width:40px;height:40px;padding:0 9px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--fg);font-weight:700;font-size:.95rem;display:grid;place-items:center}
+.txb.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.txb.fb{font-weight:800}.txb.fi{font-style:italic;font-family:Georgia,serif}.txb.fu{text-decoration:underline}.txb.fs{text-decoration:line-through}
+.txb.col{min-width:30px;width:30px;padding:0}.txb.col::before{content:"";width:20px;height:20px;border-radius:50%;background:var(--c);border:2px solid var(--panel);box-shadow:0 0 0 1px var(--line)}
+.txb.danger{color:var(--danger)}.txb.ok{background:var(--accent);color:var(--panel);padding:0 14px}
+.txsep{flex:none;width:1px;height:22px;background:var(--line);margin:0 3px}
 .textedit.hw{font-family:Caveat,"Segoe Print",cursive;font-weight:600}
 .tnotes{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--bg);font-size:.95rem;resize:vertical}
 .sheet input[type=date]{min-height:44px}
@@ -1022,7 +1032,7 @@ function decNums(str, start) {
 // Format v3: Stift "q"+Art+Stil+Farbe(6)+Breite*10+Punkte, Marker "k"+Farbe(6)+Breite*10+Punkte (Punkte: 1/20 Einheit, Druck 0..63, Deltas)
 function encodeItem(it) {
   if (it.t === 3) return "M" + JSON.stringify({ k: it.k, p: it.p.map((v) => Math.round(v * 10) / 10) });
-  if (it.t === 2) return "T" + JSON.stringify({ x: Math.round(it.x * 10) / 10, y: Math.round(it.y * 10) / 10, w: Math.round(it.w), z: Math.round(it.z * 10) / 10, c: it.c, txt: it.txt, ...(it.hw ? { hw: 1 } : {}), ...(it.box ? { box: it.box.d ? 2 : 1 } : {}), ...(it.mn ? { mn: 1 } : {}), ...(it.au ? { au: it.au } : {}), ...(it.task ? { task: { id: it.task.id, l: it.task.l, ...(it.task.due ? { due: it.task.due } : {}), ...(it.task.done ? { done: 1 } : {}) } } : {}) });
+  if (it.t === 2) return "T" + JSON.stringify({ x: Math.round(it.x * 10) / 10, y: Math.round(it.y * 10) / 10, w: Math.round(it.w), z: Math.round(it.z * 10) / 10, c: it.c, txt: it.txt, ...(it.hw ? { hw: 1 } : {}), ...(it.box ? { box: it.box.d ? 2 : 1 } : {}), ...(it.mn ? { mn: 1 } : {}), ...(it.au ? { au: it.au } : {}), ...(it.fm && it.fm.length ? { fm: it.fm } : {}), ...(it.al ? { al: it.al } : {}), ...(it.task ? { task: { id: it.task.id, l: it.task.l, ...(it.task.due ? { due: it.task.due } : {}), ...(it.task.done ? { done: 1 } : {}) } } : {}) });
   let s = (it.t === 1 ? "k" : "q" + (it.pt || 0) + (it.ds || 0)) + it.c.slice(1, 7) + encNum(Math.max(1, Math.round(it.w * 10)));
   let px = 0, py = 0, pp = 0;
   for (let i = 0; i < it.p.length; i += 3) {
@@ -1035,7 +1045,7 @@ function encodeItem(it) {
 function decodeItem(s) {
   try {
     if (s[0] === "M") { const o = JSON.parse(s.slice(1)); return Array.isArray(o.p) && o.p.length >= 4 ? { t: 3, k: o.k === "a" ? "a" : "d", p: o.p.map(Number) } : null; }
-    if (s[0] === "T") { const o = JSON.parse(s.slice(1)); return { t: 2, x: +o.x || 0, y: +o.y || 0, w: +o.w || 300, z: +o.z || 22, c: isHex(o.c) ? o.c : (PEN[o.c] || PEN[0]), txt: String(o.txt || ""), hw: !!o.hw, ...(o.box ? { box: { d: o.box === 2 } } : {}), ...(o.mn ? { mn: true } : {}), ...(typeof o.au === "string" ? { au: o.au } : {}), ...(o.task && typeof o.task.id === "string" ? { task: { id: o.task.id, l: String(o.task.l || "@default"), due: o.task.due ? String(o.task.due) : "", done: !!o.task.done } } : {}) }; }
+    if (s[0] === "T") { const o = JSON.parse(s.slice(1)); return { t: 2, x: +o.x || 0, y: +o.y || 0, w: +o.w || 300, z: +o.z || 22, c: isHex(o.c) ? o.c : (PEN[o.c] || PEN[0]), txt: String(o.txt || ""), hw: !!o.hw, ...(o.box ? { box: { d: o.box === 2 } } : {}), ...(o.mn ? { mn: true } : {}), ...(typeof o.au === "string" ? { au: o.au } : {}), ...(Array.isArray(o.fm) && o.fm.length ? { fm: o.fm.filter((r) => Array.isArray(r) && r[1] > r[0]).map((r) => [r[0] | 0, r[1] | 0, r[2] & 15, isHex(r[3]) ? r[3] : 0]) } : {}), ...(o.al === 1 || o.al === 2 ? { al: o.al } : {}), ...(o.task && typeof o.task.id === "string" ? { task: { id: o.task.id, l: String(o.task.l || "@default"), due: o.task.due ? String(o.task.due) : "", done: !!o.task.done } } : {}) }; }
     if (s[0] === "q" || s[0] === "k") {
       const t = s[0] === "k" ? 1 : 0, off = t ? 1 : 3, c = "#" + s.slice(off, off + 6);
       const n = decNums(s, off + 6), p = [];
@@ -1198,8 +1208,37 @@ function recognizeShape(p, small) {
 const mctx = document.createElement("canvas").getContext("2d");
 let layoutCache = new WeakMap();
 const FONT = (px, hw) => hw ? `600 ${px * 1.18}px Caveat, "Segoe Print", cursive` : `500 ${px}px Manrope, "Segoe UI", system-ui, sans-serif`;
+// Schrift je Formatierung: 1 fett, 2 kursiv (4 unterstrichen, 8 durchgestrichen werden als Linien gezeichnet)
+const FONTF = (px, hw, f) => (f & 2 ? "italic " : "") + (hw ? `${f & 1 ? 700 : 600} ${px * 1.18}px Caveat, "Segoe Print", cursive` : `${f & 1 ? 700 : 500} ${px}px Manrope, "Segoe UI", system-ui, sans-serif`);
+// Text mit Formatierung (fm: Abschnitte [von, bis, Format, Farbe]) und Ausrichtung (al: 1 Mitte, 2 rechts) umbrechen
+function layoutRich(it) {
+  const fl = new Uint8Array(it.txt.length), col = new Array(it.txt.length);
+  for (const [a, b, f, c] of it.fm || []) for (let i = Math.max(0, a); i < Math.min(b, it.txt.length); i++) { fl[i] = f; col[i] = c || 0; }
+  const meas = (t, f) => { mctx.font = FONTF(it.z, it.hw, f); return mctx.measureText(t).width; };
+  const lines = []; let off = 0;
+  for (const para of it.txt.split("\n")) {
+    let segs = [], lw = 0;
+    const push = () => { while (segs.length && !segs[segs.length - 1].t.trim()) lw -= segs.pop().w; lines.push({ segs, w: Math.max(0, lw) }); segs = []; lw = 0; };
+    let pos = 0;
+    for (const tok of para.split(/(\s+)/)) {
+      if (!tok) continue;
+      const parts = []; let ps = 0; // Wort an Formatgrenzen teilen
+      for (let i = 1; i <= tok.length; i++) { const g = off + pos; if (i === tok.length || fl[g + i] !== fl[g + ps] || col[g + i] !== col[g + ps]) { const t = tok.slice(ps, i); parts.push({ t, f: fl[g + ps], c: col[g + ps], w: meas(t, fl[g + ps]) }); ps = i; } }
+      const tw = parts.reduce((a, q) => a + q.w, 0), space = !tok.trim();
+      if (lw + tw > it.w && segs.length) { push(); if (space) { pos += tok.length; continue; } }
+      if (tw > it.w && !segs.length) { // überlanges Wort zeichenweise umbrechen
+        for (const q of parts) for (const ch of q.t) { const cw = meas(ch, q.f); if (lw + cw > it.w && segs.length) push(); segs.push({ t: ch, f: q.f, c: q.c, x: lw, w: cw }); lw += cw; }
+      } else for (const q of parts) { segs.push({ ...q, x: lw }); lw += q.w; }
+      pos += tok.length;
+    }
+    lines.push({ segs, w: lw }); off += para.length + 1;
+  }
+  let maxW = 0; for (const l of lines) maxW = Math.max(maxW, l.w);
+  return { lines: lines.map((l) => l.segs.map((q) => q.t).join("")), rich: lines, w: it.al ? it.w : maxW, h: lines.length * it.z * 1.3 };
+}
 function layoutText(it) {
   let L = layoutCache.get(it); if (L) return L;
+  if ((it.fm && it.fm.length) || it.al) { L = layoutRich(it); layoutCache.set(it, L); return L; }
   mctx.font = FONT(it.z, it.hw);
   const lines = []; let maxW = 0;
   for (const para of it.txt.split("\n")) {
@@ -1249,7 +1288,20 @@ function drawItem(ctx, it, s) {
     if (it.au) drawAudioChip(ctx, it, L, s);
     if (it.task || it.mn) drawTaskChip(ctx, it, L, s);
     ctx.fillStyle = it.task ? (it.task.done ? "#2e7d4f" : "#1f3f6e") : it.mn ? "#7a5a22" : it.c; ctx.font = FONT(it.z * s, it.hw); ctx.textBaseline = "top";
-    L.lines.forEach((ln, i) => ctx.fillText(ln, it.x * s, (it.y + i * it.z * 1.3 + it.z * 0.12) * s));
+    if (L.rich) { // formatierter Text: Abschnitt für Abschnitt
+      const base = ctx.fillStyle;
+      L.rich.forEach((ln, i) => {
+        const x0 = it.x + (it.al === 1 ? (it.w - ln.w) / 2 : it.al === 2 ? it.w - ln.w : 0), y = it.y + i * it.z * 1.3 + it.z * 0.12;
+        for (const q of ln.segs) {
+          ctx.font = FONTF(it.z * s, it.hw, q.f); ctx.fillStyle = q.c || base; ctx.fillText(q.t, (x0 + q.x) * s, y * s);
+          if (q.f & 12) { ctx.strokeStyle = q.c || base; ctx.lineWidth = Math.max(1, it.z * 0.07 * s); ctx.beginPath();
+            if (q.f & 4) { ctx.moveTo((x0 + q.x) * s, (y + it.z * 1.02) * s); ctx.lineTo((x0 + q.x + q.w) * s, (y + it.z * 1.02) * s); }
+            if (q.f & 8) { ctx.moveTo((x0 + q.x) * s, (y + it.z * 0.56) * s); ctx.lineTo((x0 + q.x + q.w) * s, (y + it.z * 0.56) * s); }
+            ctx.stroke(); }
+        }
+      });
+      ctx.fillStyle = base;
+    } else L.lines.forEach((ln, i) => ctx.fillText(ln, it.x * s, (it.y + i * it.z * 1.3 + it.z * 0.12) * s));
     if (it.task?.done) { ctx.strokeStyle = "#2e7d4f"; ctx.lineWidth = Math.max(1, it.z * 0.08 * s); L.lines.forEach((ln, i) => { const yy = (it.y + i * it.z * 1.3 + it.z * 0.68) * s; ctx.beginPath(); ctx.moveTo(it.x * s, yy); ctx.lineTo((it.x + mctx.measureText(ln).width) * s, yy); ctx.stroke(); }); }
     return;
   }
@@ -4812,6 +4864,103 @@ function drawSelOverlay(ctx) {
 
 /* ================= Text bearbeiten ================= */
 let textEd = null; // {pg, item, x, y, w, z, c, ta}
+// ---- Schreibfeld mit Formatierung: Inhalt ⇄ Text + Formatabschnitte ----
+const TX_BLOCK = /^(DIV|P|LI|UL|OL|H[1-6])$/;
+const cssHex = (v) => { try { mctx.fillStyle = "#000"; mctx.fillStyle = v; return mctx.fillStyle; } catch { return 0; } };
+function readEditor(root) {
+  let txt = "", touched = false, a = null, b = null; const fm = [], sel = getSelection();
+  const at = (node, off) => { if (!sel.rangeCount) return; if (sel.anchorNode === node && sel.anchorOffset === off) a = txt.length; if (sel.focusNode === node && sel.focusOffset === off) b = txt.length; };
+  const walk = (node, f, c) => {
+    if (node.nodeType === 3) {
+      const v = node.nodeValue; if (sel.rangeCount) { if (sel.anchorNode === node) a = txt.length + sel.anchorOffset; if (sel.focusNode === node) b = txt.length + sel.focusOffset; }
+      if (!v) return;
+      if (f || c) { const last = fm[fm.length - 1]; if (last && last[1] === txt.length && last[2] === f && last[3] === c) last[1] += v.length; else fm.push([txt.length, txt.length + v.length, f, c]); }
+      txt += v; touched = true; return;
+    }
+    if (node.nodeType !== 1) return;
+    const tg = node.tagName;
+    if (tg === "BR") { if (!(node.parentNode.childNodes.length === 1 && (node.parentNode === root || TX_BLOCK.test(node.parentNode.tagName)))) { txt += "\n"; touched = false; } return; }
+    if (node !== root && TX_BLOCK.test(tg)) { if (touched) txt += "\n"; touched = true; }
+    if (node !== root) {
+      const st = node.style;
+      if (tg === "B" || tg === "STRONG" || st.fontWeight === "bold" || +st.fontWeight >= 600) f |= 1; else if (st.fontWeight === "normal" || st.fontWeight === "400") f &= ~1;
+      if (tg === "I" || tg === "EM" || st.fontStyle === "italic") f |= 2;
+      const td = st.textDecorationLine || st.textDecoration || "";
+      if (tg === "U" || td.includes("underline")) f |= 4;
+      if (tg === "S" || tg === "STRIKE" || tg === "DEL" || td.includes("line-through")) f |= 8;
+      const cc = (tg === "FONT" && node.getAttribute("color")) || st.color; if (cc) c = cssHex(cc) || c;
+    }
+    const kids = node.childNodes;
+    for (let k = 0; k < kids.length; k++) { at(node, k); walk(kids[k], f, c); }
+    at(node, kids.length);
+  };
+  walk(root, 0, 0);
+  if (a == null) a = txt.length; if (b == null) b = a;
+  return { txt, fm, sel: [a, b] };
+}
+function writeEditor(root, txt, fm, sel) {
+  root.textContent = "";
+  const marks = [], want = sel ? [sel[0], sel[1]] : [];
+  let off = 0;
+  for (const line of txt.split("\n")) {
+    const div = document.createElement("div");
+    if (!line) { div.append(document.createElement("br")); want.forEach((v, k) => { if (v === off) marks[k] = [div, 0]; }); }
+    else {
+      const cuts = new Set([0, line.length]);
+      for (const [x, y] of fm || []) { if (x > off && x < off + line.length) cuts.add(x - off); if (y > off && y < off + line.length) cuts.add(y - off); }
+      const cs = [...cuts].sort((p, q) => p - q);
+      for (let k = 0; k + 1 < cs.length; k++) {
+        const g = off + cs[k], r = (fm || []).find(([x, y]) => x <= g && y > g), tn = document.createTextNode(line.slice(cs[k], cs[k + 1]));
+        let node = tn; const f = r ? r[2] : 0, c = r ? r[3] : 0;
+        for (const [bit, tag] of [[1, "b"], [2, "i"], [4, "u"], [8, "strike"]]) if (f & bit) { const w = document.createElement(tag); w.append(node); node = w; }
+        if (c) { const w = document.createElement("font"); w.setAttribute("color", c); w.append(node); node = w; }
+        div.append(node);
+        want.forEach((v, q) => { if (marks[q] == null && v >= g && v <= off + cs[k + 1]) marks[q] = [tn, v - g]; });
+      }
+    }
+    root.append(div); off += line.length + 1;
+  }
+  if (sel && marks[0]) { const m1 = marks[1] || marks[0]; try { getSelection().setBaseAndExtent(marks[0][0], marks[0][1], m1[0], m1[1]); } catch {} }
+}
+const fmNorm = (fm, len) => { const out = []; for (const [x, y, f, c] of [...fm].sort((p, q) => p[0] - q[0])) { const e = Math.min(y, len); if (e <= x || (!f && !c)) continue; const l = out[out.length - 1]; if (l && l[1] === x && l[2] === f && l[3] === c) l[1] = e; else out.push([x, e, f, c || 0]); } return out; };
+// Zeilenweise Eingriffe (Liste, Nummer, Kästchen, Einzug) am Modell, danach zurück ins Schreibfeld
+const TX_PRE = /^( *)(• |☐ |☑ |\d+\. )?/;
+function txEdit(fn) {
+  if (!textEd) return; const ta = textEd.ta, m = readEditor(ta);
+  const ins = (pos, str) => { const n = str.length; if (!n) return; m.txt = m.txt.slice(0, pos) + str + m.txt.slice(pos); m.fm = m.fm.map(([x, y, f, c]) => [x >= pos ? x + n : x, y > pos ? y + n : y, f, c]); m.sel = m.sel.map((v) => v >= pos ? v + n : v); };
+  const del = (x0, y0) => { const n = y0 - x0; if (n <= 0) return; m.txt = m.txt.slice(0, x0) + m.txt.slice(y0); m.fm = m.fm.map(([x, y, f, c]) => [x >= y0 ? x - n : Math.min(x, x0), y >= y0 ? y - n : Math.min(y, x0), f, c]).filter((r) => r[1] > r[0]); m.sel = m.sel.map((v) => v >= y0 ? v - n : Math.min(v, x0)); };
+  const ls = (pos) => m.txt.lastIndexOf("\n", pos - 1) + 1;
+  fn(m, { ins, del, ls });
+  writeEditor(ta, m.txt, m.fm, m.sel); positionTextEditor();
+}
+// alle Zeilen der Auswahl, von unten nach oben (damit sich Positionen nicht verschieben)
+function txLines(m, ls, each) {
+  const lo = Math.min(m.sel[0], m.sel[1]), hi = Math.max(m.sel[0], m.sel[1]); const starts = [];
+  for (let st = ls(hi); ; st = ls(st - 1)) { starts.push(st); if (st <= ls(lo) || st === 0) break; }
+  for (const st of starts) { const end = m.txt.indexOf("\n", st); each(st, m.txt.slice(st, end < 0 ? m.txt.length : end)); }
+}
+function txPrefix(kind) {
+  txEdit((m, { ins, del, ls }) => txLines(m, ls, (st, line) => {
+    const mt = line.match(TX_PRE), ind = mt[1].length, cur = mt[2] || "";
+    let nx = "";
+    if (kind === "bullet") nx = cur === "• " ? "" : "• ";
+    else if (kind === "check") nx = cur === "☐ " ? "☑ " : cur === "☑ " ? "" : "☐ ";
+    else if (kind === "num") { if (/^\d/.test(cur)) nx = ""; else { const ps = st ? ls(st - 1) : -1, pm = ps >= 0 ? m.txt.slice(ps, st - 1).match(/^ *(\d+)\. /) : null; nx = (pm ? +pm[1] + 1 : 1) + ". "; } }
+    del(st + ind, st + ind + cur.length); ins(st + ind, nx);
+  }));
+}
+function txIndent(d) {
+  txEdit((m, { ins, del, ls }) => txLines(m, ls, (st, line) => { if (d > 0) ins(st, "    "); else del(st, st + Math.min(4, line.match(/^ */)[0].length)); }));
+}
+// Enter: Liste/Nummerierung/Kästchen in der neuen Zeile fortsetzen; leerer Punkt beendet die Liste
+function txContinue() {
+  txEdit((m, { ins, del, ls }) => {
+    const c = m.sel[0], st = ls(c); if (m.sel[1] !== c || !st) return;
+    const ps = ls(st - 1), prev = m.txt.slice(ps, st - 1), mt = prev.match(TX_PRE); if (!mt[2]) return;
+    if (prev.length === mt[0].length) { del(st - 1, st); del(ps + mt[1].length, ps + mt[0].length); return; }
+    ins(st, mt[1] + (/^\d/.test(mt[2]) ? (parseInt(mt[2]) + 1) + ". " : mt[2] === "☑ " ? "☐ " : mt[2]));
+  });
+}
 function openTextEditor(pg, item, x, y) {
   commitText();
   if (item?.box) { toggleBox(pg, item); return; }
@@ -4821,27 +4970,44 @@ function openTextEditor(pg, item, x, y) {
   const z = item ? item.z : phone ? Math.max(TXT[state.textSize], 30) : TXT[state.textSize];
   const c = item ? item.c : state.penColor, hw = item ? !!item.hw : !!state.textHw;
   const w = item ? item.w : phone ? PW - 88 : Math.max(120, Math.min(520, PW - x - 16));
-  const ta = el("textarea", { class: "textedit", id: "textedit", spellcheck: "true", "aria-label": "Text" });
-  ta.value = item ? item.txt : "";
-  textEd = { pg, item, x: item ? item.x : x, y: item ? item.y : y - z * 0.6, w, z, c, hw, ta };
+  const ta = el("div", { class: "textedit", id: "textedit", contenteditable: "true", spellcheck: "true", role: "textbox", "aria-multiline": "true", "aria-label": "Text" });
+  textEd = { pg, item, x: item ? item.x : x, y: item ? item.y : y - z * 0.6, w, z, c, hw, ta, al: item ? item.al || 0 : 0 };
   if (hw) ta.classList.add("hw");
-  ta.addEventListener("input", () => positionTextEditor());
-  ta.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { e.preventDefault(); commitText(); return; }
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { // Aufzählung / Nummerierung in der nächsten Zeile fortsetzen
-      const v = ta.value, p = ta.selectionStart, ls = v.lastIndexOf("\n", p - 1) + 1, line = v.slice(ls, p), m = line.match(/^(• |- |(\d+)\. )/);
-      if (!m) return;
-      e.preventDefault();
-      if (line === m[1]) { ta.value = v.slice(0, ls) + v.slice(p); ta.setSelectionRange(ls, ls); } // leerer Punkt: Liste beenden
-      else { const nx = m[2] ? (+m[2] + 1) + ". " : m[1]; ta.value = v.slice(0, p) + "\n" + nx + v.slice(ta.selectionEnd); const q = p + 1 + nx.length; ta.setSelectionRange(q, q); }
-      positionTextEditor();
-    }
-  });
-  $("#stage").append(ta, textFrame());
+  ta.addEventListener("input", (e) => { if (e.inputType === "insertParagraph" || e.inputType === "insertLineBreak") txContinue(); positionTextEditor(); });
+  ta.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); commitText(); } });
+  ta.addEventListener("paste", (e) => { e.preventDefault(); const t = (e.clipboardData || window.clipboardData)?.getData("text/plain") || ""; if (t) document.execCommand("insertText", false, t); });
+  $("#stage").append(ta, textFrame(), textBar());
+  try { document.execCommand("styleWithCSS", false, false); } catch {}
+  const t0 = item ? item.txt : "";
   E.hide = item ? new Set([item]) : null; E.requestDraw();
   positionTextEditor();
   try { ta.focus({ preventScroll: true }); } catch {}
-  setTimeout(() => { if (document.activeElement !== ta) ta.focus({ preventScroll: true }); }, 0);
+  writeEditor(ta, t0, item ? item.fm || [] : [], [t0.length, t0.length]); positionTextEditor();
+  setTimeout(() => { if (textEd && textEd.ta === ta && document.activeElement !== ta) { ta.focus({ preventScroll: true }); } }, 0);
+}
+// Formatleiste am unteren Rand (am Handy direkt über der Tastatur)
+function textBar() {
+  $("#txbar")?.remove();
+  const keep = (e) => { e.preventDefault(); e.stopPropagation(); };
+  const btn = (label, title, fn, cls, html) => el("button", { type: "button", class: "txb" + (cls ? " " + cls : ""), title, "aria-label": title, ...(html ? { html: label } : { text: label }), onpointerdown: keep,
+    onclick: (e) => { e.preventDefault(); if (!textEd) return; fn(); if (textEd) { try { if (document.activeElement !== textEd.ta) textEd.ta.focus({ preventScroll: true }); } catch {} positionTextEditor(); sync(); } } });
+  const cmd = (c, v) => () => { try { document.execCommand(c, false, v); } catch {} };
+  const size = (d) => () => { textEd.z = clamp(Math.round(textEd.z * (d > 0 ? 1.15 : 1 / 1.15) * 10) / 10, 8, 120); };
+  const AL = ['<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h13"/></svg>', '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M7 12h10M5.500 18h13"/></svg>', '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M10 12h10M7 18h13"/></svg>'];
+  const alb = btn(AL[textEd.al], "Ausrichtung: links, Mitte, rechts", () => { textEd.al = (textEd.al + 1) % 3; alb.innerHTML = AL[textEd.al]; }, "", true);
+  const B = btn("B", "Fett", cmd("bold"), "fb"), I = btn("I", "Kursiv", cmd("italic"), "fi"), U = btn("U", "Unterstrichen", cmd("underline"), "fu"), S = btn("S", "Durchgestrichen", cmd("strikeThrough"), "fs");
+  const sync = () => { try { B.classList.toggle("on", document.queryCommandState("bold")); I.classList.toggle("on", document.queryCommandState("italic")); U.classList.toggle("on", document.queryCommandState("underline")); S.classList.toggle("on", document.queryCommandState("strikeThrough")); } catch {} };
+  const onSel = () => { if (!$("#txbar")) { document.removeEventListener("selectionchange", onSel); return; } sync(); };
+  document.addEventListener("selectionchange", onSel);
+  const cols = ["#1b1f24", "#1f4fbf", "#c62828", "#1e7d4f"].map((c) => el("button", { type: "button", class: "txb col", title: "Schriftfarbe", "aria-label": "Schriftfarbe", style: "--c:" + c, onpointerdown: keep, onclick: (e) => { e.preventDefault(); cmd("foreColor", c)(); } }));
+  return el("div", { class: "txbar mpanel", id: "txbar", onpointerdown: (e) => { if (e.target.id === "txbar") keep(e); } },
+    btn(ICON.pen || "✎", "Handschrift (Stift)", () => { commitText(); setTool("pen"); }, "", !!ICON.pen),
+    btn("☐", "Kästchen zum Abhaken", () => txPrefix("check")),
+    el("span", { class: "txsep" }), B, I, U, S, ...cols,
+    el("span", { class: "txsep" }), btn("A−", "Schrift kleiner", size(-1)), btn("A+", "Schrift größer", size(1)),
+    el("span", { class: "txsep" }), btn("•", "Aufzählung", () => txPrefix("bullet")), btn("1.", "Nummerierung", () => txPrefix("num")), alb,
+    btn("⇥", "Einzug vergrößern", () => txIndent(1)), btn("⇤", "Einzug verkleinern", () => txIndent(-1)),
+    el("span", { class: "txsep" }), btn("Löschen", "Textfeld löschen", () => { textEd.ta.textContent = ""; commitText(); }, "danger"), btn("Fertig", "Fertig", () => commitText(), "ok"));
 }
 function positionTextEditor() {
   if (!textEd) return;
@@ -4851,7 +5017,7 @@ function positionTextEditor() {
   ta.style.top = ((pg.y + y - E.oy) * s - 2) + "px";
   ta.style.width = (w * s + 4) + "px";
   ta.style.fontSize = (z * s * (textEd.hw ? 1.18 : 1)) + "px";
-  ta.style.color = c;
+  ta.style.color = c; ta.style.textAlign = ["left", "center", "right"][textEd.al || 0];
   ta.style.height = "auto";
   ta.style.height = Math.max(z * s * 1.3 + 4, ta.scrollHeight) + "px";
   const fr = $("#textframe"); if (fr) { fr.style.left = ta.style.left; fr.style.top = ta.style.top; fr.style.width = ta.style.width; fr.style.height = ta.style.height; }
@@ -4872,28 +5038,22 @@ function textFrame() {
   };
   const size = (d) => el("button", { type: "button", class: "tfbtn", text: d > 0 ? "A+" : "A−", onpointerdown: (e) => { e.preventDefault(); e.stopPropagation(); },
     onclick: (e) => { e.preventDefault(); if (!textEd) return; textEd.z = clamp(Math.round(textEd.z * (d > 0 ? 1.15 : 1 / 1.15) * 10) / 10, 8, 120); positionTextEditor(); try { textEd.ta.focus({ preventScroll: true }); } catch {} } });
-  const act = (label, title, fn, danger) => el("button", { type: "button", class: "tfbtn" + (danger ? " danger" : ""), title, text: label, onpointerdown: (e) => { e.preventDefault(); e.stopPropagation(); },
-    onclick: (e) => { e.preventDefault(); if (!textEd) return; fn(); if (textEd) try { textEd.ta.focus({ preventScroll: true }); } catch {} } });
   return el("div", { class: "textframe", id: "textframe" },
     drag(el("div", { class: "tfmove", title: "Verschieben", html: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg>' }),
       (T, dx, dy, x0, y0) => { T.x = clamp(x0 + dx, 0, PW - 20); T.y = clamp(y0 + dy, 0, T.pg.h - 10); }),
     drag(el("div", { class: "tfwidth", title: "Breite ändern" }), (T, dx, dy, x0, y0, w0) => { T.w = clamp(w0 + dx, 40, PW - T.x); }),
-    el("div", { class: "tfbar" },
-      act("•", "Aufzählung", () => { const ta = textEd.ta, v = ta.value, p = ta.selectionStart, ls = v.lastIndexOf("\n", p - 1) + 1; const has = /^(• |- )/.test(v.slice(ls)); ta.value = has ? v.slice(0, ls) + v.slice(ls + 2) : v.slice(0, ls) + "• " + v.slice(ls); const q = p + (has ? -2 : 2); ta.setSelectionRange(q, q); positionTextEditor(); }),
-      size(-1), size(1),
-      act("Löschen", "Textfeld löschen", () => { textEd.ta.value = ""; commitText(); }, true),
-      act("Fertig", "Fertig", () => commitText())));
+    el("div", { class: "tfbar" }));
 }
 function commitText() {
   if (!textEd) return;
-  const { pg, item, x, y, w, z, c, hw, ta } = textEd; textEd = null;
-  const txt = ta.value.replace(/\s+$/, "");
-  ta.remove(); $("#textframe")?.remove(); E.hide = null;
+  const { pg, item, x, y, w, z, c, hw, ta, al } = textEd; const m = readEditor(ta); textEd = null;
+  const txt = m.txt.replace(/\s+$/, ""), fm = fmNorm(m.fm, txt.length);
+  ta.remove(); $("#textframe")?.remove(); $("#txbar")?.remove(); E.hide = null;
   if (!state.note || !state.note.pages.includes(pg)) return;
-  if (item && txt === item.txt && x === item.x && y === item.y && w === item.w && z === item.z) { E.requestDraw(); return; }
+  if (item && txt === item.txt && x === item.x && y === item.y && w === item.w && z === item.z && (al || 0) === (item.al || 0) && JSON.stringify(fm) === JSON.stringify(item.fm || [])) { E.requestDraw(); return; }
   const removed = [], added = [];
   if (item) { const idx = pg.items.indexOf(item); if (idx >= 0) { removed.push({ idx, item }); pg.items.splice(idx, 1); } }
-  if (txt) { const ni = { ...(item || {}), t: 2, x, y, w, z, c, txt, hw }; pg.items.push(ni); added.push(ni); Rec.mark(pg, ni); }
+  if (txt) { const ni = { ...(item || {}), t: 2, x, y, w, z, c, txt, hw }; if (fm.length) ni.fm = fm; else delete ni.fm; if (al) ni.al = al; else delete ni.al; pg.items.push(ni); added.push(ni); Rec.mark(pg, ni); }
   if (removed.length || added.length) { pushOp({ page: pg.id, removed, added }); markDirty(pg); }
   E.requestDraw();
 }
@@ -5690,7 +5850,7 @@ function segDist(px, py, ax, ay, bx, by) {
 }
 
 window.addEventListener("keydown", (e) => {
-  if (state.view !== "edit" || e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  if (state.view !== "edit" || e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.isContentEditable) return;
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   else if ((e.ctrlKey || e.metaKey) && k === "y") { e.preventDefault(); redo(); }
