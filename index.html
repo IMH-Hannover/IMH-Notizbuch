@@ -1421,7 +1421,7 @@ function paintPage(ctx, pg, s, o = {}) {
   } else drawTemplate(ctx, pg, s, v, o);
   const vis = (it) => { const b = bbox(it); return !(b[2] < v[0] || b[0] > v[2] || b[3] < v[1] || b[1] > v[3]); };
   PAINT_PG = pg;
-  if (o.fast && inkWeight(pg) > 9000) { const ink = inkCache(pg, o.fast); ctx.drawImage(ink.c, 0, 0, w, h); if (o.extra) for (const it of o.extra) if (vis(it)) drawItem(ctx, it, s); return; }
+  if (o.fast && !o.hide && inkWeight(pg) > 9000) { const ink = inkCache(pg, o.fast); ctx.drawImage(ink.c, 0, 0, w, h); if (o.extra) for (const it of o.extra) if (vis(it)) drawItem(ctx, it, s); return; }
   for (const it of pg.items) { if (o.hide && o.hide.has(it)) continue; if (vis(it)) drawItem(ctx, it, s); }
   if (o.extra) for (const it of o.extra) if (vis(it)) drawItem(ctx, it, s);
 }
@@ -5036,7 +5036,9 @@ function textBar() {
       sep(), btn(TX_ICON.trash, "Textfeld löschen", () => { textEd.ta.textContent = ""; commitText(); }, "danger")),
     btn(TX_ICON.done + "<span>Fertig</span>", "Fertig", () => commitText(), "ok"));
 }
-const kbInset = () => { const vv = window.visualViewport; return vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0; };
+let nativeKb = 0; // von der Android-Hülle gemeldete Tastaturhöhe
+if (Native) { window.__imhKb = (px) => { nativeKb = +px || 0; if (!nativeKb && !textEd) { E.kb = 0; } textViewFix(); }; try { if (Native.keyboard) nativeKb = Native.keyboard() || 0; } catch {} }
+const kbInset = () => { const vv = window.visualViewport; return Math.max(nativeKb, vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0); };
 function textViewFix() {
   if (!textEd || !E.stage) return;
   const bar = $("#txbar"), inset = kbInset(), sr = E.stage.getBoundingClientRect();
@@ -5193,7 +5195,7 @@ E.draw = function () {
       const sx = (0 - E.ox) * z, sy = (pg.y - E.oy) * z;
       pageShadow(ctx, sx, sy, PW * z, pg.h * z);
       ctx.save(); ctx.beginPath(); ctx.rect(sx, sy, PW * z, pg.h * z); ctx.clip(); ctx.translate(sx, sy);
-      paintPage(ctx, pg, z, { px: { d, sx, sy }, view: [vx0, vy0 - pg.y, vx1, vy1 - pg.y], fast: d * z, extra: E.liveInk ? extraOf(pg) : null });
+      paintPage(ctx, pg, z, { px: { d, sx, sy }, view: [vx0, vy0 - pg.y, vx1, vy1 - pg.y], fast: d * z, hide: E.hide, extra: E.liveInk ? extraOf(pg) : null });
       ctx.restore();
     }
     drawSelOverlay(ctx); drawMeasureSel(ctx); drawRuler(ctx);

@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
     private static final String APP_HOST = "imh-hannover.github.io";
     private static final int REQ_FILE = 1, REQ_GEO = 2, REQ_MIC = 3, REQ_ACCOUNT = 4;
     private volatile String lastToken = "";
+    private int lastKb = -1;
     private final java.util.ArrayList<File> incoming = new java.util.ArrayList<>();
     private static final String REDIRECT = "de.imh.notizbuch:/oauth2redirect";
     private static final String TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -144,7 +145,9 @@ public class MainActivity extends Activity {
     final class Bridge {
         @JavascriptInterface public boolean penButton() { return web.penButton; }
         @JavascriptInterface public String lastTouch() { return web.lastTouch; }
-        @JavascriptInterface public int version() { return 6; }
+        /** Hoehe der Bildschirmtastatur in CSS-Pixeln (ab Android 11; sonst verkleinert das System die Ansicht selbst). */
+        @JavascriptInterface public int keyboard() { return android.os.Build.VERSION.SDK_INT >= 30 ? Math.round(Math.max(0, lastKb) / getResources().getDisplayMetrics().density) : 0; }
+        @JavascriptInterface public int version() { return 7; }
 
         // ---- Dateien, die aus einer anderen App an das Notizbuch geteilt wurden (z. B. PDFs aus Samsung Notes) ----
         @JavascriptInterface public String sharedInfo() {
@@ -404,7 +407,24 @@ public class MainActivity extends Activity {
             }
         });
 
-        setContentView(web);
+        // Tastatur: die Web-Ansicht behaelt ihre Groesse (kein Neuaufbau, kein Flackern). Die Hoehe der Tastatur wird der Web-App gemeldet,
+        // die Schreibfeld und Formatleiste selbst darueber haelt.
+        final android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+        root.setBackgroundColor(bg);
+        root.addView(web, new android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            final float density = getResources().getDisplayMetrics().density;
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+                android.graphics.Insets ime = insets.getInsets(android.view.WindowInsets.Type.ime());
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                final int kb = Math.max(0, ime.bottom - bars.bottom);
+                if (kb != lastKb) { lastKb = kb; web.evaluateJavascript("window.__imhKb&&window.__imhKb(" + Math.round(kb / density) + ")", null); }
+                return android.view.WindowInsets.CONSUMED;
+            });
+        }
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(APP_URL);
         handleAuthIntent(getIntent());
         handleShareIntent(getIntent());
