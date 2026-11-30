@@ -96,6 +96,18 @@ body{-webkit-touch-callout:none}
 .card,.ftile,.srow{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .card,.ftile{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 .card{display:flex;flex-direction:column;gap:8px;min-width:0;border:0;background:transparent;padding:0;text-align:center}
+.thumb .pickmark{position:absolute;left:8px;top:8px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--panel) 86%,transparent);box-shadow:0 0 0 1.5px color-mix(in srgb,var(--fg) 35%,transparent);color:transparent;z-index:2}
+.card.picked .thumb .pickmark{background:var(--accent);color:var(--panel);box-shadow:0 0 0 2px var(--panel)}
+.card.picked .thumb{outline:2.5px solid var(--accent);outline-offset:2px}
+.card.picking:hover .thumb{transform:none}
+.pickbar{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:6;display:flex;align-items:center;gap:4px;max-width:calc(100% - 24px);padding:6px 8px;border-radius:16px;background:color-mix(in srgb,var(--panel) 94%,transparent);backdrop-filter:blur(16px) saturate(1.2);-webkit-backdrop-filter:blur(16px) saturate(1.2);border:1px solid var(--line);box-shadow:0 14px 34px -16px rgba(20,24,32,.55),0 2px 6px -2px rgba(20,24,32,.2);white-space:nowrap}
+.pkb{display:flex;align-items:center;gap:6px;height:40px;padding:0 11px;border:0;border-radius:11px;background:transparent;color:var(--fg);font-weight:600;font-size:.86rem}
+.pkb span{display:grid;place-items:center}.pkb svg{width:20px;height:20px;display:block}
+.pkb:active{background:var(--sel)}.pkb:disabled{opacity:.4}
+.pkb.x{padding:0 9px}.pkb.danger{color:var(--danger)}.pkb.danger.armed{background:var(--danger);color:#fff}
+.pkn{font-size:.9rem;padding:0 6px 0 2px}.pksp{width:1px;height:20px;background:var(--line);margin:0 4px}
+.lib:has(.pickbar) .fab,.lib:has(.pickbar) .newfab{display:none}
+@media (max-width:560px){.pickbar{left:10px;right:10px;transform:none;max-width:none;justify-content:space-between}.pkb .pkl{display:none}.pkb.danger.armed .pkl{display:block}.pksp{display:none}}
 .thumb{aspect-ratio:5/4;width:100%;border-radius:14px;border:1px solid var(--line);background:var(--paper);overflow:hidden;position:relative;
   background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:9px 9px;box-shadow:0 1px 3px rgba(10,20,30,.08)}
 .thumb img{width:100%;height:100%;object-fit:cover;object-position:top;display:block;background:var(--paper);pointer-events:none;-webkit-user-drag:none;user-select:none}
@@ -2173,7 +2185,7 @@ window.addEventListener("resize", () => { clearTimeout(libResizeT); libResizeT =
 const narrow = () => window.innerWidth <= 760;
 const SPACE_ICON = (color) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.3 2.9-5 5.5-5s4.9 1.7 5.5 5"/><circle cx="17" cy="9.5" r="2.5"/><path d="M15.6 14.3c2.6-.4 4.4 1.2 4.9 4.2"/></svg>`;
 const FOLDER_ICON = (color, open) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="${open ? color : "none"}" fill-opacity="${open ? ".22" : "0"}" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
-function goFolder(id) { state.folder = id; libUi.search = ""; libUi.searching = false; libUi.menu = false; if (narrow()) libUi.side = false; if (isFolderId(id)) for (const p of folderPath(id)) expanded.add(p); saveExpanded(); savePrefs(); render(); }
+function goFolder(id) { state.pick = null; state.folder = id; libUi.search = ""; libUi.searching = false; libUi.menu = false; if (narrow()) libUi.side = false; if (isFolderId(id)) for (const p of folderPath(id)) expanded.add(p); saveExpanded(); savePrefs(); render(); }
 // Kurz tippen = öffnen. Lange drücken und loslassen = Menü. Lange drücken und ziehen = in einen Ordner verschieben.
 let dragActive = false, pressing = false, pendingRender = false;
 function renderLibSoon() { if (state.view !== "lib") return; if (pressing || dragActive) pendingRender = true; else render(); }
@@ -2181,8 +2193,10 @@ document.addEventListener("touchmove", (e) => { if (dragActive && e.cancelable) 
 document.addEventListener("contextmenu", (e) => { if (state.view === "lib" && !(e.target.closest && e.target.closest("input,textarea,select"))) e.preventDefault(); });
 async function moveTo(payload, target) {
   if (payload.kind === "note") {
-    const n = state.notes.get(payload.id);
-    if (n && (n.folder || "") !== target) { await updateNoteMeta(payload.id, { folder: target }); render(); }
+    const ids = state.pick && state.pick.has(payload.id) ? [...state.pick] : [payload.id]; let ch = false;
+    for (const id of ids) { const n = state.notes.get(id); if (n && (n.folder || "") !== target) { await updateNoteMeta(id, { folder: target }); ch = true; } }
+    if (state.pick && ids.length > 1) state.pick = null;
+    if (ch) render();
   } else {
     const f = state.folders.get(payload.id); if (!f || (f.parent || "") === target) return;
     if (target && isDescendant(target, payload.id)) return;
@@ -2268,7 +2282,48 @@ function noteCard(id, n) {
   const card = el("button", { class: "card" + ((n.pages || []).length > 1 ? " stack" : ""), "aria-label": "Öffnen: " + (n.title || "Notiz") }, thumb,
     el("span", { class: "t", text: n.title || "Notiz" }),
     el("span", { class: "d" + (up ? " up" : ""), text: up ? "nicht hochgeladen" : ds }));
-  return pressable(card, () => openNote(id), () => openDialog({ kind: "note", id }), { kind: "note", id, label: n.title || "Notiz" });
+  card.dataset.id = id;
+  if (state.pick) { card.classList.add("picking"); if (state.pick.has(id)) card.classList.add("picked"); thumb.append(el("span", { class: "pickmark", html: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>' })); }
+  // Tippen öffnet; lange drücken startet die Auswahl (weitere Notizen dann antippen); lange drücken und ziehen verschiebt in einen Ordner
+  return pressable(card, () => state.pick ? pickToggle(id) : openNote(id), () => { if (!state.pick) state.pick = new Set(); pickToggle(id, true); },
+    { kind: "note", id, label: state.pick && state.pick.has(id) && state.pick.size > 1 ? state.pick.size + " Notizen" : n.title || "Notiz" });
+}
+/* ---------- Mehrfachauswahl in der Übersicht ---------- */
+let pickGuard = 0; // nach dem Langdruck folgt noch ein Tipp-Ereignis auf die neu gezeichnete Karte – das darf die Auswahl nicht gleich wieder aufheben
+function pickToggle(id, on) {
+  if (!on && performance.now() < pickGuard) return;
+  const p = state.pick || (state.pick = new Set()); if (on) { if (p.has(id) && p.size > 1) p.delete(id); else p.add(id); pickGuard = performance.now() + 300; } else if (!p.has(id)) p.add(id); else p.delete(id);
+  render();
+}
+function pickBar() {
+  const ids = [...state.pick].filter((id) => state.notes.has(id)), n = ids.length;
+  const ic = (d) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const b = (icon, label, fn, cls) => el("button", { type: "button", class: "pkb" + (cls ? " " + cls : ""), disabled: !n && cls !== "x", onclick: fn }, el("span", { html: icon }), label ? el("span", { class: "pkl", text: label }) : null);
+  let armed = false;
+  const del = b(ic('<path d="M5 7h14M10 7V5.200h4V7M7.200 7l.900 12h7.800l.900-12M10.400 10.500v5.500M13.600 10.500v5.500"/>'), "Löschen", async () => {
+    if (!armed) { armed = true; del.querySelector(".pkl").textContent = n === 1 ? "Wirklich löschen?" : `Wirklich ${n} löschen?`; del.classList.add("armed"); return; }
+    try { for (const id of ids) await deleteNote(id); state.pick = null; render(); toastLib(`${n} Notiz${n > 1 ? "en liegen" : " liegt"} im Papierkorb – ${TRASH_DAYS} Tage wiederherstellbar.`); }
+    catch { state.notice = "Löschen hat nicht geklappt. Bitte erneut versuchen."; render(); }
+  }, "danger");
+  return el("div", { class: "pickbar", id: "pickbar" },
+    b(ic('<path d="M6 6l12 12M18 6L6 18"/>'), "", () => { state.pick = null; render(); }, "x"),
+    el("b", { class: "pkn", text: n === 1 ? "1 ausgewählt" : `${n} ausgewählt` }),
+    el("span", { class: "pksp" }),
+    b(ic('<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.300 12.300l2.500 2.500 4.900-5.300"/>'), "Alle", () => { for (const c of document.querySelectorAll("#libscroll .card[data-id]")) state.pick.add(c.dataset.id); render(); }, "x"),
+    n === 1 ? b(ICON.pen, "Details", () => { const id = ids[0]; state.pick = null; render(); openDialog({ kind: "note", id }); }) : null,
+    b(ICON.folder, "Verschieben", () => pickMove(ids)), del);
+}
+function pickMove(ids) {
+  const sel = folderOptions(isFolderId(state.folder) ? state.folder : "");
+  const done = async () => {
+    const f = sel.value; scrim.remove();
+    try { for (const id of ids) { const m = state.notes.get(id); if (m && (m.folder || "") !== f) await updateNoteMeta(id, { folder: f }); } state.pick = null; render(); toastLib(`${ids.length} Notiz${ids.length > 1 ? "en" : ""} verschoben${f ? " nach „" + (state.folders.get(f)?.name || "Ordner") + "“" : ""}.`); }
+    catch { state.notice = "Verschieben hat nicht geklappt. Bitte erneut versuchen."; render(); }
+  };
+  const sheet = el("form", { class: "sheet", onsubmit: (e) => { e.preventDefault(); done(); } }, el("h2", { text: ids.length === 1 ? "Notiz verschieben" : `${ids.length} Notizen verschieben` }), el("label", {}, "Ordner", sel),
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), el("button", { class: "btn primary", text: "Verschieben" })));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim);
 }
 function renderLib() {
   const app = $("#app"); app.replaceChildren();
@@ -2349,6 +2404,7 @@ function renderLib() {
   }
   const scroll = el("div", { class: "mainscroll", id: "libscroll" });
   main.append(scroll, el("button", { class: "newfab", title: "Neue Notiz aus Vorlage", disabled: !state.ready || busy, onclick: () => openFormPicker((k, f) => createNote(f.name + " " + new Date().toLocaleDateString("de-DE"), formPages(k))) }, el("span", { html: ICON.tpl }), "Vorlage"), el("button", { class: "fab", title: "Neue Notiz", "aria-label": "Neue Notiz", html: ICON.newnote, disabled: !state.ready || busy, onclick: () => createNote() }));
+  if (state.pick) main.append(pickBar());
   app.append(el("div", { class: "lib" }, side, narrow() && libUi.side ? el("div", { class: "scrimside", onclick: () => { libUi.side = false; render(); } }) : null, main));
   renderGrid();
 }
