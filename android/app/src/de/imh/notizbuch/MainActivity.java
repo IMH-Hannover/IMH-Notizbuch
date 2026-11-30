@@ -140,7 +140,7 @@ public class MainActivity extends Activity {
     final class Bridge {
         @JavascriptInterface public boolean penButton() { return web.penButton; }
         @JavascriptInterface public String lastTouch() { return web.lastTouch; }
-        @JavascriptInterface public int version() { return 2; }
+        @JavascriptInterface public int version() { return 3; }
 
         // ---- Google-Anmeldung: laeuft im Browser-Fenster des Systems, die App erhaelt nur das Ergebnis ----
         @JavascriptInterface public void signIn(String clientId, String scope, String hint, String prompt) { runOnUiThread(() -> startSignIn(clientId, scope, hint, prompt)); }
