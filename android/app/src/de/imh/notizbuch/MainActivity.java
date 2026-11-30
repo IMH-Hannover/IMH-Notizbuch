@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
     private static final String APP_HOST = "imh-hannover.github.io";
     private static final int REQ_FILE = 1, REQ_GEO = 2, REQ_MIC = 3, REQ_ACCOUNT = 4;
     private volatile String lastToken = "";
+    private final java.util.ArrayList<File> incoming = new java.util.ArrayList<>();
     private static final String REDIRECT = "de.imh.notizbuch:/oauth2redirect";
     private static final String TOKEN_URL = "https://oauth2.googleapis.com/token";
     private Uri captureUri;
@@ -143,7 +144,26 @@ public class MainActivity extends Activity {
     final class Bridge {
         @JavascriptInterface public boolean penButton() { return web.penButton; }
         @JavascriptInterface public String lastTouch() { return web.lastTouch; }
-        @JavascriptInterface public int version() { return 5; }
+        @JavascriptInterface public int version() { return 6; }
+
+        // ---- Dateien, die aus einer anderen App an das Notizbuch geteilt wurden (z. B. PDFs aus Samsung Notes) ----
+        @JavascriptInterface public String sharedInfo() {
+            try {
+                org.json.JSONArray a = new org.json.JSONArray();
+                synchronized (incoming) { for (File f : incoming) { JSONObject o = new JSONObject(); o.put("name", f.getName().replaceFirst("^\\d+-", "")); o.put("size", f.length()); a.put(o); } }
+                return a.toString();
+            } catch (Exception e) { return "[]"; }
+        }
+        @JavascriptInterface public String sharedRead(int index, double offset, int len) {
+            try {
+                File f; synchronized (incoming) { f = incoming.get(index); }
+                try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
+                    r.seek((long) offset); byte[] b = new byte[(int) Math.min(len, r.length() - (long) offset)]; r.readFully(b);
+                    return Base64.encodeToString(b, Base64.NO_WRAP);
+                }
+            } catch (Exception e) { return ""; }
+        }
+        @JavascriptInterface public void sharedClear() { synchronized (incoming) { for (File f : incoming) f.delete(); incoming.clear(); } }
 
         // ---- Google-Anmeldung: laeuft im Browser-Fenster des Systems, die App erhaelt nur das Ergebnis ----
         // Anmeldung mit einem Google-Konto, das auf dem Geraet eingerichtet ist: Kontoauswahl von Android, kein Browser-Fenster
@@ -291,8 +311,36 @@ public class MainActivity extends Activity {
         return new JSONObject(bo.toString("UTF-8"));
     }
 
+    /** An die App geteilte Dateien in den eigenen Zwischenspeicher uebernehmen und der Web-App melden. */
+    private void handleShareIntent(Intent in) {
+        if (in == null || !(Intent.ACTION_SEND.equals(in.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(in.getAction()))) return;
+        final java.util.ArrayList<Uri> uris = new java.util.ArrayList<>();
+        if (Intent.ACTION_SEND_MULTIPLE.equals(in.getAction())) { java.util.ArrayList<Uri> l = in.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (l != null) uris.addAll(l); }
+        else { Uri u = in.getParcelableExtra(Intent.EXTRA_STREAM); if (u != null) uris.add(u); }
+        if (uris.isEmpty() && in.getClipData() != null) for (int i = 0; i < in.getClipData().getItemCount(); i++) { Uri u = in.getClipData().getItemAt(i).getUri(); if (u != null) uris.add(u); }
+        in.setAction(Intent.ACTION_MAIN); // nicht erneut verarbeiten, wenn die App neu aufgebaut wird
+        if (uris.isEmpty()) return;
+        new Thread(() -> {
+            File dir = new File(getCacheDir(), "incoming"); dir.mkdirs();
+            int n = 0;
+            for (Uri u : uris) {
+                try {
+                    String name = null;
+                    try (android.database.Cursor c = getContentResolver().query(u, new String[] {android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) { if (c != null && c.moveToFirst()) name = c.getString(0); }
+                    if (name == null || name.isEmpty()) name = "Datei";
+                    String type = getContentResolver().getType(u);
+                    if (!name.contains(".") && type != null) name += "application/pdf".equals(type) ? ".pdf" : type.startsWith("image/") ? "." + type.substring(6).replace("jpeg", "jpg") : "";
+                    File f = new File(dir, System.nanoTime() + "-" + name.replaceAll("[\\\\/:*?\"<>|]", "-"));
+                    try (InputStream is = getContentResolver().openInputStream(u); FileOutputStream os = new FileOutputStream(f)) { byte[] buf = new byte[65536]; int k; while ((k = is.read(buf)) > 0) os.write(buf, 0, k); }
+                    synchronized (incoming) { incoming.add(f); } n++;
+                } catch (Exception ignored) { }
+            }
+            if (n > 0) runOnUiThread(() -> web.evaluateJavascript("window.__imhShared&&window.__imhShared()", null));
+        }).start();
+    }
+
     @Override
-    protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); handleAuthIntent(intent); }
+    protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); handleAuthIntent(intent); handleShareIntent(intent); }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -359,6 +407,7 @@ public class MainActivity extends Activity {
         setContentView(web);
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(APP_URL);
         handleAuthIntent(getIntent());
+        handleShareIntent(getIntent());
     }
 
     @Override

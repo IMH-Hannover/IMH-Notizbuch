@@ -1472,6 +1472,7 @@ async function initApp() {
     state.folders = new Map(folders.filter((f) => f && !f.deleted).map((f) => [f.id, f]));
   } catch (e) { state.loadErr = "Die lokale Ablage dieses Geräts ist nicht verfügbar (privates Fenster?)."; }
   state.ready = true; render();
+  if (Native) nativeIncoming();
   openFromHash();
   { const w = localStorage.getItem("imh:wiped"); if (w) { localStorage.removeItem("imh:wiped"); setTimeout(() => toastLib(w), 600); } }
   setTimeout(async () => { // ältere Notizen für die Volltextsuche erfassen, alten Papierkorb leeren
@@ -2995,6 +2996,28 @@ async function storeNewNote(title, pages) {
   await Store.put("notes", id, rec); const m = metaOf(rec); await Store.put("meta", id, m); state.notes.set(id, m); Sync.soon();
   return id;
 }
+// Android-Hülle: Dateien, die aus einer anderen App an das Notizbuch geteilt wurden, als neue Notizen anlegen (im gerade geöffneten Ordner)
+async function nativeIncoming() {
+  if (!Native || !Native.sharedInfo || !state.ready || nativeIncoming.busy) return;
+  let list = []; try { list = JSON.parse(Native.sharedInfo()); } catch {}
+  if (!list.length) return;
+  nativeIncoming.busy = true;
+  try {
+    const files = [], CH = 600000;
+    for (let i = 0; i < list.length; i++) {
+      const parts = [];
+      for (let o = 0; o < list[i].size; o += CH) { const b = atob(Native.sharedRead(i, o, CH)); if (!b.length) throw new Error("read"); const u = new Uint8Array(b.length); for (let k = 0; k < b.length; k++) u[k] = b.charCodeAt(k); parts.push(u); }
+      const name = list[i].name, pdf = /\.pdf$/i.test(name);
+      files.push(new File(parts, name, { type: pdf ? "application/pdf" : /\.png$/i.test(name) ? "image/png" : /\.(jpe?g)$/i.test(name) ? "image/jpeg" : /\.webp$/i.test(name) ? "image/webp" : "" }));
+    }
+    Native.sharedClear();
+    if (state.view === "edit") await closeNote();
+    await importAny(files, "lib");
+  } catch (e) { try { Native.sharedClear(); } catch {} toastLib("Die geteilten Dateien konnten nicht übernommen werden."); }
+  nativeIncoming.busy = false;
+  nativeIncoming(); // inzwischen weitere eingetroffen?
+}
+if (Native) window.__imhShared = () => nativeIncoming();
 // mode "lib": jede PDF wird eine eigene Notiz, Bilder zusammen eine Notiz · mode "edit": in die offene Notiz einfügen
 async function importAny(files, mode) {
   const pdfs = files.filter(isPdf), imgs = files.filter((f) => !isPdf(f) && isImg(f)), other = files.length - pdfs.length - imgs.length;

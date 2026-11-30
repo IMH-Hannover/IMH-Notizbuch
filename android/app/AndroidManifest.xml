@@ -17,6 +17,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- PDFs und Bilder aus anderen Apps annehmen ("Teilen") -->
+            <intent-filter android:label="IMH Notizbuch">
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
             <!-- Rueckkehr aus der Google-Anmeldung -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
