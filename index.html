@@ -1592,7 +1592,7 @@ const Auth = {
     if (!this.client) { this.load().then(() => toastLib("Bitte noch einmal auf „Anmelden“ tippen.")).catch(() => toastLib("Keine Verbindung zu Google. Bitte Internet prüfen.")); return; }
     this.needsTap = false;
     this._request({ prompt: choose || !this.email ? "select_account" : "", login_hint: choose ? undefined : this.email || undefined, interactive: true }, 180000)
-      .then(() => this._afterSignIn()).catch((e) => { if (e?.detail !== "popup_closed") toastLib("Anmeldung nicht abgeschlossen."); Sync.refreshUi(); });
+      .then(() => this._afterSignIn()).catch((e) => { if (e?.detail !== "popup_closed") toastLib("Anmeldung nicht abgeschlossen" + (Native && e?.detail ? " (" + e.detail + ")" : "") + "."); Sync.refreshUi(); });
   },
   signOut() {
     try { if (Native) Native.signOut(); else if (this.tok) google.accounts.oauth2.revoke(this.tok, () => {}); } catch {}

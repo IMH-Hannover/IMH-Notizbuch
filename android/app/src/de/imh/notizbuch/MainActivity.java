@@ -1,6 +1,8 @@
 package de.imh.notizbuch;
 
 import android.Manifest;
+import android.accounts.Account;
+import android.accounts.AccountManager;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
@@ -45,7 +47,8 @@ import java.security.SecureRandom;
 public class MainActivity extends Activity {
     private static final String APP_URL = "https://imh-hannover.github.io/IMH-Notizbuch/";
     private static final String APP_HOST = "imh-hannover.github.io";
-    private static final int REQ_FILE = 1, REQ_GEO = 2, REQ_MIC = 3;
+    private static final int REQ_FILE = 1, REQ_GEO = 2, REQ_MIC = 3, REQ_ACCOUNT = 4;
+    private volatile String lastToken = "";
     private static final String REDIRECT = "de.imh.notizbuch:/oauth2redirect";
     private static final String TOKEN_URL = "https://oauth2.googleapis.com/token";
     private Uri captureUri;
@@ -140,14 +143,14 @@ public class MainActivity extends Activity {
     final class Bridge {
         @JavascriptInterface public boolean penButton() { return web.penButton; }
         @JavascriptInterface public String lastTouch() { return web.lastTouch; }
-        @JavascriptInterface public int version() { return 4; }
+        @JavascriptInterface public int version() { return 5; }
 
         // ---- Google-Anmeldung: laeuft im Browser-Fenster des Systems, die App erhaelt nur das Ergebnis ----
-        @JavascriptInterface public void signIn(String clientId, String scope, String hint, String prompt) { runOnUiThread(() -> startSignIn(clientId, scope, hint, prompt, "")); }
-        /** hd: nur Konten dieser Google-Workspace-Domain anbieten ("*" = beliebiges Firmenkonto, keine privaten Konten). */
-        @JavascriptInterface public void signIn(String clientId, String scope, String hint, String prompt, String hd) { runOnUiThread(() -> startSignIn(clientId, scope, hint, prompt, hd)); }
-        @JavascriptInterface public void refresh() { new Thread(MainActivity.this::refreshToken).start(); }
-        @JavascriptInterface public void signOut() { prefs().edit().remove("refresh").apply(); }
+        // Anmeldung mit einem Google-Konto, das auf dem Geraet eingerichtet ist: Kontoauswahl von Android, kein Browser-Fenster
+        @JavascriptInterface public void signIn(String clientId, String scope, String hint, String prompt) { runOnUiThread(() -> chooseAccount(scope, hint, prompt)); }
+        @JavascriptInterface public void signIn(String clientId, String scope, String hint, String prompt, String hd) { runOnUiThread(() -> chooseAccount(scope, hint, prompt)); }
+        @JavascriptInterface public void refresh() { runOnUiThread(() -> fetchToken(false)); }
+        @JavascriptInterface public void signOut() { runOnUiThread(() -> { invalidate(); prefs().edit().remove("account").remove("refresh").apply(); }); }
 
         // ---- Datei aus der Web-App teilen (z. B. PDF): in Stuecken uebergeben, dann Teilen-Dialog ----
         @JavascriptInterface public synchronized boolean fileBegin(String name, String mime) {
@@ -174,6 +177,40 @@ public class MainActivity extends Activity {
                 return true;
             } catch (Exception e) { return false; }
         }
+    }
+
+    private void invalidate() { try { if (!lastToken.isEmpty()) AccountManager.get(this).invalidateAuthToken("com.google", lastToken); } catch (Exception ignored) { } lastToken = ""; }
+
+    private void chooseAccount(String scope, String hint, String prompt) {
+        prefs().edit().putString("scope", scope).apply();
+        String known = prefs().getString("account", "");
+        if (!known.isEmpty() && known.equalsIgnoreCase(hint) && !"select_account".equals(prompt)) { fetchToken(true); return; }
+        try { startActivityForResult(AccountManager.newChooseAccountIntent(null, null, new String[] {"com.google"}, null, null, null, null), REQ_ACCOUNT); }
+        catch (Exception e) { authError("accounts"); }
+    }
+
+    /** Zugang vom System holen. interactive: Android darf nachfragen (Zustimmung); sonst still im Hintergrund. */
+    private void fetchToken(boolean interactive) {
+        final String name = prefs().getString("account", ""), scope = prefs().getString("scope", "");
+        if (name.isEmpty() || scope.isEmpty()) { authError("signedout"); return; }
+        invalidate(); // nie einen abgelaufenen, zwischengespeicherten Zugang zurueckbekommen
+        try {
+            final AccountManager am = AccountManager.get(this);
+            final Account acc = new Account(name, "com.google");
+            android.accounts.AccountManagerCallback<Bundle> cb = f -> {
+                try {
+                    Bundle b = f.getResult();
+                    String tok = b.getString(AccountManager.KEY_AUTHTOKEN);
+                    if (tok == null) { authError(b.containsKey(AccountManager.KEY_INTENT) ? "interaction" : "token"); return; }
+                    lastToken = tok;
+                    JSONObject o = new JSONObject(); o.put("access_token", tok); o.put("expires_in", 3000);
+                    authResult(o.toString());
+                } catch (android.accounts.OperationCanceledException e) { authError("popup_closed"); }
+                catch (Exception e) { authError("token"); }
+            };
+            if (interactive) am.getAuthToken(acc, "oauth2:" + scope, null, this, cb, null);
+            else am.getAuthToken(acc, "oauth2:" + scope, null, false, cb, null);
+        } catch (Exception e) { authError("token"); }
     }
 
     private SharedPreferences prefs() { return getSharedPreferences("auth", MODE_PRIVATE); }
@@ -330,6 +367,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int result, Intent data) {
         super.onActivityResult(req, result, data);
+        if (req == REQ_ACCOUNT) {
+            String name = result == RESULT_OK && data != null ? data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME) : null;
+            if (name == null) { authError("popup_closed"); return; }
+            prefs().edit().putString("account", name).apply();
+            fetchToken(true);
+            return;
+        }
         if (req != REQ_FILE || fileCallback == null) return;
         Uri[] uris = null;
         if (result == RESULT_OK && captureUri != null) uris = new Uri[] {captureUri};
