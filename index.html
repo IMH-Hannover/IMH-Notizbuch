@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-visual">
 <title>IMH Notizbuch</title>
 <meta name="theme-color" content="#243a5e" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#171614" media="(prefers-color-scheme: dark)">
@@ -165,12 +165,13 @@ body{-webkit-touch-callout:none}
 .chip{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom,0px));background:var(--chip);color:var(--chip-fg);border-radius:999px;padding:6px 14px;font-size:.8rem;font-weight:700;font-variant-numeric:tabular-nums;pointer-events:none;white-space:nowrap}
 .toast{position:absolute;left:50%;transform:translateX(-50%);top:14px;background:var(--chip);color:var(--chip-fg);border-radius:10px;padding:10px 16px;font-size:.88rem;font-weight:600;max-width:calc(100% - 32px);text-align:center}
 .textframe{position:absolute;pointer-events:none;z-index:5}
-.textframe .tfmove{position:absolute;left:-30px;top:-30px;width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;pointer-events:auto;touch-action:none;box-shadow:0 2px 6px rgba(0,0,0,.25);cursor:move}
-.textframe .tfwidth{position:absolute;right:-9px;top:50%;width:12px;height:32px;margin-top:-16px;border-radius:6px;background:#fff;border:2px solid var(--accent);pointer-events:auto;touch-action:none;cursor:ew-resize}
+.textframe .tfmove{position:absolute;left:-13px;top:-34px;width:26px;height:26px;border-radius:50%;background:#243a5e;color:#fff;display:grid;place-items:center;pointer-events:auto;touch-action:none;box-shadow:0 2px 6px rgba(0,0,0,.25);cursor:move}
+.textframe .tfwidth{position:absolute;right:-5px;top:50%;width:8px;height:30px;margin-top:-15px;border-radius:4px;background:#243a5e;pointer-events:auto;touch-action:none;cursor:ew-resize;box-shadow:0 0 0 2px #fff}
+.textframe .tfmove::before,.textframe .tfwidth::before{content:"";position:absolute;inset:-12px -16px}
 .textframe .tfbar{position:absolute;right:0;top:-36px;display:flex;gap:4px;pointer-events:auto}
 .textframe .tfbtn.danger{color:var(--danger)}
 .textframe .tfbtn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:3px 9px;font-weight:700;font-size:.85rem;color:var(--accent);box-shadow:0 1px 4px rgba(0,0,0,.12)}
-.textedit{position:absolute;border:1.5px dashed var(--accent);background:rgba(255,255,255,.55);padding:0;margin:0;resize:none;overflow:hidden;line-height:1.3;font-family:var(--f-body);font-weight:500;outline:none;border-radius:2px;white-space:pre-wrap;overflow-wrap:break-word;touch-action:auto;user-select:text;-webkit-user-select:text}
+.textedit{position:absolute;border:0;box-shadow:0 0 0 1px rgba(36,58,94,.28),0 2px 10px -4px rgba(36,58,94,.35);background:transparent;padding:0;margin:0;resize:none;overflow:hidden;line-height:1.3;font-family:var(--f-body);font-weight:500;outline:none;border-radius:2px;white-space:pre-wrap;overflow-wrap:break-word;touch-action:auto;user-select:text;-webkit-user-select:text}
 .menu{position:absolute;z-index:20;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.22);padding:6px;display:flex;flex-direction:column;min-width:230px}
 .menu button{display:flex;align-items:center;gap:10px;text-align:left;border:0;background:transparent;border-radius:7px;padding:11px 12px;font-weight:600}
 .menu button:hover{background:var(--accent-soft)}
@@ -4973,7 +4974,7 @@ function openTextEditor(pg, item, x, y) {
   const ta = el("div", { class: "textedit", id: "textedit", contenteditable: "true", spellcheck: "true", role: "textbox", "aria-multiline": "true", "aria-label": "Text" });
   textEd = { pg, item, x: item ? item.x : x, y: item ? item.y : y - z * 0.6, w, z, c, hw, ta, al: item ? item.al || 0 : 0 };
   if (hw) ta.classList.add("hw");
-  ta.addEventListener("input", (e) => { if (e.inputType === "insertParagraph" || e.inputType === "insertLineBreak") txContinue(); positionTextEditor(); });
+  ta.addEventListener("input", (e) => { if (e.inputType === "insertParagraph" || e.inputType === "insertLineBreak") txContinue(); positionTextEditor(); textViewFix(); });
   ta.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); commitText(); } });
   ta.addEventListener("paste", (e) => { e.preventDefault(); const t = (e.clipboardData || window.clipboardData)?.getData("text/plain") || ""; if (t) document.execCommand("insertText", false, t); });
   $("#stage").append(ta, textFrame(), textBar());
@@ -4984,6 +4985,7 @@ function openTextEditor(pg, item, x, y) {
   try { ta.focus({ preventScroll: true }); } catch {}
   writeEditor(ta, t0, item ? item.fm || [] : [], [t0.length, t0.length]); positionTextEditor();
   setTimeout(() => { if (textEd && textEd.ta === ta && document.activeElement !== ta) { ta.focus({ preventScroll: true }); } }, 0);
+  textViewFix(); for (const ms of [250, 600, 1100]) setTimeout(() => { if (textEd && textEd.ta === ta) textViewFix(); }, ms); // Tastatur fährt erst aus
 }
 // Formatleiste am unteren Rand (am Handy direkt über der Tastatur)
 function textBar() {
@@ -5009,6 +5011,21 @@ function textBar() {
     btn("⇥", "Einzug vergrößern", () => txIndent(1)), btn("⇤", "Einzug verkleinern", () => txIndent(-1)),
     el("span", { class: "txsep" }), btn("Löschen", "Textfeld löschen", () => { textEd.ta.textContent = ""; commitText(); }, "danger"), btn("Fertig", "Fertig", () => commitText(), "ok"));
 }
+const kbInset = () => { const vv = window.visualViewport; return vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0; };
+function textViewFix() {
+  if (!textEd || !E.stage) return;
+  const bar = $("#txbar"), inset = kbInset(), sr = E.stage.getBoundingClientRect();
+  if (bar) bar.style.bottom = inset + "px";
+  const barH = bar ? bar.offsetHeight : 0, visH = sr.height - inset - barH;
+  E.kb = inset + barH + 40;
+  let top, bot; const sel = getSelection();
+  const r0 = sel.rangeCount && textEd.ta.contains(sel.anchorNode) ? (sel.getRangeAt(0).getClientRects()[0] || (sel.anchorNode.nodeType === 1 ? sel.anchorNode.getBoundingClientRect() : sel.anchorNode.parentNode.getBoundingClientRect())) : null;
+  if (r0 && r0.height) { top = r0.top - sr.top; bot = r0.bottom - sr.top; } else { const r = textEd.ta.getBoundingClientRect(); top = r.top - sr.top; bot = Math.min(r.bottom, r.top + 48) - sr.top; }
+  let d = 0;
+  if (bot > visH - 10) d = bot - (visH - 10) + Math.min(60, visH * 0.2); else if (top < 6) d = top - 40;
+  if (Math.abs(d) > 1) { E.oy += d / E.z; E.clamp(); E.requestDraw(); positionTextEditor(); }
+}
+if (window.visualViewport) { visualViewport.addEventListener("resize", () => textViewFix()); visualViewport.addEventListener("scroll", () => textViewFix()); }
 function positionTextEditor() {
   if (!textEd) return;
   const { ta, pg, x, y, w, z, c } = textEd;
@@ -5048,7 +5065,7 @@ function commitText() {
   if (!textEd) return;
   const { pg, item, x, y, w, z, c, hw, ta, al } = textEd; const m = readEditor(ta); textEd = null;
   const txt = m.txt.replace(/\s+$/, ""), fm = fmNorm(m.fm, txt.length);
-  ta.remove(); $("#textframe")?.remove(); $("#txbar")?.remove(); E.hide = null;
+  ta.remove(); $("#textframe")?.remove(); $("#txbar")?.remove(); E.hide = null; E.kb = 0; E.clamp();
   if (!state.note || !state.note.pages.includes(pg)) return;
   if (item && txt === item.txt && x === item.x && y === item.y && w === item.w && z === item.z && (al || 0) === (item.al || 0) && JSON.stringify(fm) === JSON.stringify(item.fm || [])) { E.requestDraw(); return; }
   const removed = [], added = [];
@@ -5090,6 +5107,7 @@ E.resize = function () {
   if (oldFit && E.fitted) { const ratio = E.z / oldFit; E.z = E.fitZoom() * ratio; }
   E.layout(!E.fitted);
   E.draw();
+  if (textEd) setTimeout(textViewFix, 0);
 };
 E.layout = function (refit) {
   const n = state.note; if (!n) return;
@@ -5102,7 +5120,7 @@ E.clamp = function () {
   E.z = clamp(E.z, E.minZ(), E.maxZ());
   const vw = E.W / E.z, vh = E.H / E.z, m = 12 / E.z;
   if (PW + 2 * m <= vw + 0.01) E.ox = (PW - vw) / 2; else E.ox = clamp(E.ox, -m, PW + m - vw);
-  const bottom = Math.max(vh, E.totalH + 60 / E.z) + vh * 0.45; // Platz zum Weiterziehen: darunter entsteht eine neue Seite
+  const bottom = Math.max(vh, E.totalH + 60 / E.z) + vh * 0.45 + (E.kb || 0) / E.z; // Platz zum Weiterziehen: darunter entsteht eine neue Seite
   if (bottom <= vh) E.oy = 0; else E.oy = clamp(E.oy, 0, bottom - vh);
 };
 // fast = Kamerabewegung: das letzte scharfe Bild wird nur skaliert/verschoben, nach dem Loslassen scharf neu gezeichnet
@@ -5122,6 +5140,7 @@ E.takeSnap = function () {
 E.endFast = function () { clearTimeout(E.settle); if (!E.snap || E.hold) return; E.snap = null; if (E.raf) { cancelAnimationFrame(E.raf); E.raf = 0; } E.draw(); E.maybeAppend(); };
 E.overscroll = () => { const vh = E.H / E.z, normalMax = Math.max(0, E.totalH + 60 / E.z - vh); return (E.oy - normalMax) / vh; }; // wie weit über das normale Ende hinausgezogen
 E.maybeAppend = function () {
+  if (textEd) return; // beim Tippen entsteht keine neue Seite durch Hochschieben
   const n = state.note; if (!n || n.loading || E.hold) return;
   const last = n.pages[n.pages.length - 1];
   if (E.overscroll() > 0.28 && last && (last.items.length || last.bg)) {
@@ -5268,7 +5287,9 @@ function attachInput(stage) {
   let lastPen = -1e9; // letzter Zeitpunkt, zu dem der Stift am oder über dem Display war
   // Kontakt liegt schon länger still und beginnt erst dann zu wandern: aufliegende Hand, keine Geste
   // Handballen an der gemeldeten Auflagefläche: deutlich größer als eine Fingerkuppe oder länglich
-  const palmSize = (e) => { const a = Math.max(e.width || 0, e.height || 0) * (window.devicePixelRatio || 1), b = Math.min(e.width || 0, e.height || 0) * (window.devicePixelRatio || 1); return a >= 13 || (a >= 11 && b > 0 && a / b >= 1.7); };
+  // Handballen an der Auflagefläche – nur im Nur-Stift-Modus und nur bei eindeutig großer Fläche. (Die genaue Erkennung macht die Android-Hülle;
+  // Browser melden die Fläche je Gerät in sehr unterschiedlichen Größen, eine feinere Schwelle würde auf Handys normale Finger aussperren.)
+  const palmSize = (e) => state.penOnly && Math.max(e.width || 0, e.height || 0) > 42;
   const resting = (t0) => !Native && state.penOnly && performance.now() - t0 > 600;
   // Wie weit sich eine Berührung bewegen muss, bevor sie das Blatt bewegt. Im Nur-Stift-Modus deutlich mehr – und noch mehr, wenn eben noch geschrieben wurde.
   const slop = (base) => !state.penOnly || Native ? base : performance.now() - lastPen < 4000 ? 70 : 40;
@@ -5345,7 +5366,8 @@ function attachInput(stage) {
       const h = E.hit(x, y); if (h) { const f = E.placing; E.placing = null; f(h.pg, h.x, h.y); }
       return;
     }
-    if (textEd && !live && !G) { commitText(); if (state.tool === "text") return; }
+    const fingerText = e.pointerType === "touch" && state.tool === "text" && !state.penOnly; // Finger im Textmodus: wischen = Blatt verschieben, tippen = schreiben
+    if (textEd && !live && !G && !fingerText) { commitText(); if (state.tool === "text") return; }
     if (e.pointerType === "pen") {
       try { if (!localStorage.getItem("imh:pen")) localStorage.setItem("imh:pen", "1"); } catch {}
       if (penOnlyAuto && !state.penOnly) { state.penOnly = true; syncToolbar(); }
@@ -5372,7 +5394,7 @@ function attachInput(stage) {
       }
       if (!live && (state.tool === "select" || state.tool === "shape") && E.sel) { const k = selHit(x, y); if (k) { live = { kind: k, id: e.pointerId, x0: x, y0: y, moved: false, touch: true }; return; } }
       if (!live && E.ruler) { const k = rulerHit(x, y); if (k) { live = { kind: "ruler", mode: k === "rot" ? "rot" : "move", id: e.pointerId, x0: x, y0: y, r0: { ...E.ruler }, touch: true }; return; } }
-      if (state.penOnly || live) { startPan(e.pointerId, x, y); return; }
+      if (state.penOnly || live || fingerText) { startPan(e.pointerId, x, y); return; }
     } else if (e.pointerType === "mouse" && e.button === 1) { startPan(e.pointerId, x, y); capture(e.pointerId); return; }
     if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2) return;
     if (live) return;
@@ -5636,6 +5658,7 @@ function attachInput(stage) {
       }
       if (wasTap && e.pointerType === "touch" && state.tool === "text") {
         const [x, y] = pos(e), h = E.hit(x, y);
+        if (textEd) { commitText(); return; } // Tipp neben das offene Feld schließt es nur
         if (h) openTextEditor(h.pg, textAt(h.pg, h.x, h.y), h.x, h.y);
         return;
       }
