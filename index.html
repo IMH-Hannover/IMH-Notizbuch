@@ -5038,7 +5038,8 @@ function textBar() {
 }
 let nativeKb = 0; // von der Android-Hülle gemeldete Tastaturhöhe
 if (Native) { window.__imhKb = (px) => { nativeKb = +px || 0; if (!nativeKb && !textEd) { E.kb = 0; } textViewFix(); }; try { if (Native.keyboard) nativeKb = Native.keyboard() || 0; } catch {} }
-const kbInset = () => { const vv = window.visualViewport; return Math.max(nativeKb, vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0); };
+// Wie viel vom unteren Rand der Zeichenfläche die Tastatur verdeckt – gemessen an der Fläche selbst (nicht am Fenster: dort zählt der Bereich der Systemleiste mit)
+const kbInset = () => { const vv = window.visualViewport, sb = E.stage ? E.stage.getBoundingClientRect().bottom : window.innerHeight; return Math.max(nativeKb, vv ? Math.max(0, Math.round(sb - (vv.offsetTop + vv.height))) : 0); };
 function textViewFix() {
   if (!textEd || !E.stage) return;
   const bar = $("#txbar"), inset = kbInset(), sr = E.stage.getBoundingClientRect();
