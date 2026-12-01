@@ -1556,6 +1556,7 @@ async function initApp() {
   } catch (e) { state.loadErr = "Die lokale Ablage dieses Geräts ist nicht verfügbar (privates Fenster?)."; }
   state.ready = true; render();
   if (Native) nativeIncoming();
+  if (!Native && Auth.email) Auth.load().catch(() => {}); // Anmeldefenster von Google vorladen, damit das Erneuern beim ersten Klick sofort geht
   // einmalig: Kennzeichen „Sprachaufnahme“ für vorhandene Notizen nachtragen
   (async () => { let ch = false; for (const m of [...state.notes.values()]) { if (m.au !== undefined) continue; const r = await Store.get("notes", m.id).catch(() => null); if (!r) continue; const nm = metaOf(r); await Store.put("meta", m.id, nm); if (state.notes.has(m.id)) state.notes.set(m.id, nm); if (nm.au) ch = true; } if (ch && state.view === "lib") renderLibSoon(); })().catch(() => {});
   openFromHash();
@@ -1644,7 +1645,7 @@ const Auth = {
   },
   _done(r) {
     if (r.error) return this._fail(r);
-    this.tok = r.access_token; this.exp = Date.now() + (r.expires_in || 3600) * 1000; this.needsTap = false;
+    this.tok = r.access_token; this.exp = Date.now() + (r.expires_in || 3600) * 1000; this.needsTap = false; this.autoFails = 0;
     const p = this.pend; this.pend = []; p.forEach((x) => x.res(this.tok)); Sync.refreshUi();
   },
   _fail(e) { this.needsTap = true; const p = this.pend; this.pend = []; p.forEach((x) => x.rej({ code: "auth", detail: e?.type || e?.error || "" })); Sync.refreshUi(); },
@@ -1685,6 +1686,17 @@ const Auth = {
     this.tok = null; this.exp = 0; this.email = ""; localStorage.removeItem("imh:email"); Sync.refreshUi();
   },
 };
+
+// Web-App (PC, Browser): Google gibt einen neuen Zugang nur aus einer Nutzeraktion heraus (sonst blockiert der Browser das Anmeldefenster).
+// Deshalb erneuert die App den Zugang von selbst beim nächsten Klick auf die Oberfläche – rechtzeitig vor Ablauf, ohne dass man „Anmeldung erneuern“ suchen muss.
+document.addEventListener("click", (e) => {
+  if (Native || !Auth.email || !Auth.client || Auth.pend.length || navigator.onLine === false) return;
+  if (Auth.tok && Date.now() < Auth.exp - 8 * 60000) return;                       // Zugang noch länger gültig
+  if ((Auth.autoFails || 0) >= 2 || Date.now() - (Auth.autoAt || 0) < 90000) return; // nicht wiederholt Fenster aufblitzen lassen
+  if (textEd || (e.target.closest && e.target.closest("#stage,.scrim,input,textarea,select,[contenteditable]"))) return; // nicht beim Schreiben oder Zeichnen stören
+  Auth.autoAt = Date.now(); Auth.needsTap = false;
+  Auth._request({ prompt: "", login_hint: Auth.email }, 20000).then(() => { Sync.refreshUi(); Sync.run(); }).catch(() => { Auth.autoFails = (Auth.autoFails || 0) + 1; });
+}, true);
 
 /* ================= Google Drive ================= */
 const DRIVE = "https://www.googleapis.com/drive/v3", UPLOAD = "https://www.googleapis.com/upload/drive/v3";
