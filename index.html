@@ -1821,6 +1821,7 @@ const Sync = {
           await this.pullNotes(sids, sp);
           await this.pushNotes(sids, sp);
           if (sp) await this.akte(sp).catch((e) => { if (e && (e.code === "auth" || e.code === "offline")) throw e; });
+          else await this.pdfs(sids).catch((e) => { if (e && (e.code === "auth" || e.code === "offline")) throw e; });
           await this.syncLibrary(sids, sp);
         } catch (e) { if (sp === "" || e.code === "auth" || e.code === "offline") throw e; if (e.code === "http404") { await Store.del("kv", "spaces").catch(() => {}); } }
       }
@@ -2001,6 +2002,35 @@ const Sync = {
       await LS.putBlob(bg, blob); return blob;
     }
     return null;
+  },
+  // Jede persönliche Notiz zusätzlich als fertiges PDF in Drive (Ordner „PDF“) – zum Ansehen und zum Verschicken, z. B. durch Claude.
+  // Nur wenige je Durchlauf und nur in der Übersicht, damit das Schreiben nicht ruckelt; vorhandene Notizen werden so nach und nach nachgezogen.
+  async pdfs(ids) {
+    if (state.view !== "lib") return;
+    const key = "pdfmap:" + ids.root, map = (await kvGet(key)) || {};
+    const metas = (await Store.all("meta")).filter((m) => m && !m.deleted && !m.tr && spaceOfFolder(m.folder || "") === "");
+    const alive = new Set(metas.map((m) => m.id));
+    const todo = metas.filter((m) => !m.dirty && (!map[m.id] || map[m.id].u !== m.updated)).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+    const gone = Object.keys(map).filter((id) => !alive.has(id));
+    if (!todo.length && !gone.length) return;
+    const fk = "pdff:" + ids.root; let folder = await kvGet(fk); if (!folder) { folder = await Drive.folder("PDF", ids.root); await kvPut(fk, folder); }
+    let have = null;
+    const list = async () => have || (have = new Map((await Drive.list(`'${folder}' in parents and trashed=false`, "id,name,appProperties")).map((f) => [f.appProperties?.imhNote, f])));
+    let made = 0;
+    try {
+      for (const m of todo) {
+        if (made >= 3 || state.view !== "lib") { this.again = made >= 3; break; }
+        const ex = (await list()).get(m.id), u = String(m.updated);
+        if (ex && ex.appProperties?.u === u) { map[m.id] = { u: m.updated, fid: ex.id }; continue; } // anderes Gerät war schneller
+        const r = await notePdfFile(m.id, () => {}); if (!r) continue; made++;
+        const meta = { name: `${(m.title || "Notiz").replace(/[\\/:*?"<>|#]/g, "-").slice(0, 100)}.pdf`, description: m.folder && state.folders.has(m.folder) ? "Ordner: " + folderPath(m.folder).map((id) => state.folders.get(id)?.name || "").filter(Boolean).join(" / ") : "", appProperties: { imhNote: m.id, u } };
+        let f = null;
+        if (ex) { try { f = await Drive.update(ex.id, r.blob, "application/pdf", meta); } catch (e) { if (e.code !== "http404" && e.code !== "http403") throw e; } }
+        if (!f) f = await Drive.create({ ...meta, parents: [folder], mimeType: "application/pdf" }, r.blob, "application/pdf");
+        map[m.id] = { u: m.updated, fid: f.id };
+      }
+      for (const id of gone) { try { await Drive.patchMeta(map[id].fid, { trashed: true }); } catch (e) { if (e && (e.code === "auth" || e.code === "offline")) throw e; } delete map[id]; } // Notiz gelöscht → PDF in den Drive-Papierkorb
+    } finally { await kvPut(key, map); }
   },
   async pushPreviews(ids, rec) {
     rec.drive.prev = rec.drive.prev || {};
