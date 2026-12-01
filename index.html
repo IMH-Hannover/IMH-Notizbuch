@@ -97,6 +97,9 @@ body{-webkit-touch-callout:none}
 .card,.ftile{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 .card{display:flex;flex-direction:column;gap:8px;min-width:0;border:0;background:transparent;padding:0;text-align:center}
 .thumb .pickmark{position:absolute;left:8px;top:8px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--panel) 86%,transparent);box-shadow:0 0 0 1.5px color-mix(in srgb,var(--fg) 35%,transparent);color:transparent;z-index:2}
+.card:not(.picking) .thumb .pickmark{opacity:0;transition:opacity .12s}
+@media (hover:hover) and (pointer:fine){.card:not(.picking):hover .thumb .pickmark{opacity:1}.thumb .pickmark{cursor:pointer}.thumb .pickmark:hover{box-shadow:0 0 0 2px var(--accent)}}
+@media not ((hover:hover) and (pointer:fine)){.card:not(.picking) .thumb .pickmark{display:none}}
 .card.picked .thumb .pickmark{background:var(--accent);color:var(--panel);box-shadow:0 0 0 2px var(--panel)}
 .card.picked .thumb{outline:2.5px solid var(--accent);outline-offset:2px}
 .card.picking:hover .thumb{transform:none}
@@ -2225,19 +2228,20 @@ function pressable(node, onTap, onLong, payload) {
     const tgt = drop && dragging && over ? over.dataset.drop : null;
     cleanup(); noClickUntil = performance.now() + 500;
     if (tgt != null) moveTo(payload, tgt).catch(() => { state.notice = "Verschieben hat nicht geklappt. Bitte erneut versuchen."; render(); });
-    else onLong();
+    else if (ptype !== "mouse") onLong(); // Maus: Ziehen ins Leere bricht nur ab (Auswahl dort per Kästchen, Strg/Umschalt oder Rechtsklick)
   };
   node.addEventListener("pointerdown", (e) => {
     if (e.button > 0) return;
     cleanup(); active = true; pressing = true; sx = e.clientX; sy = e.clientY; ptype = e.pointerType; pid = e.pointerId;
-    t = setTimeout(engage, 350); // vor dem Langdrücken des Systems (ca. 400–500 ms), das die Berührung sonst abbrechen kann
+    if (ptype !== "mouse") t = setTimeout(engage, 350); // vor dem Langdrücken des Systems (ca. 400–500 ms), das die Berührung sonst abbrechen kann
   });
   node.addEventListener("pointermove", (e) => {
     if (!active || e.pointerId !== pid) return;
     const d = Math.hypot(e.clientX - sx, e.clientY - sy);
+    if (!long && ptype === "mouse" && payload && d > 6 && (e.buttons & 1)) engage(); // Maus: gedrückt ziehen genügt
     if (!long) { if (d > 16) clearTimeout(t); return; }
     if (!payload) return;
-    if (!dragging && d > 28) { // erst nach deutlicher Bewegung ziehen – Zittern beim Halten zählt nicht
+    if (!dragging && d > (ptype === "mouse" ? 6 : 28)) { // erst nach deutlicher Bewegung ziehen – Zittern beim Halten zählt nicht
       dragging = true;
       ghost = el("div", { class: "dragghost" }, el("span", { html: payload.kind === "folder" ? FOLDER_ICON("#ffffff", false) : ICON.page }), el("span", { text: payload.label }));
       document.body.append(ghost);
@@ -2254,10 +2258,11 @@ function pressable(node, onTap, onLong, payload) {
   });
   // Bricht das System die Berührung nach dem Langdrücken ab, gilt das wie Loslassen ohne Ziel: Menü öffnen
   node.addEventListener("pointercancel", (e) => { if (!active || e.pointerId !== pid) return; if (long) finish(false); else cleanup(); });
-  node.addEventListener("click", (e) => { if (performance.now() < noClickUntil) { e.preventDefault(); return; } onTap(); });
+  node.addEventListener("click", (e) => { if (performance.now() < noClickUntil) { e.preventDefault(); return; } onTap(e); });
+  node.addEventListener("dragstart", (e) => e.preventDefault()); // kein Ziehen des Browsers (Bild/Schaltfläche), das unser Ziehen abbricht
   node.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    if (ptype === "mouse") { if (!long) { cleanup(); noClickUntil = performance.now() + 500; onLong(); } return; }
+    if ((e.pointerType || ptype || "mouse") === "mouse") { if (!long) { cleanup(); noClickUntil = performance.now() + 500; onLong(); } return; } // Rechtsklick
     engage(); // Langdrücken vom System erkannt (Finger/Stift): wie eigener Langdruck behandeln
   });
   return node;
@@ -2284,15 +2289,27 @@ function noteCard(id, n) {
     el("span", { class: "t", text: n.title || "Notiz" }),
     el("span", { class: "d" + (up ? " up" : ""), text: up ? "nicht hochgeladen" : ds }));
   card.dataset.id = id;
-  if (state.pick) { card.classList.add("picking"); if (state.pick.has(id)) card.classList.add("picked"); thumb.append(el("span", { class: "pickmark", html: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>' })); }
-  // Tippen öffnet; lange drücken startet die Auswahl (weitere Notizen dann antippen); lange drücken und ziehen verschiebt in einen Ordner
-  return pressable(card, () => state.pick ? pickToggle(id) : openNote(id), () => { if (!state.pick) state.pick = new Set(); pickToggle(id, true); },
+  if (state.pick) { card.classList.add("picking"); if (state.pick.has(id)) card.classList.add("picked"); }
+  thumb.append(el("span", { class: "pickmark", title: "Auswählen", html: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>' }));
+  // Tippen/Klicken öffnet. Auswahl: lange drücken (Finger/Stift) oder am PC das Kästchen, Strg-/Umschalt-Klick oder Rechtsklick. Ziehen verschiebt in einen Ordner.
+  const tap = (e) => {
+    const mark = e && e.target && e.target.closest && e.target.closest(".pickmark");
+    if (e && e.shiftKey && state.pick && state.pick.size) { // Bereich bis zur zuletzt gewählten Notiz
+      const ids = [...document.querySelectorAll("#libscroll .card[data-id]")].map((c) => c.dataset.id), a = ids.indexOf(pickLast), b = ids.indexOf(id);
+      if (a >= 0 && b >= 0) { for (let k = Math.min(a, b); k <= Math.max(a, b); k++) state.pick.add(ids[k]); pickLast = id; render(); return; }
+    }
+    if (mark || (e && (e.ctrlKey || e.metaKey || e.shiftKey))) { if (!state.pick) state.pick = new Set(); state.pick.has(id) ? state.pick.delete(id) : state.pick.add(id); pickLast = id; if (!state.pick.size) state.pick = null; render(); return; }
+    if (state.pick) pickToggle(id); else openNote(id);
+  };
+  return pressable(card, tap, () => { if (!state.pick) state.pick = new Set(); pickToggle(id, true); },
     { kind: "note", id, label: state.pick && state.pick.has(id) && state.pick.size > 1 ? state.pick.size + " Notizen" : n.title || "Notiz" });
 }
 /* ---------- Mehrfachauswahl in der Übersicht ---------- */
+let pickLast = null; // zuletzt gewählte Notiz (für Umschalt-Klick)
 let pickGuard = 0; // nach dem Langdruck folgt noch ein Tipp-Ereignis auf die neu gezeichnete Karte – das darf die Auswahl nicht gleich wieder aufheben
 function pickToggle(id, on) {
   if (!on && performance.now() < pickGuard) return;
+  pickLast = id;
   const p = state.pick || (state.pick = new Set()); if (on) { if (p.has(id) && p.size > 1) p.delete(id); else p.add(id); pickGuard = performance.now() + 300; } else if (!p.has(id)) p.add(id); else p.delete(id);
   render();
 }
@@ -2398,6 +2415,7 @@ function renderLib() {
     main.append(el("div", { class: "lmenu", role: "menu" },
       el("button", { disabled: !state.ready, onclick: () => { libUi.menu = false; openDialog({ kind: "newFolder" }); } }, el("span", { html: ICON.newfolder }), isFolderId(state.folder) ? "Unterordner anlegen" : "Neuer Ordner"),
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); openFormPicker((k, f) => createNote(f.name + " " + new Date().toLocaleDateString("de-DE"), formPages(k))); } }, el("span", { html: ICON.tpl }), "Neue Notiz aus Vorlage …"),
+      el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; state.pick = state.pick || new Set(); render(); } }, el("span", { html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.300 12.300l2.500 2.500 4.900-5.300"/></svg>' }), "Mehrere auswählen"),
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); $("#f-any-new").click(); } }, el("span", { html: ICON.pdf }), "PDF oder Bilder als Notiz …"),
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); openDriveDialog("lib"); } }, el("span", { html: DRIVE_ICON }), "Aus Google Drive öffnen …"),
       el("button", { onclick: () => { libUi.menu = false; render(); openSecurity(); } }, el("span", { html: LOCK_ICON }), "Sicherheit & App-Sperre …"),
@@ -5958,6 +5976,10 @@ function segDist(px, py, ax, ay, bx, by) {
 }
 
 window.addEventListener("keydown", (e) => {
+  if (state.view === "lib" && state.pick && !document.querySelector(".scrim") && !(e.target.closest && e.target.closest("input,textarea,select"))) {
+    if (e.key === "Escape") { state.pick = null; render(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") { e.preventDefault(); for (const c of document.querySelectorAll("#libscroll .card[data-id]")) state.pick.add(c.dataset.id); render(); return; }
+  }
   if (state.view !== "edit" || e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.isContentEditable) return;
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
