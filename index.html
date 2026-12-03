@@ -2713,11 +2713,14 @@ const CHAT_ORIGIN = "https://imh-chat.web.app", CHAT_PKG = "de.imhhannover.chat"
 const CHAT_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-11.800 7.040L4 20l1.100-3.900A8 8 0 1 1 20 12z"/><path d="M9 11h6M9 14h4"/></svg>';
 function sendToChat(getFile, say) { // getFile: () => Promise<File>; muss direkt aus einem Tippen aufgerufen werden (Fenster öffnen)
   if (Native) {
+    say("PDF wird erstellt …");
     (async () => { try { const f = await getFile(); say("PDF fertig – IMH Chat öffnet sich.", 3000); if (!(await nativeShare(f, f.name, f.name.replace(/\.pdf$/i, ""), CHAT_PKG))) say("Bitte „IMH Chat“ in der Liste wählen.", 4000); } catch { say("PDF konnte nicht an IMH Chat übergeben werden.", 5000); } })();
     return;
   }
   const w = window.open(CHAT_ORIGIN + "/?empfang=notizbuch", "imh-chat");
   if (!w) { say("Der Browser hat das Fenster blockiert – bitte Pop-ups für das Notizbuch erlauben.", 6000); return; }
+  try { w.focus(); } catch {} // ein schon offenes IMH-Chat-Fenster nach vorn holen
+  const quiet = setTimeout(() => { if (!ready && !done) say("IMH Chat meldet sich nicht. Bitte im IMH-Chat-Fenster anmelden bzw. die Seite dort einmal neu laden und erneut senden.", 8000); }, 20000);
   let file = null, ready = false, done = false;
   const send = () => { if (ready && file && !done) try { w.postMessage({ typ: "imh-chat-teilen", dateien: [file] }, CHAT_ORIGIN); } catch {} };
   const onMsg = (e) => {
@@ -2726,7 +2729,7 @@ function sendToChat(getFile, say) { // getFile: () => Promise<File>; muss direkt
     else if (e.data.typ === "imh-chat-empfangen") { done = true; stop(); say("PDF an IMH Chat übergeben – dort den Chat auswählen.", 4000); }
   };
   const to = setTimeout(() => { if (!done) { stop(); say("IMH Chat hat das PDF nicht angenommen. Bitte dort anmelden und erneut senden.", 6000); } }, 180000);
-  const stop = () => { removeEventListener("message", onMsg); clearTimeout(to); };
+  const stop = () => { removeEventListener("message", onMsg); clearTimeout(to); clearTimeout(quiet); };
   addEventListener("message", onMsg);
   say("PDF wird erstellt …");
   getFile().then((f) => { file = f; send(); }).catch(() => { stop(); say("PDF konnte nicht erstellt werden.", 5000); });
