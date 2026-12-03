@@ -2468,6 +2468,7 @@ function renderLib() {
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; state.pick = state.pick || new Set(); render(); } }, el("span", { html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.300 12.300l2.500 2.500 4.900-5.300"/></svg>' }), "Mehrere auswählen"),
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); $("#f-any-new").click(); } }, el("span", { html: ICON.pdf }), "PDF oder Bilder als Notiz …"),
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); openDriveDialog("lib"); } }, el("span", { html: DRIVE_ICON }), "Aus Google Drive öffnen …"),
+      el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); startFolderImport(); } }, el("span", { html: DRIVE_ICON }), "Drive-Ordner importieren (mit Unterordnern) …"),
       el("button", { onclick: () => { libUi.menu = false; render(); openSecurity(); } }, el("span", { html: LOCK_ICON }), "Sicherheit & App-Sperre …"),
       isFolderId(state.folder) ? el("button", { onclick: () => { libUi.menu = false; openDialog({ kind: "folder", id: state.folder }); } }, el("span", { html: ICON.pen }), "Ordner bearbeiten") : null));
   }
@@ -3190,6 +3191,72 @@ async function storeNewNote(title, pages) {
   const rec = { id, title, folder, created: now, updated: now, pinned: false, dirty: true, deleted: false, pages: pages.map((p) => ({ ...pageMetaOf(newPage(p)), id: p.id, items: [] })) };
   await Store.put("notes", id, rec); const m = metaOf(rec); await Store.put("meta", id, m); state.notes.set(id, m); Sync.soon();
   return id;
+}
+/* ---------- Ganzen Drive-Ordner importieren (z. B. Export aus Samsung Notes) ---------- */
+// Dateiname wie „Titel_260720_163959.pdf“ → Titel + Datum; „Notes_…“ → „Handschriftliche Notiz vom 20.07.“
+function importTitle(name) {
+  let base = String(name || "").replace(/\.(pdf|jpe?g|png|webp|heic)$/i, "").trim(), ts = 0, m;
+  while ((m = base.match(/^(.*?)[ _]*_(\d{2})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})(?:\s*\(\d+\))?$/))) {
+    const t = new Date(2000 + +m[2], +m[3] - 1, +m[4], +m[5], +m[6], +m[7]).getTime(); if (!ts || t < ts) ts = t; base = m[1].trim();
+  }
+  base = base.replace(/(\s*\(\d+\))?pdf$/i, (x, a) => a || "").replace(/\s{2,}/g, " ").trim();
+  if (/^notes$/i.test(base) || !base) base = ts ? "Handschriftliche Notiz vom " + new Date(ts).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) : "Notiz";
+  return { title: base, ts };
+}
+async function startFolderImport() {
+  if (!Auth.email) { toastLib("Für Google Drive bitte zuerst anmelden."); return; }
+  openFolderPicker("Drive-Ordner importieren", "Alle PDFs und Bilder darin werden zu Notizen, Unterordner zu Ordnern. Bereits importierte Dateien werden übersprungen.", async (f) => {
+    const target = isFolderId(state.folder) ? state.folder : "", tname = target ? state.folders.get(target).name : "Hauptebene";
+    state.notice = `Lese Ordner „${f.name}“ …`; render();
+    try {
+      const tree = []; let files = 0;
+      const walk = async (id, path) => {
+        for (const x of await Drive.list(`'${id}' in parents and trashed=false`, "id,name,mimeType,modifiedTime")) {
+          if (x.mimeType === "application/vnd.google-apps.folder") await walk(x.id, [...path, x.name]);
+          else if (x.mimeType === "application/pdf" || /^image\//.test(x.mimeType)) { tree.push({ ...x, path }); files++; }
+        }
+      };
+      await walk(f.id, []);
+      const todo = []; for (const x of tree) if (!(await kvGet("imp:" + x.id))) todo.push(x);
+      state.notice = ""; render();
+      const sheet = el("div", { class: "sheet" }, el("h2", { text: "Drive-Ordner importieren" }),
+        el("p", { text: `„${f.name}“: ${files} Datei${files === 1 ? "" : "en"} in ${new Set(tree.map((x) => x.path.join("/"))).size} Ordner${new Set(tree.map((x) => x.path.join("/"))).size === 1 ? "" : "n"}${files - todo.length ? `, davon ${files - todo.length} bereits importiert` : ""}.` }),
+        el("p", { class: "phint", text: `Ziel: ${tname}. Unterordner mit gleichem Namen werden zusammengeführt. Der Import läuft im Hintergrund weiter, solange die App geöffnet ist – bei vielen großen PDFs kann das einige Minuten dauern.` }),
+        el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }),
+          el("button", { type: "button", class: "btn primary", text: todo.length ? `${todo.length} importieren` : "Nichts zu tun", disabled: !todo.length, onclick: () => { scrim.remove(); runFolderImport(todo, target); } })));
+      const scrim = el("div", { class: "scrim" }, sheet); document.body.append(scrim);
+    } catch (e) { state.notice = "Ordner konnte nicht gelesen werden (" + (e?.code || "Fehler") + ")."; render(); }
+  });
+}
+async function runFolderImport(todo, target) {
+  if (runFolderImport.busy) { toastLib("Ein Import läuft bereits."); return; }
+  runFolderImport.busy = true; state.importing = true;
+  const folderFor = async (path) => {
+    let parent = target;
+    for (const name of path) {
+      const hit = childFolders(parent).find(([, x]) => (x.name || "").trim().toLowerCase() === name.trim().toLowerCase() && !x.isSpace);
+      if (hit) { parent = hit[0]; continue; }
+      const id = uid(); await saveFolder({ id, name: name.trim(), parent, color: parent ? (state.folders.get(parent)?.color ?? 5) : 5, created: Date.now() }); parent = id;
+    }
+    return parent;
+  };
+  let ok = 0; const bad = [];
+  for (let i = 0; i < todo.length; i++) {
+    const x = todo[i], { title, ts } = importTitle(x.name);
+    state.notice = `Import ${i + 1} von ${todo.length}: ${title} …`; if (state.view === "lib") render();
+    try {
+      const folder = await folderFor(x.path);
+      const blob = await (await Drive.download(x.id)).blob(), file = new File([blob], x.name, { type: x.mimeType });
+      const pages = x.mimeType === "application/pdf" ? await pdfToPages(file, (a, b) => { state.notice = `Import ${i + 1} von ${todo.length}: ${title} (Seite ${a}/${b}) …`; if (state.view === "lib") render(); }) : [await imageToPage(file)];
+      const id = uid(), when = ts || Date.parse(x.modifiedTime) || Date.now();
+      const rec = { id, title, folder, created: when, updated: when, pinned: false, dirty: true, deleted: false, src: x.id, pages: pages.map((p) => ({ ...pageMetaOf(newPage(p)), id: p.id, items: [] })) };
+      await Store.put("notes", id, rec); const m = metaOf(rec); await Store.put("meta", id, m); state.notes.set(id, m);
+      await kvPut("imp:" + x.id, id); ok++; Sync.soon(2000);
+    } catch (e) { if (e?.code === "cancelled") continue; bad.push(title); }
+  }
+  runFolderImport.busy = false; state.importing = false;
+  state.notice = `Import fertig: ${ok} Notiz${ok === 1 ? "" : "en"} angelegt.` + (bad.length ? ` Nicht lesbar (${bad.length}): ${bad.slice(0, 5).join(", ")}${bad.length > 5 ? " …" : ""}` : "");
+  render(); setTimeout(() => { if (state.notice.startsWith("Import fertig")) { state.notice = ""; if (state.view === "lib") render(); } }, 15000);
 }
 // Android-Hülle: Dateien, die aus einer anderen App an das Notizbuch geteilt wurden, als neue Notizen anlegen (im gerade geöffneten Ordner)
 async function nativeIncoming() {
