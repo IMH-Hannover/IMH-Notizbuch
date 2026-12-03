@@ -3236,7 +3236,7 @@ const Auftrag = {
   async check() {
     if (this.busy || runFolderImport.busy || !Auth.email || !state.ready || navigator.onLine === false) return;
     const ids = await Sync.ensureFolders();
-    const jobs = (await Drive.list(`'${ids.root}' in parents and trashed=false and name contains '_auftrag_'`, "id,name,appProperties,modifiedTime")).filter((f) => f.appProperties?.st !== "fertig" && /\.json$/.test(f.name));
+    const jobs = (await Drive.list(`'${ids.root}' in parents and trashed=false and (name contains '_auftrag_' or name contains '_aufgabe_')`, "id,name,appProperties,modifiedTime")).filter((f) => f.appProperties?.st !== "fertig" && /\.json$/.test(f.name));
     for (const f of jobs) {
       const ap = f.appProperties || {}, me = Devices.id();
       if (ap.st === "laeuft" && ap.dev !== me && Date.now() - (+ap.t || 0) < 8 * 60000) continue; // läuft gerade auf einem anderen Gerät
