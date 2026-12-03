@@ -648,11 +648,17 @@ const TEMPLATES = [
   ["grid", "Kariert", { g: 5 }], ["grid_n", "Kariert (schmal)", { g: 3.5 }], ["grid_w", "Kariert (groß)", { g: 10 }],
   ["dots", "Punktraster", { d: 5 }], ["dots_n", "Punktraster (schmal)", { d: 3.5 }],
   ["imh", "IMH-Block (kariert)", { g: 5, imh: 1 }], ["imh_l", "IMH-Block (liniert)", { ly: 8, imh: 1 }], ["imh_b", "IMH-Block (blanko)", { imh: 1 }],
+  ["fin", "IMH-Finance-Block (kariert)", { g: 5, imh: 2 }], ["fin_l", "IMH-Finance-Block (liniert)", { ly: 8, imh: 2 }], ["fin_b", "IMH-Finance-Block (blanko)", { imh: 2 }],
 ];
 // Firmenlogo (Vektor) – für Briefblock-Vorlagen
 const IMH_LOGO = new Image(); let IMH_LOGO_OK = false;
 const IMH_LOGO_READY = new Promise((res) => { IMH_LOGO.onload = () => { IMH_LOGO_OK = true; res(true); for (const p of state?.note?.pages || []) if (TPL[p.tpl]?.imh) { p.thumb = null; p._ink = null; } E.requestDraw?.(); }; IMH_LOGO.onerror = () => res(false); });
 IMH_LOGO.src = "icons/imh-logo.svg";
+const FIN_LOGO = new Image(); let FIN_LOGO_OK = false;
+const FIN_LOGO_READY = new Promise((res) => { FIN_LOGO.onload = () => { FIN_LOGO_OK = true; res(true); for (const p of state?.note?.pages || []) if (TPL[p.tpl]?.imh) { p.thumb = null; p._ink = null; } E.requestDraw?.(); }; FIN_LOGO.onerror = () => res(false); });
+FIN_LOGO.src = "icons/imh-finance-logo.svg";
+const FIN_IMPRINT = ["IMH Finance GmbH · Leisewitzstr. 39a · 30175 Hannover · imh-finance.de",
+  "Sitz Hannover · Amtsgericht Hannover HRB 224442 · Geschäftsführer: Christopher Edge, Jan Michael Niewerth · USt-IdNr. DE358159788"];
 const IMH_IMPRINT = ["IMH Immobilien & Management - Hannover GmbH · Leisewitzstr. 39a · 30175 Hannover · imh-hannover.de",
   "Sitz Hannover · Amtsgericht Hannover HRB 230423 · Geschäftsführer: Christopher Edge, Jan Michael Niewerth · USt-IdNr. DE465828616"];
 const TPL = Object.fromEntries(TEMPLATES.map(([k, , v]) => [k, v]));
@@ -772,6 +778,7 @@ const FB = {
 };
 const FORMS = {
   imhblock: { name: "IMH-Block", group: "Allgemein", tpl: "imh", pages: [[]] },
+  finblock: { name: "IMH-Finance-Block", group: "Allgemein", tpl: "fin", pages: [[]] },
   rnd: { name: "Besichtigungsprotokoll Restnutzungsdauer", group: "Immobilien & Bau", pages: [
     [...FB.head("Besichtigung Restnutzungsdauer", "Ortstermin zur RND-Ermittlung nach § 4 i. V. m. § 12 Abs. 5 ImmoWertV 2021 (Anlage 1 und 2)"),
      ...FB.field(15, 32, 55, "Auftragszeichen"), ...FB.field(75, 32, 60, "Auftraggeber"), ...FB.field(140, 32, 55, "Datum / Uhrzeit"),
@@ -1407,9 +1414,10 @@ function drawImhBlock(ctx, pg, s, v, o, T) {
     const fake = { ...pg, tpl: T.g ? "grid" : "lines" }; drawTemplate(ctx, fake, s, [v[0], Math.max(v[1], top), v[2], Math.min(v[3], bottom)], o);
     ctx.restore();
   }
+  const fin = T.imh === 2; // IMH Finance: rundes Logo, sonst wie der IMH-Block
   if (v[1] < top + 2 && v[3] > 0) { // Kopf
-    const lh = 15.5 * U, lw = lh * 969 / 380;
-    if (IMH_LOGO_OK) ctx.drawImage(IMH_LOGO, 15 * U * s, 10 * U * s, lw * s, lh * s);
+    if (fin) { const d = 19 * U; if (FIN_LOGO_OK) ctx.drawImage(FIN_LOGO, 14.2 * U * s, 8.4 * U * s, d * s, d * s); }
+    else { const lh = 15.5 * U, lw = lh * 969 / 380; if (IMH_LOGO_OK) ctx.drawImage(IMH_LOGO, 15 * U * s, 10 * U * s, lw * s, lh * s); }
     ctx.strokeStyle = blue; ctx.globalAlpha = 0.85; ctx.lineWidth = Math.max(0.6, 0.35 * U * s);
     ctx.beginPath(); ctx.moveTo(15 * U * s, (top - 3 * U) * s); ctx.lineTo((210 - 15) * U * s, (top - 3 * U) * s); ctx.stroke(); ctx.globalAlpha = 1;
     ctx.fillStyle = "#7d8a9c"; ctx.font = `500 ${2.6 * U * s}px Manrope, system-ui, sans-serif`; ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
@@ -1421,7 +1429,7 @@ function drawImhBlock(ctx, pg, s, v, o, T) {
     ctx.strokeStyle = blue; ctx.globalAlpha = 0.5; ctx.lineWidth = Math.max(0.5, 0.2 * U * s);
     ctx.beginPath(); ctx.moveTo(15 * U * s, (bottom + 5 * U) * s); ctx.lineTo((210 - 15) * U * s, (bottom + 5 * U) * s); ctx.stroke(); ctx.globalAlpha = 1;
     ctx.fillStyle = "#8a94a3"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.font = `500 ${2.05 * U * s}px Manrope, system-ui, sans-serif`;
-    IMH_IMPRINT.forEach((t, i) => ctx.fillText(t, 105 * U * s, (bottom + 10 * U + i * 3.6 * U) * s, 180 * U * s));
+    (fin ? FIN_IMPRINT : IMH_IMPRINT).forEach((t, i) => ctx.fillText(t, 105 * U * s, (bottom + 10 * U + i * 3.6 * U) * s, 180 * U * s));
     ctx.textAlign = "left";
   }
 }
@@ -2664,7 +2672,7 @@ async function notePdfFile(id, say) {
     return { file: new File([blob], name, { type: "application/pdf" }), blob, name, rec };
 }
 async function notePdfPages(id, say) {
-    await IMH_LOGO_READY;
+    await Promise.all([IMH_LOGO_READY, FIN_LOGO_READY]);
     if (state.note && state.note.id === id && state.note.ver !== state.note.savedVer) await saveNote(state.note);
     const rec = await Store.get("notes", id); if (!rec) return null;
     const out = [];
