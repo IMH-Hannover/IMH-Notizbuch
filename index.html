@@ -1835,6 +1835,7 @@ const Sync = {
       }
       this.last = Date.now(); localStorage.setItem("imh:lastSync", String(this.last));
       try { await Devices.check(ids); } catch {}
+      setTimeout(() => Auftrag.check().catch(() => {}), 500);
     } catch (e) {
       if (e && e.code === "http404") { this.ids = null; await Store.del("kv", "ids").catch(() => {}); }
       if (e && e.code !== "auth" && e.code !== "offline" && e.code !== "signedout") this.err = e.code || "fehler";
@@ -1903,7 +1904,7 @@ const Sync = {
         const cv = await Drive.json(`${DRIVE}/files/${rec.drive.id}?fields=version&supportsAllDrives=true`).catch((e) => { if (e.code === "auth" || e.code === "offline") throw e; return null; });
         if (cv && String(cv.version) !== String(rec.drive.version)) { this.again = true; continue; }
       }
-      const body = JSON.stringify({ v: 3, id: rec.id, title: rec.title, folder: rec.folder || "", created: rec.created, updated: rec.updated, pinned: !!rec.pinned, ...(rec.pd?.length ? { pd: rec.pd } : {}), ...(rec.au?.length ? { au: rec.au } : {}), ...(rec.trashed ? { trashed: rec.trashed } : {}), ...(rec.cust ? { cust: true } : {}), ...(rec.by ? { by: rec.by } : {}), pages: rec.pages });
+      const body = JSON.stringify({ v: 3, id: rec.id, title: rec.title, folder: rec.folder || "", created: rec.created, updated: rec.updated, pinned: !!rec.pinned, ...(rec.pd?.length ? { pd: rec.pd } : {}), ...(rec.au?.length ? { au: rec.au } : {}), ...(rec.trashed ? { trashed: rec.trashed } : {}), ...(rec.cust ? { cust: true } : {}), ...(rec.by ? { by: rec.by } : {}), ...(rec.src ? { src: rec.src } : {}), pages: rec.pages });
       const res = rec.drive && rec.drive.id ? await Drive.update(rec.drive.id, body, "application/json", { description: rec.title })
         : await Drive.create({ name: "notiz_" + rec.id + ".json", appProperties: { noteId: rec.id }, description: rec.title, parents: [ids.root], mimeType: "application/json" }, body, "application/json");
       const drive = { ...(rec.drive || {}), id: res.id, version: res.version, space: sp, base: { pages: rec.pages.map((p) => p.id), items: Object.fromEntries(rec.pages.map((p) => [p.id, p.items])) } };
@@ -3228,6 +3229,80 @@ async function startFolderImport() {
     } catch (e) { state.notice = "Ordner konnte nicht gelesen werden (" + (e?.code || "Fehler") + ")."; render(); }
   });
 }
+/* ---------- Aufträge: von Claude in Drive abgelegte Arbeitsaufträge (Ordner anlegen, Notizen einsortieren, PDFs importieren) ---------- */
+// Datei „_auftrag_<name>.json“ im Ordner „IMH Notizbuch“. Wird auf genau einem Gerät ausgeführt (Sperre über Drive) und danach als erledigt markiert.
+const Auftrag = {
+  busy: false,
+  async check() {
+    if (this.busy || runFolderImport.busy || !Auth.email || !state.ready || navigator.onLine === false) return;
+    const ids = await Sync.ensureFolders();
+    const jobs = (await Drive.list(`'${ids.root}' in parents and trashed=false and name contains '_auftrag_'`, "id,name,appProperties,modifiedTime")).filter((f) => f.appProperties?.st !== "fertig" && /\.json$/.test(f.name));
+    for (const f of jobs) {
+      const ap = f.appProperties || {}, me = Devices.id();
+      if (ap.st === "laeuft" && ap.dev !== me && Date.now() - (+ap.t || 0) < 8 * 60000) continue; // läuft gerade auf einem anderen Gerät
+      await this.run(f, ids);
+      return;
+    }
+  },
+  async beat(f, extra = {}) { try { await Drive.patchMeta(f.id, { appProperties: { st: "laeuft", dev: Devices.id(), t: String(Date.now()), ...extra } }); } catch {} },
+  async run(f, ids) {
+    this.busy = true;
+    try {
+      await this.beat(f);
+      const job = await (await Drive.download(f.id)).json();
+      const say = (t) => { state.notice = t; if (state.view === "lib") render(); };
+      const findPath = (path) => { let parent = ""; for (const name of path || []) { const hit = childFolders(parent).find(([, x]) => (x.name || "").trim().toLowerCase() === String(name).trim().toLowerCase() && !x.isSpace); if (!hit) return null; parent = hit[0]; } return parent; };
+      const folderFor = async (path) => {
+        let parent = "";
+        for (const name of path || []) {
+          const hit = childFolders(parent).find(([, x]) => (x.name || "").trim().toLowerCase() === String(name).trim().toLowerCase() && !x.isSpace);
+          if (hit) { parent = hit[0]; continue; }
+          const id = uid(); await saveFolder({ id, name: String(name).trim(), parent, color: parent ? (state.folders.get(parent)?.color ?? 5) : (job.farben?.[name] ?? 5), created: Date.now() }); parent = id;
+        }
+        return parent;
+      };
+      // 1. Ordner
+      for (const p of job.ordner || []) await folderFor(p);
+      // 2. vorhandene Notizen einsortieren / umbenennen
+      let moved = 0;
+      for (const n of job.notizen || []) {
+        const rec = await Store.get("notes", n.id); if (!rec || rec.deleted) continue;
+        const folder = n.pfad ? await folderFor(n.pfad) : rec.folder, patch = {};
+        if (folder !== (rec.folder || "")) patch.folder = folder;
+        if (n.titel && n.titel !== rec.title) patch.title = n.titel;
+        if (Object.keys(patch).length) { // Datum bleibt erhalten, damit die Reihenfolge wie in Samsung Notes bleibt
+          Object.assign(rec, patch, { dirty: true }); await Store.put("notes", n.id, rec); const m = metaOf(rec); await Store.put("meta", n.id, m); state.notes.set(n.id, m);
+          if (state.note && state.note.id === n.id) { if (patch.title) state.note.title = patch.title; if (patch.folder != null) state.note.folder = patch.folder; }
+          moved++;
+        }
+      }
+      // 3. PDFs/Bilder importieren (bereits importierte – auch von anderen Geräten – werden übersprungen)
+      const have = new Set(); for (const m of await Store.all("notes")) if (m && m.src && !m.deleted) have.add(m.src);
+      const todo = (job.importe || []).filter((x) => !have.has(x.datei));
+      let ok = 0; const bad = [];
+      for (let i = 0; i < todo.length; i++) {
+        const x = todo[i]; if (await kvGet("imp:" + x.datei)) continue;
+        say(`${job.titel || "Import"}: ${i + 1} von ${todo.length} – ${x.titel} …`);
+        if (i % 3 === 0) await this.beat(f, { fort: `${i}/${todo.length}` });
+        try {
+          const folder = await folderFor(x.pfad);
+          const blob = await (await Drive.download(x.datei)).blob(), name = x.name || (x.titel + ".pdf"), isPdf = blob.type === "application/pdf" || /\.pdf$/i.test(name);
+          const file = new File([blob], name, { type: isPdf ? "application/pdf" : (blob.type || "image/jpeg") });
+          const pages = isPdf ? await pdfToPages(file, (a, b) => say(`${job.titel || "Import"}: ${i + 1} von ${todo.length} – ${x.titel} (Seite ${a}/${b}) …`)) : [await imageToPage(file)];
+          const id = uid(), when = +x.ts || Date.now();
+          const rec = { id, title: x.titel, folder, created: when, updated: when, pinned: false, dirty: true, deleted: false, src: x.datei, by: Auth.email, pages: pages.map((p) => ({ ...pageMetaOf(newPage(p)), id: p.id, items: [] })) };
+          await Store.put("notes", id, rec); const m = metaOf(rec); await Store.put("meta", id, m); state.notes.set(id, m);
+          await kvPut("imp:" + x.datei, id); ok++; Sync.soon(3000);
+        } catch (e) { bad.push(x.titel); }
+      }
+      const msg = `${job.titel || "Auftrag"} erledigt: ${ok} Notiz${ok === 1 ? "" : "en"} importiert, ${moved} einsortiert.` + (bad.length ? ` Nicht lesbar (${bad.length}): ${bad.slice(0, 4).join(", ")}${bad.length > 4 ? " …" : ""}` : "");
+      await Drive.patchMeta(f.id, { name: f.name.replace(/\.json$/, "") + " (erledigt).json", appProperties: { st: bad.length && !ok ? "fehler" : "fertig", dev: Devices.id(), t: String(Date.now()), ergebnis: msg.slice(0, 120) } });
+      say(msg); setTimeout(() => { if (state.notice === msg) { state.notice = ""; if (state.view === "lib") render(); } }, 20000);
+      Sync.soon(1500);
+    } catch (e) { await this.beat(f, { st: "offen", fehler: String(e?.code || e?.message || "Fehler").slice(0, 60) }); }
+    finally { this.busy = false; }
+  },
+};
 async function runFolderImport(todo, target) {
   if (runFolderImport.busy) { toastLib("Ein Import läuft bereits."); return; }
   runFolderImport.busy = true; state.importing = true;
@@ -6142,6 +6217,10 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js").then((reg) => {
     const offer = (w) => {
       if (!w || $(".updbar")) return;
+      // Ohne offene Notiz und ohne laufenden Import still aktualisieren
+      const quiet = () => !state.note && state.view !== "edit" && !state.importing && !Auftrag.busy && !runFolderImport.busy && !document.querySelector(".scrim");
+      if (quiet()) { w.postMessage("skipWaiting"); return; }
+      const iv = setInterval(() => { if (quiet()) { clearInterval(iv); $(".updbar")?.remove(); w.postMessage("skipWaiting"); } }, 5000);
       const bar = el("div", { class: "updbar" }, el("span", { text: "Neue Version verfügbar" }), el("button", { text: "Neu laden", onclick: async () => { if (state.note) await saveNote(state.note); w.postMessage("skipWaiting"); } }));
       document.body.append(bar);
     };
