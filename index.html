@@ -3240,16 +3240,18 @@ const Auftrag = {
     for (const f of jobs) {
       const ap = f.appProperties || {}, me = Devices.id();
       if (ap.st === "laeuft" && ap.dev !== me && Date.now() - (+ap.t || 0) < 8 * 60000) continue; // läuft gerade auf einem anderen Gerät
-      await this.run(f, ids);
+      if (await this.run(f, ids, jobs) === false) continue; // wartet auf einen anderen Auftrag
       return;
     }
   },
   async beat(f, extra = {}) { try { await Drive.patchMeta(f.id, { appProperties: { st: "laeuft", dev: Devices.id(), t: String(Date.now()), ...extra } }); } catch {} },
-  async run(f, ids) {
+  async run(f, ids, jobs = []) {
     this.busy = true;
     try {
-      await this.beat(f);
       const job = await (await Drive.download(f.id)).json();
+      // „nach“: erst ausführen, wenn die genannten Aufträge erledigt sind
+      if ((job.nach || []).some((n) => jobs.some((j) => j.id !== f.id && j.name.startsWith(n)))) return false;
+      await this.beat(f);
       const say = (t) => { state.notice = t; if (state.view === "lib") render(); };
       const findPath = (path) => { let parent = ""; for (const name of path || []) { const hit = childFolders(parent).find(([, x]) => (x.name || "").trim().toLowerCase() === String(name).trim().toLowerCase() && !x.isSpace); if (!hit) return null; parent = hit[0]; } return parent; };
       const folderFor = async (path) => {
@@ -3263,6 +3265,26 @@ const Auftrag = {
       };
       // 1. Ordner
       for (const p of job.ordner || []) await folderFor(p);
+      // 1b. Ordner verschieben {von:[Pfad], nach:[Zielpfad]} – gleichnamige Ordner am Ziel werden zusammengeführt
+      const mergeInto = async (src, dst) => {
+        for (const [nid, m] of [...state.notes]) if ((m.folder || "") === src) await updateNoteMeta(nid, { folder: dst });
+        for (const [cid, c] of childFolders(src)) {
+          const same = childFolders(dst).find(([, x]) => (x.name || "").trim().toLowerCase() === (c.name || "").trim().toLowerCase() && !x.isSpace);
+          if (same) await mergeInto(cid, same[0]); else await saveFolder({ ...c, parent: dst });
+        }
+        await saveFolder({ ...state.folders.get(src), deleted: true });
+      };
+      for (const v of job.verschieben || []) {
+        const src = findPath(v.von); if (!src) continue;
+        const dst = await folderFor(v.nach); if (dst === src) continue;
+        const f0 = state.folders.get(src), same = childFolders(dst).find(([id, x]) => id !== src && (x.name || "").trim().toLowerCase() === (f0.name || "").trim().toLowerCase() && !x.isSpace);
+        if (same) await mergeInto(src, same[0]); else if ((f0.parent || "") !== dst) await saveFolder({ ...f0, parent: dst, color: dst ? (state.folders.get(dst)?.color ?? f0.color) : f0.color });
+      }
+      // 1c. leere Ordner entfernen
+      for (const p of job.leereLoeschen || []) {
+        const id = findPath(p); if (!id) continue;
+        if (!childFolders(id).length && ![...state.notes.values()].some((m) => (m.folder || "") === id)) await saveFolder({ ...state.folders.get(id), deleted: true });
+      }
       // 2. vorhandene Notizen einsortieren / umbenennen
       let moved = 0;
       for (const n of job.notizen || []) {
