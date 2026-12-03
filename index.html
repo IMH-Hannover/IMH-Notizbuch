@@ -139,6 +139,7 @@ body{-webkit-touch-callout:none}
 .scrim{position:fixed;inset:0;background:rgba(8,14,20,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
 .sheet{background:var(--panel);border-radius:12px;padding:20px;width:min(420px,100%);display:flex;flex-direction:column;gap:14px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
 .sheet h2{font-family:var(--f-display);margin:0;font-size:1.2rem}
+.shsheet .shbtn{display:flex;align-items:center;justify-content:center;gap:9px;min-height:46px}
 .sheet label{display:flex;flex-direction:column;gap:6px;font-size:.85rem;color:var(--muted);font-weight:600}
 .sheet input,.sheet select{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--bg);font-size:1rem;min-height:44px}
 .sheet .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
@@ -2693,7 +2694,7 @@ async function notePdfPages(id, say) {
 }
 
 // Android-Hülle: Datei an den Teilen-Dialog des Systems übergeben (die Web-Ansicht kann das nicht selbst)
-async function nativeShare(blob, name, title) {
+async function nativeShare(blob, name, title, pkg) {
   const u8 = new Uint8Array(await blob.arrayBuffer());
   if (!Native.fileBegin(name, blob.type || "application/octet-stream")) throw new Error("share");
   for (let o = 0; o < u8.length; o += 300000) { // in Stücken, als Base64
@@ -2701,7 +2702,46 @@ async function nativeShare(blob, name, title) {
     for (let i = 0; i < part.length; i += 30000) bin += String.fromCharCode.apply(null, part.subarray(i, i + 30000));
     if (!Native.fileChunk(btoa(bin))) throw new Error("share");
   }
+  if (pkg && typeof Native.fileSendTo === "function" && Native.fileSendTo(title || name, pkg)) return true; // direkt an diese App
   if (!Native.fileShare(title || name)) throw new Error("share");
+  return false;
+}
+/* ---------- An IMH Chat senden ----------
+   Browser/PC: IMH Chat öffnet sich in einem neuen Fenster, meldet sich mit „bereit“, das Notizbuch übergibt die Datei per postMessage.
+   Android-App: Datei geht über Androids Teilen direkt an die IMH-Chat-App. In IMH Chat wählt man danach nur noch den Chat. */
+const CHAT_ORIGIN = "https://imh-chat.web.app", CHAT_PKG = "de.imhhannover.chat";
+const CHAT_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-11.800 7.040L4 20l1.100-3.900A8 8 0 1 1 20 12z"/><path d="M9 11h6M9 14h4"/></svg>';
+function sendToChat(getFile, say) { // getFile: () => Promise<File>; muss direkt aus einem Tippen aufgerufen werden (Fenster öffnen)
+  if (Native) {
+    (async () => { try { const f = await getFile(); say("PDF fertig – IMH Chat öffnet sich.", 3000); if (!(await nativeShare(f, f.name, f.name.replace(/\.pdf$/i, ""), CHAT_PKG))) say("Bitte „IMH Chat“ in der Liste wählen.", 4000); } catch { say("PDF konnte nicht an IMH Chat übergeben werden.", 5000); } })();
+    return;
+  }
+  const w = window.open(CHAT_ORIGIN + "/?empfang=notizbuch", "imh-chat");
+  if (!w) { say("Der Browser hat das Fenster blockiert – bitte Pop-ups für das Notizbuch erlauben.", 6000); return; }
+  let file = null, ready = false, done = false;
+  const send = () => { if (ready && file && !done) try { w.postMessage({ typ: "imh-chat-teilen", dateien: [file] }, CHAT_ORIGIN); } catch {} };
+  const onMsg = (e) => {
+    if (e.origin !== CHAT_ORIGIN || e.source !== w || !e.data) return;
+    if (e.data.typ === "imh-chat-bereit") { ready = true; send(); }
+    else if (e.data.typ === "imh-chat-empfangen") { done = true; stop(); say("PDF an IMH Chat übergeben – dort den Chat auswählen.", 4000); }
+  };
+  const to = setTimeout(() => { if (!done) { stop(); say("IMH Chat hat das PDF nicht angenommen. Bitte dort anmelden und erneut senden.", 6000); } }, 180000);
+  const stop = () => { removeEventListener("message", onMsg); clearTimeout(to); };
+  addEventListener("message", onMsg);
+  say("PDF wird erstellt …");
+  getFile().then((f) => { file = f; send(); }).catch(() => { stop(); say("PDF konnte nicht erstellt werden.", 5000); });
+}
+// „Als PDF teilen“: Auswahl zwischen IMH Chat und anderen Wegen
+function pdfShareSheet(id) {
+  const say = state.view === "edit" ? (t, ms) => toast(t, ms) : (t) => toastLib(t);
+  const other = Native || (navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] }));
+  const pick = (fn) => () => { scrim.remove(); fn(); };
+  const sheet = el("div", { class: "sheet shsheet" }, el("h2", { text: "Als PDF senden" }),
+    el("button", { type: "button", class: "btn primary shbtn", onclick: pick(() => sendToChat(() => notePdfFile(id, say).then((r) => { if (!r) throw new Error("pdf"); return r.file; }), say)) }, el("span", { html: CHAT_ICON }), "An IMH Chat senden"),
+    el("button", { type: "button", class: "btn shbtn", onclick: pick(() => exportNotePdfOther(id)) }, el("span", { html: ICON.share }), other ? "Mit anderer App teilen" : "Herunterladen"),
+    el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim);
 }
 /* ================= Unterschrift mit Stempel & versiegeltes PDF ================= */
 const hexOf = (u8) => { let h = ""; for (const b of u8) h += b.toString(16).padStart(2, "0"); return h; };
@@ -2847,6 +2887,7 @@ async function exportSealedPdf(id) {
       line("Kopie in Google Drive", drive ? `abgelegt im Ordner „Versiegelt“, Eingang bei Google ${fmtStamp(Date.parse(drive.createdTime))} Uhr${drive.sha256Checksum && drive.sha256Checksum !== fileHash ? " (Prüfwert weicht ab!)" : ""}` : "nicht abgelegt"),
       line("Prüfwert der Datei (SHA-256)", el("span", { style: "font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.74rem;word-break:break-all;user-select:text;-webkit-user-select:text", text: fileHash })),
       el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }),
+        el("button", { type: "button", class: "btn", onclick: () => sendToChat(() => Promise.resolve(file), say) }, el("span", { html: CHAT_ICON }), "An IMH Chat"),
         el("button", { type: "button", class: "btn primary", text: canShare ? "Teilen" : "Herunterladen", onclick: async () => {
           if (Native) { try { await nativeShare(blob, name, rec.title); } catch { toast("Teilen hat nicht geklappt.", 3000); } }
           else if (canShare) { try { await navigator.share({ files: [file], title: rec.title }); } catch (e) { if (e && e.name !== "AbortError") toast("Teilen hat nicht geklappt.", 3000); } }
@@ -2856,7 +2897,8 @@ async function exportSealedPdf(id) {
     return { bytes, tsa, fileHash, drive, issuers };
   } catch (e) { say("Versiegeltes PDF konnte nicht erstellt werden.", 5000); }
 }
-async function exportNotePdf(id) {
+function exportNotePdf(id) { pdfShareSheet(id); }
+async function exportNotePdfOther(id) {
   const say = state.view === "edit" ? (t, ms) => toast(t, ms) : (t) => toastLib(t);
   try {
     const r = await notePdfFile(id, say); if (!r) return;

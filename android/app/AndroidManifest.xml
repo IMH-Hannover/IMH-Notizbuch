@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <queries>
         <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
+        <package android:name="de.imhhannover.chat" />
     </queries>
     <application android:label="IMH Notizbuch" android:icon="@mipmap/ic_launcher" android:hardwareAccelerated="true"
         android:theme="@android:style/Theme.Material.NoActionBar">

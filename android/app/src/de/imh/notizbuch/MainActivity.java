@@ -147,7 +147,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String lastTouch() { return web.lastTouch; }
         /** Hoehe der Bildschirmtastatur in CSS-Pixeln (ab Android 11; sonst verkleinert das System die Ansicht selbst). */
         @JavascriptInterface public int keyboard() { return android.os.Build.VERSION.SDK_INT >= 30 ? Math.round(Math.max(0, lastKb) / getResources().getDisplayMetrics().density) : 0; }
-        @JavascriptInterface public int version() { return 7; }
+        @JavascriptInterface public int version() { return 8; }
 
         // ---- Dateien, die aus einer anderen App an das Notizbuch geteilt wurden (z. B. PDFs aus Samsung Notes) ----
         @JavascriptInterface public String sharedInfo() {
@@ -187,9 +187,24 @@ public class MainActivity extends Activity {
         @JavascriptInterface public synchronized boolean fileChunk(String b64) {
             try { shareOut.write(Base64.decode(b64, Base64.DEFAULT)); return true; } catch (Exception e) { return false; }
         }
+        /** Datei direkt an eine bestimmte App geben (z. B. IMH Chat), ohne Auswahlliste. false, wenn die App fehlt. */
+        @JavascriptInterface public synchronized boolean fileSendTo(String title, String pkg) {
+            try {
+                if (shareOut != null) { shareOut.close(); shareOut = null; }
+                getPackageManager().getPackageInfo(pkg, 0);
+                final Uri uri = ShareProvider.uriFor(shareFile); final String mime = shareMime;
+                runOnUiThread(() -> {
+                    Intent i = new Intent(Intent.ACTION_SEND); i.setType(mime); i.putExtra(Intent.EXTRA_STREAM, uri);
+                    i.putExtra(Intent.EXTRA_SUBJECT, title); i.setClipData(ClipData.newRawUri(title, uri));
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); i.setPackage(pkg);
+                    try { startActivity(i); } catch (Exception e) { startActivity(Intent.createChooser(i.setPackage(null), title)); }
+                });
+                return true;
+            } catch (Exception e) { return false; }
+        }
         @JavascriptInterface public synchronized boolean fileShare(String title) {
             try {
-                shareOut.close(); shareOut = null;
+                if (shareOut != null) { shareOut.close(); shareOut = null; }
                 final Uri uri = ShareProvider.uriFor(shareFile); final String mime = shareMime;
                 runOnUiThread(() -> {
                     Intent i = new Intent(Intent.ACTION_SEND); i.setType(mime); i.putExtra(Intent.EXTRA_STREAM, uri);
