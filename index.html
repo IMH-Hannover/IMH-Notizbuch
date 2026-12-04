@@ -1566,7 +1566,7 @@ function fullText(r) {
 }
 const norm = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss");
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
-const metaOf = (r) => ({ id: r.id, title: r.title, folder: r.folder || "", created: r.created, updated: r.updated, pages: r.pages.map((p) => p.id), dirty: !!r.dirty, deleted: !!r.deleted, pinned: !!r.pinned, au: (r.au || []).length, tk: r.pages.reduce((a, p) => a + (p.items || []).filter((x) => typeof x === "string" && x[0] === "T" && (x.includes('"box":1') || (x.includes('"task":') && !x.includes('"done":1') && !x.includes('"box":2')))).length, 0), chg: r.chg || null, tr: r.trashed || 0, ft: fullText(r) });
+const metaOf = (r) => ({ id: r.id, title: r.title, folder: r.folder || "", created: r.created, updated: r.updated, pages: r.pages.map((p) => p.id), dirty: !!r.dirty, deleted: !!r.deleted, pinned: !!r.pinned, au: (r.au || []).length, tk: r.pages.reduce((a, p) => a + (p.items || []).filter((x) => typeof x === "string" && x[0] === "T" && x.includes('"task":') && !x.includes('"done":1')).length, 0), chg: r.chg || null, tr: r.trashed || 0, ft: fullText(r) });
 
 async function initApp() {
   Lock.boot();
@@ -3841,7 +3841,6 @@ function openToolPanel(kind, anchor) {
     menu.append(pHead("Stift", menu), prev, types,
       pStepper(PEN_RANGE[0], PEN_RANGE[1], 0.1, state.penSize, fmtMM, (w) => { state.penSize = w; upd(); }, true), styles,
       pToggle("Linien begradigen", state.penStraight, (v) => { state.penStraight = v; savePrefs(); }),
-      pToggle("Gezeichnetes Kästchen ☐ wird To-do", state.todoBox, (v) => { state.todoBox = v; savePrefs(); }),
       pColors(PEN_PAL, state.penColor, (c) => { state.penColor = c; upd(); }));
   } else if (kind === "hl") {
     const prev = penPreview("hl"), upd = () => { prev.redraw(); syncToolbar(); savePrefs(); };
@@ -3995,7 +3994,7 @@ function toggleMoreMenu(anchor) {
 function toggleInsertMenu(anchor) {
   if ($("#insmenu")) { closePops(); return; } closePops();
   const n = state.note, go = (fn) => () => { menu.remove(); fn(); };
-  const open = n.pages.reduce((a, p) => a + p.items.filter((it) => (it.box ? !it.box.d : it.task && !it.task.done)).length, 0);
+  const open = n.pages.reduce((a, p) => a + p.items.filter((it) => it.task && !it.task.done).length, 0);
   const tile = (icon, label, fn, badge) => el("button", { type: "button", class: "itile", role: "menuitem", onclick: go(fn) },
     el("span", { class: "iic", html: icon }), el("span", { class: "ilb", text: label }), badge ? el("b", { class: "ibadge", text: String(badge) }) : null);
   const sec = (title, ...tiles) => el("div", { class: "isec" }, el("div", { class: "ihead", text: title }), el("div", { class: "igrid" }, ...tiles.filter(Boolean)));
@@ -5023,10 +5022,10 @@ async function refreshTaskChips(n) {
 }
 function openTaskList() {
   const n = state.note; if (!n) return;
-  const found = []; n.pages.forEach((pg, i) => pg.items.forEach((it) => { if (it.task || it.box) found.push({ pg, i, it }); }));
+  const found = []; n.pages.forEach((pg, i) => pg.items.forEach((it) => { if (it.task) found.push({ pg, i, it }); }));
   found.sort((a, b) => a.i - b.i || a.it.y - b.it.y || a.it.x - b.it.x);
   const sheet = el("div", { class: "sheet tdsheet" }, el("h2", { text: "Aufgaben in dieser Notiz" }));
-  if (!found.length) sheet.append(el("p", { class: "phint", text: "Noch keine Aufgaben. Zeichne mit dem Stift ein kleines Kästchen ☐ und schreib die Aufgabe rechts daneben – oder Lasso um Text → Aufgaben-Symbol für IMH Chat." }));
+  if (!found.length) sheet.append(el("p", { class: "phint", text: "Noch keine Aufgaben. Text oder Handschrift mit dem Lasso markieren → Aufgaben-Symbol: die Aufgabe landet in IMH Chat." }));
   for (const f of found.filter((f) => f.it.box)) sheet.append(todoRow(f.pg, f.it, `S. ${f.i + 1}`, () => { scrim.remove(); E.scrollToPage(f.i); }, () => { scrim.remove(); openTaskList(); }));
   for (const f of found.filter((f) => !f.it.box)) sheet.append(el("button", { type: "button", class: "tkrow" + (f.it.task.done ? " done" : ""), onclick: () => { scrim.remove(); E.scrollToPage(f.i); } },
     el("span", { html: ICON.task }), el("span", { class: "tkt", text: f.it.txt }), el("span", { class: "tkp", text: "S. " + (f.i + 1) })));
@@ -5109,15 +5108,15 @@ async function renderTodos(scroll, notes) {
     const rows = [];
     rec.pages.forEach((p, i) => {
       const pg = newPage(p); pg.items = (p.items || []).map(decodeItem).filter(Boolean);
-      for (const it of pg.items.filter((o) => o.box || o.task).sort((a, b) => a.y - b.y || a.x - b.x)) {
-        if (it.box && (showDone || !it.box.d)) rows.push(todoRow(pg, it, `S. ${i + 1}`, () => openTodo(id, i), () => renderGrid(), () => toggleStoredBox(id, p.id, it)));
+      for (const it of pg.items.filter((o) => o.task).sort((a, b) => a.y - b.y || a.x - b.x)) {
+        if (it.box && (showDone || !it.task.done)) rows.push(todoRow(pg, it, `S. ${i + 1}`, () => openTodo(id, i), () => renderGrid(), () => toggleStoredBox(id, p.id, it)));
         else if (!it.box && it.task && (showDone || !it.task.done)) rows.push(el("div", { class: "tkrow" + (it.task.done ? " done" : ""), onclick: () => openTodo(id, i) }, el("span", { html: ICON.task }), el("span", { class: "tkt", text: it.txt }), el("span", { class: "tkp", text: `S. ${i + 1}` })));
       }
     });
     if (!rows.length) continue; any = true;
     box.append(el("div", { class: "tdnote" }, el("button", { type: "button", class: "tdnt", text: m.title || "Notiz", onclick: () => openNote(id) }), ...rows));
   }
-  if (!any && box.isConnected) box.append(el("div", { class: "empty" }, el("b", { text: showDone ? "Keine To-dos vorhanden." : "Keine offenen To-dos." }), el("br"), "Zeichne in einer Notiz mit dem Stift ein kleines Kästchen ☐ und schreib die Aufgabe rechts daneben."));
+  if (!any && box.isConnected) box.append(el("div", { class: "empty" }, el("b", { text: showDone ? "Keine To-dos vorhanden." : "Keine offenen To-dos." }), el("br"), "In einer Notiz Text oder Handschrift mit dem Lasso markieren und auf das Aufgaben-Symbol tippen – die Aufgabe landet in IMH Chat."));
 }
 async function openTodo(id, i) { await openNote(id); setTimeout(() => E.scrollToPage?.(i), 250); }
 async function toggleStoredBox(id, pageId, it) {
@@ -6127,7 +6126,7 @@ function attachInput(stage) {
   const holdSnap = (L) => {
     if (live !== L || L.snapped) return;
     const p = L.st.p; let len = 0; for (let i = 3; i < p.length; i += 3) len += Math.hypot(p[i] - p[i - 3], p[i + 1] - p[i - 2]);
-    if (len < 50 || (state.todoBox && !L.shape && todoBoxFrom(L.st))) return; // kleines Kästchen → wird beim Absetzen zum To-do
+    if (len < 50) return;
     const sl = straightLine(p), sh = sl || recognizeShape(p); if (!sh) return;
     let line = !!sl; if (!line) { const sx = sh[0], sy = sh[1], ex = sh[sh.length - 3], ey = sh[sh.length - 2]; line = Math.hypot(ex - sx, ey - sy) > 20; for (let i = 0; line && i < sh.length; i += 3) if (segDist(sh[i], sh[i + 1], sx, sy, ex, ey) > 0.6) line = false; }
     L.snapped = true; L.line = line; L.st.p = sh;
@@ -6532,7 +6531,7 @@ function attachInput(stage) {
       if (ext * E.z < 8 && Play.a && Play.hitAt(L.pg, st.p[0], st.p[1])) { E.requestDraw(); return; }
       const bx = !L.snapped && ext * E.z < 8 && boxAt(L.pg, st.p[0], st.p[1]);
       if (bx) { E.requestDraw(); toggleBox(L.pg, bx); return; }
-      const tb = !st.ds && state.todoBox && !state.penStraight && todoBoxFrom(st);
+      const tb = null; // gezeichnete Kästchen werden nicht mehr zu To-dos (To-dos: Lasso → Aufgabe in IMH Chat)
       if (tb) { L.pg.items.push(tb); Rec.mark(L.pg, tb); pushOp({ page: L.pg.id, removed: [], added: [tb] }); markDirty(L.pg); E.requestDraw(); todoHint(); return; }
     }
     if (L.shape && !L.snapped && e.type === "pointerup") {
