@@ -459,6 +459,7 @@ body{-webkit-touch-callout:none}
 .selbar button{color:var(--accent)}
 .selbar button[aria-label="Auswahl löschen"]{color:var(--danger)}
 .hwlabel{font-family:Caveat,cursive;font-size:1.15rem;font-weight:600}
+.textedit{user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
 .textedit div{min-height:1.3em}
 .textedit b,.textedit strong{font-weight:700}
 .txbar{position:absolute;left:0;right:0;bottom:var(--kb,0px);z-index:25;display:flex;align-items:center;gap:6px;height:52px;padding:0 max(8px,env(safe-area-inset-right,0px)) 0 max(6px,env(safe-area-inset-left,0px));background:color-mix(in srgb,var(--panel) 92%,transparent);backdrop-filter:blur(16px) saturate(1.2);-webkit-backdrop-filter:blur(16px) saturate(1.2);border-top:1px solid var(--line);box-shadow:0 -10px 24px -18px rgba(20,24,32,.5)}
@@ -4631,6 +4632,26 @@ const PD = {
   },
   dealUrl: (id) => `https://${PD_DOMAIN}.pipedrive.com/deal/${id}`,
 };
+// Gesprächszusammenfassungen einer Notiz als Notiz an jeden verknüpften Deal (je Aufnahme und Deal einmal; tr.pd = gesendete Deal-IDs)
+const pdBusy = new Set();
+async function pdSendSummaries(noteId, only) {
+  if (!PD.token || pdBusy.has(noteId)) return 0; pdBusy.add(noteId);
+  let sent = 0;
+  try {
+    const n = state.note?.id === noteId ? state.note : await Store.get("notes", noteId); if (!n?.pd?.length) return 0;
+    const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    for (const a of (n.au || []).filter((x) => x.tr?.sum && (!only || x.id === only))) {
+      const done = new Set(a.tr.pd || []);
+      for (const d of n.pd.filter((d) => !done.has(d.id))) {
+        await PD.api("/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ deal_id: d.id,
+          content: `<b>Gesprächszusammenfassung aus dem IMH-Notizbuch</b> (Notiz „${esc(n.title)}“${Auth.email ? ", " + esc(Auth.email) : ""})<br><br>${esc(trSummaryText(a)).replace(/\n/g, "<br>")}<br><br><a href="${appLink(n.id, 0)}">In der Notizbuch-App öffnen</a>` }) });
+        done.add(d.id); sent++;
+        const tr = { ...a.tr, pd: [...done] }; a.tr = tr; await Transcribe.store(noteId, a.id, tr);
+      }
+    }
+  } finally { pdBusy.delete(noteId); }
+  return sent;
+}
 function pdErr(e) { return e?.code === "pdtoken" ? "Pipedrive-Schlüssel fehlt oder ist ungültig." : e?.code === "offline" ? "Keine Internetverbindung." : e?.code === "net" ? "Pipedrive nicht erreichbar." : "Pipedrive-Fehler (" + (e?.code || "?") + (e?.detail ? ": " + e.detail : "") + ")."; }
 function openPdToken(after) {
   const inp = el("input", { type: "password", placeholder: "API-Schlüssel aus Pipedrive", autocomplete: "off", value: PD.token });
@@ -4692,6 +4713,7 @@ async function openPdAttach() {
       }
       n.pd = [{ id: deal.id, title: deal.title, org: deal.org || "" }, ...(n.pd || []).filter((d) => d.id !== deal.id)].slice(0, 5); markDirtyAll();
       scrim.remove(); toast(`An Deal „${deal.title}“ angehängt ✓`, 3500);
+      pdSendSummaries(n.id).then((k) => { if (k) toast(`${k === 1 ? "Gesprächszusammenfassung" : k + " Gesprächszusammenfassungen"} an Pipedrive übergeben ✓`, 3500); }).catch((e3) => toast("Zusammenfassung nicht an Pipedrive übergeben: " + pdErr(e3), 5000));
     } catch (e2) { go.disabled = false; go.textContent = "Anhängen"; err.hidden = false; err.textContent = e2?.code === "pdf" ? "PDF konnte nicht erstellt werden." : pdErr(e2); }
   } },
     el("h2", { text: "An Pipedrive-Deal anhängen" }), q, res, pick,
@@ -5432,6 +5454,7 @@ const Transcribe = {
       }
       await this.store(noteId, au.id, { segs, sum, at: Date.now(), m: model });
       this.busy.delete(au.id);
+      if (sum && PD.token) pdSendSummaries(noteId, au.id).then((k) => { if (k && state.note?.id === noteId) toast("Zusammenfassung an Pipedrive-Deal übergeben ✓", 3500); }).catch(() => {});
       if (state.note?.id === noteId) { toast(segs.length ? "Abschrift fertig ✓" : "In der Aufnahme wurde nichts Gesprochenes erkannt.", 4000); if ($(".scrim .aulist")) { $(".scrim .aulist").closest(".scrim").remove(); openAudioList(); } }
     } catch (e) {
       this.busy.delete(au.id);
@@ -5488,7 +5511,17 @@ function openTranscript(a) {
   const redo = el("button", { type: "button", class: "btn ghost", text: "Neu erstellen", onclick: () => { if (!armed) { armed = true; redo.textContent = "Wirklich neu?"; return; } scrim.remove(); Transcribe.run(n.id, a); openAudioList(); } });
   sheet.append(el("div", { class: "row" },
     el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }), redo,
-    el("button", { type: "button", class: "btn ghost", text: "Kopieren", onclick: async () => { const t = trSummaryText(a) + "\n\nAbschrift:\n" + (a.tr.segs || []).map((g) => `[${fmtDur(g[0])}] ${g[1] ? g[1] + ": " : ""}${g[2]}`).join("\n"); try { await navigator.clipboard.writeText(t); toast("Kopiert ✓", 2000); } catch { toast("Kopieren nicht möglich.", 3000); } } }),
+    s.titel || s.kurz ? (() => { // an verknüpfte Pipedrive-Deals (automatisch nach der Abschrift; hier von Hand bzw. für einen neu verknüpften Deal)
+      const all = (n.pd || []).length && (n.pd || []).every((d) => (a.tr.pd || []).includes(d.id));
+      const b = el("button", { type: "button", class: "btn ghost", text: all ? "✓ in Pipedrive" : "→ Pipedrive", onclick: async () => {
+        if (!PD.token) { openPdToken(); return; }
+        if (!(n.pd || []).length) { scrim.remove(); openPdAttach(); return; }
+        if (all) { window.open(PD.dealUrl(n.pd[0].id), "_blank", "noopener"); return; }
+        b.disabled = true; b.textContent = "Übergebe …";
+        try { await pdSendSummaries(n.id, a.id); b.textContent = "✓ in Pipedrive"; toast("Zusammenfassung an Pipedrive-Deal übergeben ✓", 3000); }
+        catch (e) { b.disabled = false; b.textContent = "→ Pipedrive"; toast(pdErr(e), 5000); }
+      } }); return b; })() : null,
+    el("button", { type: "button", class: "btn ghost", text: "Kopieren", onclick: async () => { const t = trSummaryText(a) + "\n\nAbschrift:\n" + (a.tr.segs || []).map((g) => `[${fmtDur(g[0])}] ${g[1] ? g[1] + ": " : ""}${g[2]}`).join("\n"); if (execCopy(t)) { toast("Kopiert ✓", 2000); return; } try { await navigator.clipboard.writeText(t); toast("Kopiert ✓", 2000); } catch { copySheet(t); } } }),
     el("button", { type: "button", class: "btn primary", text: "Zusammenfassung als Seite einfügen", onclick: async () => {
       scrim.remove(); await insertPages([{ id: uid(), tpl: "lines" }]);
       const pg = n.pages[E.currentPageIndex()]; if (!pg) return;
@@ -5604,11 +5637,40 @@ function selectItems(pg, items, poly) {
     el("span", { class: "selinfo", text: (items.length === 1 ? "1 Element" : items.length + " Elemente") + " · ziehen zum Verschieben" }),
     el("button", { type: "button", class: "txtbtn", text: "In Text", title: "Handschrift in Text umwandeln", onclick: selectionToText }),
     el("button", { type: "button", class: "txtbtn", text: "Schreibschrift", title: "Getippten Text in Schreibschrift darstellen", onclick: selectionHandwriting }),
+    el("button", { type: "button", class: "txtbtn", text: "Kopieren", title: "Text in die Zwischenablage kopieren", onclick: copySelection }),
     el("button", { type: "button", html: ICON.task, title: "Als Aufgabe in IMH Chat anlegen", "aria-label": "Als Aufgabe in IMH Chat anlegen", onclick: taskFromSelection }),
     el("button", { type: "button", class: "txtbtn", text: "@", title: "Kollegen erwähnen", "aria-label": "Kollegen erwähnen", onclick: openMention }),
     el("button", { type: "button", html: ICON.trash, title: "Auswahl löschen", "aria-label": "Auswahl löschen", onclick: deleteSelection }));
   $("#stage")?.append(bar);
   syncToolbar(); E.requestDraw();
+}
+// Auswahl in die Zwischenablage: getippter Text direkt, Handschrift über die Texterkennung
+function execCopy(t) {
+  const ta = el("textarea", { style: "position:fixed;left:-9999px;top:0;opacity:0" }); ta.value = t; document.body.append(ta);
+  ta.select(); ta.setSelectionRange(0, t.length); let ok = false; try { ok = document.execCommand("copy"); } catch {} ta.remove(); return ok;
+}
+function copySheet(t) { // Rückfall: Text zeigen, ein Tipp kopiert ihn
+  const ta = el("textarea", { rows: "6", class: "tnotes" }); ta.value = t;
+  const sheet = el("div", { class: "sheet" }, el("h2", { text: "Erkannter Text" }), ta,
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }),
+      el("button", { type: "button", class: "btn primary", text: "Kopieren", onclick: () => { const v = ta.value; (execCopy(v) ? Promise.resolve() : navigator.clipboard.writeText(v)).then(() => { scrim.remove(); toast("Kopiert ✓", 2000); }).catch(() => { ta.select(); toast("Bitte lange drücken → Kopieren.", 3000); }); } })));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet); document.body.append(scrim);
+}
+function copySelection() {
+  const S = E.sel; if (!S) return;
+  const typed = S.items.filter((it) => it.t === 2 && it.txt).sort((a, b) => a.y - b.y || a.x - b.x).map((it) => it.txt).join("\n").trim();
+  const strokes = S.items.filter((it) => it.t === 0);
+  if (!strokes.length) {
+    if (!typed) { toast("In der Auswahl ist kein Text.", 2500); return; }
+    if (execCopy(typed)) { toast("Kopiert ✓", 2000); return; }
+    navigator.clipboard?.writeText(typed).then(() => toast("Kopiert ✓", 2000)).catch(() => copySheet(typed)); return;
+  }
+  toast("Handschrift wird erkannt …");
+  const text = cloudReady().then(() => recognizeItems(strokes)).then((r) => [typed, r].filter(Boolean).join("\n").trim());
+  let viaItem = null;
+  try { if (window.ClipboardItem && navigator.clipboard?.write) viaItem = navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((t) => { if (!t) throw 0; return new Blob([t], { type: "text/plain" }); }) })]); } catch { viaItem = null; }
+  (viaItem || Promise.reject()).then(() => text.then((t) => toast("Kopiert ✓ – „" + (t.length > 40 ? t.slice(0, 40) + "…" : t).replace(/\n/g, " ") + "“", 3000)))
+    .catch(() => text.then((t) => { hideToast(); if (t) copySheet(t); else toast("Keine Schrift erkannt.", 3000); }).catch(() => toast("Texterkennung nicht möglich.", 3500)));
 }
 function clearSel() { if (!E.sel) return; E.sel = null; $("#selbar")?.remove(); syncToolbar(); E.requestDraw(); }
 function deleteSelection() { const S = E.sel; if (!S) return; clearSel(); replaceItems(S.pg, S.items, []); E.requestDraw(); }
@@ -6554,7 +6616,7 @@ function attachInput(stage) {
   stage.addEventListener("pointerleave", (e) => { if (e.pointerType === "pen" && live && live.hoverErase) { const L = live; live = null; finishEraseFor(L); penBusyUntil = performance.now() + 700; } });
   stage.addEventListener("pointerup", end);
   stage.addEventListener("pointercancel", end);
-  stage.addEventListener("contextmenu", (e) => e.preventDefault());
+  stage.addEventListener("contextmenu", (e) => { if (!e.target.closest?.(".textedit")) e.preventDefault(); }); // im Schreibfeld: Menü des Systems (Kopieren, Einfügen)
   stage.addEventListener("mousedown", (e) => { if (!e.target.closest(".textedit,.menu,.selbar,.pagesheet,.mpanel")) e.preventDefault(); });
   stage.addEventListener("wheel", (e) => {
     e.preventDefault(); cancelAnimationFrame(inertia);
