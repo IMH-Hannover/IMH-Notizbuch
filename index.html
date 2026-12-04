@@ -5170,7 +5170,8 @@ const Cloud = {
     if (!r.ok) throw { code: "http" + r.status, detail: (await r.text().catch(() => "")).slice(0, 300) };
     return r.json();
   },
-  why(e) {
+  why(e) { const t = this.why0(e), g = /"message":\s*"([^"]{3,220})/.exec(e?.detail || ""); return t + (g && !/^Keine Internet|^Google-Freigabe/.test(t) ? " – Google meldet: „" + g[1] + "“" : ""); },
+  why0(e) {
     const c = e?.code || "", d = e?.detail || "";
     if (c === "offline") return "Keine Internetverbindung.";
     if (c === "auth" || c === "signedout") return "Google-Freigabe fehlt – bitte noch einmal tippen und die Freigabe bestätigen.";
