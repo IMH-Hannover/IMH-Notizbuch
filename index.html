@@ -332,6 +332,13 @@ body{-webkit-touch-callout:none}
 .pspd{border:1px solid var(--line);background:none;border-radius:999px;padding:4px 10px;font-weight:700;font-size:.8rem;color:var(--accent)}
 .aurow{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
 .aurow .aut{flex:1;display:flex;flex-direction:column;gap:2px}.aurow small{color:var(--muted)}
+.aurow{flex-wrap:wrap}.trbusy{font-size:13px;color:var(--accent);font-weight:600;padding:0 6px}
+.trsheet{max-width:760px}.trsec{margin:14px 0 0}.trsec>b{display:block;font-size:13px;letter-spacing:.02em;color:var(--muted);margin-bottom:6px}
+.trsec p{margin:0;line-height:1.55}.trsec ul{margin:0;padding-left:20px;line-height:1.55}.trsec li{margin:2px 0}
+.trlines{max-height:42vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:4px}
+.trline{display:block;width:100%;text-align:left;font:inherit;font-size:14px;line-height:1.5;color:var(--fg);background:none;border:0;border-radius:8px;padding:6px 8px;cursor:pointer}
+.trline:hover,.trline:focus-visible{background:var(--chip)}.trline .trt{display:inline-block;min-width:46px;color:var(--accent);font-variant-numeric:tabular-nums;font-size:12.5px}
+.trline b{font-weight:600}
 #t-rec.rec{color:#fff;background:#d64828;border-radius:999px}
 .sheet.pdsheet{width:min(560px,100%);max-height:calc(100% - 32px);overflow:auto}
 .pdlist{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto}
@@ -1549,8 +1556,11 @@ function fullText(r) {
   const out = [];
   for (const p of r.pages || []) for (const x of p.items || []) if (typeof x === "string" && x[0] === "T") { try { const t = JSON.parse(x.slice(1)).txt; if (t) out.push(t); } catch {} }
   for (const d of r.pd || []) out.push(d.title, d.org || "");
+  for (const a of r.au || []) if (a.tr) { const m = a.tr.sum || {}; out.push(m.titel || "", m.kurz || "", ...(m.punkte || []), ...(m.todos || []).map((t) => t.was || "")); }
   const f = (r.pages || []).map((p) => p.tpl).find((t) => t && t.startsWith("f_")); if (f) { const k = f.split("_")[1]; if (FORMS[k]) out.push(FORMS[k].name); }
-  return out.join(" \u2022 ").replace(/\s+/g, " ").slice(0, 4000);
+  if (typeof Ocr !== "undefined") out.push(Ocr.textOf(r));
+  for (const a of r.au || []) if (a.tr) out.push((a.tr.segs || []).map((g) => g[2]).join(" "));
+  return out.filter(Boolean).join(" \u2022 ").replace(/\s+/g, " ").slice(0, 30000);
 }
 const norm = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss");
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
@@ -1562,6 +1572,7 @@ async function initApp() {
     const [metas, folders] = await Promise.all([Store.all("meta"), Store.all("folders")]);
     state.notes = new Map(metas.filter((m) => m && !m.deleted).map((m) => [m.id, m]));
     state.folders = new Map(folders.filter((f) => f && !f.deleted).map((f) => [f.id, f]));
+    await Ocr.load().catch(() => {});
   } catch (e) { state.loadErr = "Die lokale Ablage dieses Geräts ist nicht verfügbar (privates Fenster?)."; }
   state.ready = true; render();
   if (Native) nativeIncoming();
@@ -1576,7 +1587,7 @@ async function initApp() {
     await purgeOldTrash(); if (ch && state.view === "lib") renderLibSoon();
   }, 1500);
   Auth.load().catch(() => {});
-  if (Auth.email) Sync.soon(800);
+  if (Auth.email) { Sync.soon(800); offerCloud(); }
   else if (!localStorage.getItem("imh:welcomed")) showWelcome();
 }
 
@@ -1680,7 +1691,7 @@ const Auth = {
     if (this.email && email && this.email !== email) await Sync.resetForAccount();
     this.email = email; localStorage.setItem("imh:email", email); localStorage.setItem("imh:welcomed", "1");
     $(".scrim.welcome")?.remove();
-    Sync.refreshUi(); Sync.run();
+    Sync.refreshUi(); Sync.run(); offerCloud();
   },
   signIn(choose) {
     if (Native && !ANDROID_CLIENT_ID) { toastLib("Die Google-Anmeldung in der Android-App wird noch eingerichtet. Notizen werden vorerst nur auf diesem Gerät gespeichert."); return; }
@@ -1841,7 +1852,7 @@ const Sync = {
       if (e && e.code === "http404") { this.ids = null; await Store.del("kv", "ids").catch(() => {}); }
       if (e && e.code !== "auth" && e.code !== "offline" && e.code !== "signedout") this.err = e.code || "fehler";
     } finally {
-      this.running = false; this.prog = ""; this.refreshUi();
+      this.running = false; this.prog = ""; this.refreshUi(); Ocr.soon(6000);
       if (this.changed) { this.changed = false; renderLibSoon(); }
       if (this.again) { this.again = false; this.soon(1500); }
       else if (this.err) this.soon(30000);
@@ -2149,7 +2160,7 @@ function merge3(local, remote, base) {
     const metaSrc = (newer === local ? L : R) || L || R;
     pages.push({ ...metaSrc, id, items });
   }
-  const au = [...(remote.au || [])]; for (const a of local.au || []) if (!au.some((x) => x.id === a.id)) au.push(a);
+  const au = [...(remote.au || [])]; for (const a of local.au || []) { const i = au.findIndex((x) => x.id === a.id); if (i < 0) au.push(a); else if (a.tr && (a.tr.at || 0) > (au[i].tr?.at || 0)) au[i] = { ...au[i], tr: a.tr }; }
   return { ...remote, au, cust: !!newer.cust, by: newer.by || "", trashed: newer.trashed || 0, title: newer.title, folder: newer.folder, pinned: newer.pinned, updated: Math.max(local.updated || 0, remote.updated || 0), pages, ...(local.gone ? { gone: local.gone } : {}) };
 }
 // Änderungen aus Drive in die geöffnete Notiz übernehmen
@@ -2207,6 +2218,7 @@ function accountMenu(box) {
   const m = el("div", { class: "lmenu accmenu", id: "accmenu" },
     el("button", { onclick: () => { m.remove(); Sync.run(); } }, el("span", { html: ICON.sync }), "Jetzt synchronisieren"),
     el("button", { onclick: () => { m.remove(); openSecurity(); } }, el("span", { html: LOCK_ICON }), "Sicherheit & App-Sperre"),
+    el("button", { onclick: () => { m.remove(); openCloudSheet(); } }, el("span", { html: ICON.pen }), "Handschrift & Abschrift …"),
     el("button", { onclick: () => { m.remove(); Auth.signIn(true); } }, el("span", { html: ICON.google }), "Konto wechseln"),
     el("button", { onclick: () => { m.remove(); Auth.signOut(); } }, el("span", { html: ICON.back }), "Abmelden"));
   box.append(m);
@@ -2488,6 +2500,7 @@ function renderLib() {
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); openDriveDialog("lib"); } }, el("span", { html: DRIVE_ICON }), "Aus Google Drive öffnen …"),
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); startFolderImport(); } }, el("span", { html: DRIVE_ICON }), "Drive-Ordner importieren (mit Unterordnern) …"),
       el("button", { onclick: () => { libUi.menu = false; render(); openSecurity(); } }, el("span", { html: LOCK_ICON }), "Sicherheit & App-Sperre …"),
+      el("button", { onclick: () => { libUi.menu = false; render(); openCloudSheet(); } }, el("span", { html: ICON.pen }), "Handschrift & Abschrift …"),
       isFolderId(state.folder) ? el("button", { onclick: () => { libUi.menu = false; openDialog({ kind: "folder", id: state.folder }); } }, el("span", { html: ICON.pen }), "Ordner bearbeiten") : null));
   }
   const scroll = el("div", { class: "mainscroll", id: "libscroll" });
@@ -4332,7 +4345,7 @@ function taskFromSelection() {
   const anchor = S.pg ? { pg: S.pg, x: S.box[2] + 30, y: S.box[1] } : null;
   const go = (t) => openTaskDialog({ title: t, notes: noteRef(), anchor });
   if (typed) return go(typed);
-  if (S.items.some((it) => it.t === 0)) { recognizeItems(S.items).then((t) => go(t || "")).catch(() => go("")); return; }
+  if (S.items.some((it) => it.t === 0)) { cloudReady().then(() => recognizeItems(S.items)).then((t) => go(t || "")).catch(() => go("")); return; }
   go("");
 }
 /* ---------- Sprachaufnahme ---------- */
@@ -4373,7 +4386,8 @@ const Rec = {
     await LS.putBlob(this.id, blob);
     const rec = { id: this.id, dur, t0: this.t0, mime: blob.type, ev: this.ev };
     n.au = [...(n.au || []), rec];
-    if (state.note === n) { placeAudioChip(rec); markDirtyAll(); toast(`Aufnahme gespeichert (${fmtDur(dur)}). Die rote Marke auf der Seite spielt sie ab; verschieben lässt sie sich mit dem Auswahlwerkzeug.`, 6000); }
+    if (state.note === n) { placeAudioChip(rec); markDirtyAll(); toast(`Aufnahme gespeichert (${fmtDur(dur)}).` + (Cloud.on() && dur >= 5 ? " Abschrift und Zusammenfassung werden erstellt …" : " Die rote Marke auf der Seite spielt sie ab."), 6000); }
+    if (Cloud.on() && dur >= 5 && navigator.onLine !== false) setTimeout(() => Transcribe.run(n.id, rec), 1500); // automatisch abschreiben
   },
   mark(pg, it) {
     if (!this.mr || this.paused || state.note !== this.note) return;
@@ -4441,7 +4455,7 @@ function drawAudioOverlay(ctx) {
 }
 function openAudioList() {
   const n = state.note; if (!n) return;
-  const sheet = el("div", { class: "sheet" }, el("h2", { text: "Sprachaufnahmen" }));
+  const sheet = el("div", { class: "sheet aulist" }, el("h2", { text: "Sprachaufnahmen" }));
   const list = (n.au || []).slice().sort((a, b) => b.t0 - a.t0);
   if (!list.length) sheet.append(el("p", { class: "phint", text: "Noch keine Aufnahme. Mit dem Mikrofon-Symbol in der Werkzeugleiste startest du eine Aufnahme (z. B. Kundengespräch). Alles, was du währenddessen schreibst, wird mit der Gesprächsstelle verknüpft." }));
   for (const a of list) {
@@ -4455,6 +4469,12 @@ function openAudioList() {
     sheet.append(el("div", { class: "aurow" },
       el("button", { type: "button", class: "pbtn big", "aria-label": "Abspielen", html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg>', onclick: () => { scrim.remove(); Play.open(a); } }),
       el("span", { class: "aut" }, el("b", { text: new Date(a.t0).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) }), el("small", { text: `${fmtDur(a.dur)} · ${(a.ev || []).length} verknüpfte Notizstellen` })),
+      Transcribe.busy.has(a.id) ? el("span", { class: "trbusy", "data-trp": a.id, text: Transcribe.busy.get(a.id) })
+        : a.tr ? el("button", { type: "button", class: "btn primary", text: "Abschrift", onclick: () => { scrim.remove(); openTranscript(a); } })
+        : el("button", { type: "button", class: "btn", text: "Abschrift erstellen", title: "Abschrift und Zusammenfassung über Google", onclick: (ev) => {
+          const b = ev.currentTarget, go = () => { b.replaceWith(el("span", { class: "trbusy", "data-trp": a.id, text: "Bereite vor …" })); Transcribe.run(n.id, a); };
+          if (Cloud.on()) go(); else Cloud.enable().then(go).catch((e) => toast("Nicht freigegeben: " + Cloud.why(e), 6000));
+        } }),
       n.pages.some((pg) => pg.items.some((it) => it.au === a.id)) ? null : el("button", { type: "button", class: "btn ghost", text: "Marke setzen", onclick: () => { scrim.remove(); placeAudioChip(a); } }), del));
   }
   sheet.append(el("div", { class: "row" },
@@ -4983,7 +5003,7 @@ function renderSearch(scroll, notes, q) {
   hits.sort((a, b) => b.score - a.score || (b.n.updated || 0) - (a.n.updated || 0));
   const fh = [...state.folders.entries()].filter(([, f]) => words.every((w) => norm(f.name).includes(w)));
   if (fh.length) scroll.append(el("div", { class: "ftiles" }, fh.map(([id, f]) => folderTile(id, f, false))));
-  if (!hits.length) { scroll.append(el("div", { class: "empty" }, el("b", { text: "Keine Notiz gefunden." }), el("br"), "Gesucht wird in Titeln, getipptem Text, Ordnern, Vorlagen und Pipedrive-Deals. Handschrift wird erst mit der Google-Handschrifterkennung durchsuchbar.")); return; }
+  if (!hits.length) { scroll.append(el("div", { class: "empty" }, el("b", { text: "Keine Notiz gefunden." }), el("br"), "Gesucht wird in Titeln, getipptem und handgeschriebenem Text, Ordnern, Vorlagen, Pipedrive-Deals und Gesprächs-Abschriften. Handschrift wird nach dem Einschalten der Handschrifterkennung im Hintergrund erfasst.")); return; }
   scroll.append(el("div", { class: "sectitle", text: `${hits.length} Treffer` }));
   const grid = el("div", { class: "grid" });
   for (const h of hits) {
@@ -5059,17 +5079,29 @@ function boxToGoogle(pg, it) {
   const go = (title, notes) => openTaskDialog({ title, notes: [notes, noteRef()].filter(Boolean).join("\n\n"), due: parseDue(title + " " + notes), box: { pg, it } });
   const strokesT = R.title.filter((o) => o.t === 0), strokesN = R.notes.filter((o) => o.t === 0);
   if (tt.title || !strokesT.length) return go(tt.title, tt.notes);
-  Promise.all([recognizeItems(strokesT).catch(() => ""), strokesN.length ? recognizeItems(strokesN).catch(() => "") : ""])
-    .then(([a, b]) => go(a || "", [tt.notes, b].filter(Boolean).join(" "))).catch(() => go("", tt.notes));
+  cloudReady().then(() => Promise.all([recognizeItems(strokesT).catch(() => ""), strokesN.length ? recognizeItems(strokesN).catch(() => "") : ""])
+    .then(([a, b]) => go(a || "", [tt.notes, b].filter(Boolean).join(" ")))).catch(() => go("", tt.notes));
 }
 const noteRef = () => { const n = state.note; return n ? `Aus der Notiz „${n.title}“, Seite ${E.currentPageIndex() + 1}` : ""; };
 
 /* ================= Handschrift ↔ Text ================= */
-const VISION_KEY = ""; // optional: API-Schlüssel für Google Cloud Vision (nur für diese App-Adresse freigegeben)
+// beim ersten Tippen auf eine Erkennungsfunktion die Google-Freigabe einholen (muss im Tippen starten)
+const cloudReady = () => (Cloud.on() || !Auth.email ? Promise.resolve() : Cloud.enable().catch(() => {}));
 async function recognizeItems(items) {
   const strokes = items.filter((it) => it.t === 0 && it.p.length >= 6);
   if (!strokes.length) return "";
-  // 1. Eingebaute Handschrifterkennung des Geräts (wo vorhanden)
+  // 1. Google Cloud Vision (beste Erkennung, wenn freigeschaltet)
+  let cloudErr = null;
+  if (Cloud.on() && navigator.onLine !== false) {
+    try {
+      const b = unionBox(strokes, 20), W = Math.min(1600, Math.max(400, (b[2] - b[0]) * 2)), s = W / (b[2] - b[0]);
+      const c = document.createElement("canvas"); c.width = Math.round(W); c.height = Math.max(1, Math.round((b[3] - b[1]) * s));
+      const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height); ctx.translate(-b[0] * s, -b[1] * s);
+      for (const it of strokes) drawItem(ctx, { ...it, c: "#000000" }, s);
+      return await visionText(await canvasBlob(c, "image/png"));
+    } catch (e) { cloudErr = e; }
+  }
+  // 2. Eingebaute Handschrifterkennung des Geräts (wo vorhanden, auch offline)
   if (navigator.createHandwritingRecognizer) {
     try {
       const rec = await navigator.createHandwritingRecognizer({ languages: ["de"] });
@@ -5079,25 +5111,16 @@ async function recognizeItems(items) {
       if (pred && pred[0] && pred[0].text) return pred[0].text;
     } catch {}
   }
-  // 2. Google Cloud Vision (wenn freigeschaltet)
-  if (VISION_KEY && navigator.onLine !== false) {
-    const b = unionBox(strokes, 20), W = Math.min(1600, Math.max(400, (b[2] - b[0]) * 2)), s = W / (b[2] - b[0]);
-    const c = document.createElement("canvas"); c.width = Math.round(W); c.height = Math.round((b[3] - b[1]) * s);
-    const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height); ctx.translate(-b[0] * s, -b[1] * s);
-    for (const it of strokes) drawItem(ctx, { ...it, c: "#000000" }, s);
-    const data = c.toDataURL("image/png").split(",")[1];
-    const r = await fetch("https://vision.googleapis.com/v1/images:annotate?key=" + VISION_KEY, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ requests: [{ image: { content: data }, features: [{ type: "DOCUMENT_TEXT_DETECTION" }], imageContext: { languageHints: ["de"] } }] }) });
-    const j = await r.json(); return (j.responses?.[0]?.fullTextAnnotation?.text || "").trim();
-  }
+  if (cloudErr) throw cloudErr;
   throw { code: "no_ocr" };
 }
 async function selectionToText() {
   const S = E.sel; if (!S) return;
+  if (!Cloud.on() && Auth.email) { toast("Bitte die Google-Freigabe für die Handschrifterkennung bestätigen …"); try { await Cloud.enable(); } catch (e) { toast("Handschrifterkennung nicht freigegeben: " + Cloud.why(e), 7000); return; } }
   toast("Erkenne Handschrift …");
   let txt = "";
   try { txt = await recognizeItems(S.items); }
-  catch (e) { toast("Handschrifterkennung ist auf diesem Gerät noch nicht verfügbar. Sie wird über Google Cloud Vision freigeschaltet – sag Claude Bescheid, wenn du sie nutzen möchtest.", 9000); return; }
+  catch (e) { toast(e?.code === "no_ocr" ? "Handschrifterkennung braucht eine Anmeldung bei Google (oder eine Internetverbindung)." : "Handschrift nicht erkannt: " + Cloud.why(e), 8000); return; }
   if (!txt) { toast("Keine Schrift erkannt.", 3000); return; }
   hideToast();
   const b = S.box, strokes = S.items.filter((it) => it.t === 0 || it.t === 2), lines = Math.max(1, txt.split("\n").length);
@@ -5111,6 +5134,319 @@ function selectionHandwriting() {
   const on = !texts.every((it) => it.hw);
   const news = S.items.map((it) => it.t === 2 ? { ...it, hw: on } : it);
   replaceItems(S.pg, S.items, news); selectItems(S.pg, news, S.poly);
+}
+
+/* ================= Google Cloud: Handschrifterkennung (Vision) und Abschrift (Gemini über Vertex AI) ================= */
+// Abgerechnet über das Google-Cloud-Projekt „imh-notizbuch“; jede Person nutzt ihre normale Firmenanmeldung (kein Schlüssel in der App).
+const CLOUD_SCOPE = "https://www.googleapis.com/auth/cloud-platform", GCP_PROJECT = "imh-notizbuch";
+const blobB64 = (b) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1] || ""); fr.onerror = () => rej(fr.error); fr.readAsDataURL(b); });
+const Cloud = {
+  on() { return localStorage.getItem("imh:cloud") === "1"; },
+  scopes(withCloud) { return [SCOPES, localStorage.getItem("imh:gmail") ? GMAIL_SCOPE : "", withCloud || this.on() ? CLOUD_SCOPE : ""].filter(Boolean).join(" "); },
+  // Freigabe anfordern – muss direkt aus einem Tippen heraus aufgerufen werden (sonst blockiert der Browser das Fenster)
+  enable() {
+    if (this.on()) return Promise.resolve(true);
+    if (!Auth.email) return Promise.reject({ code: "signedout" });
+    if (!Auth.client) { Auth.load().catch(() => {}); return Promise.reject({ code: "auth", detail: "noclient" }); }
+    Auth.needsTap = false;
+    return Auth._request({ scope: this.scopes(true), include_granted_scopes: true, login_hint: Auth.email, prompt: "" }, 180000)
+      .then(() => { localStorage.setItem("imh:cloud", "1"); Ocr.soon(3000); return true; });
+  },
+  async post(url, body) {
+    if (navigator.onLine === false) throw { code: "offline" };
+    const t = await Auth.token();
+    const r = await fetch(url, { method: "POST", headers: { Authorization: "Bearer " + t, "Content-Type": "application/json", "x-goog-user-project": GCP_PROJECT }, body: JSON.stringify(body) });
+    if (r.status === 401) { Auth.tok = null; throw { code: "auth" }; }
+    if (!r.ok) {
+      const d = (await r.text().catch(() => "")).slice(0, 600);
+      if (r.status === 403 && /scope|insufficient/i.test(d)) localStorage.removeItem("imh:cloud");
+      throw { code: "http" + r.status, detail: d };
+    }
+    return r.json();
+  },
+  async get(url) {
+    const t = await Auth.token();
+    const r = await fetch(url, { headers: { Authorization: "Bearer " + t, "x-goog-user-project": GCP_PROJECT } });
+    if (!r.ok) throw { code: "http" + r.status, detail: (await r.text().catch(() => "")).slice(0, 300) };
+    return r.json();
+  },
+  why(e) {
+    const c = e?.code || "", d = e?.detail || "";
+    if (c === "offline") return "Keine Internetverbindung.";
+    if (c === "auth" || c === "signedout") return "Google-Freigabe fehlt – bitte noch einmal tippen und die Freigabe bestätigen.";
+    if (c === "http403" && /billing/i.test(d)) return "Im Google-Cloud-Projekt ist die Abrechnung nicht aktiv.";
+    if (c === "http403" && /disabled|has not been used/i.test(d)) return "Der Google-Dienst ist im Projekt noch nicht eingeschaltet.";
+    if (c === "http403") return "Keine Berechtigung im Google-Cloud-Projekt (Rolle fehlt oder wird gerade noch übernommen – in ein paar Minuten erneut versuchen).";
+    if (c === "http429") return "Google ist gerade ausgelastet – bitte gleich noch einmal versuchen.";
+    if (c === "toolong") return "Die Aufnahme konnte nicht in Teile zerlegt werden.";
+    return "Fehler bei Google (" + (c || "unbekannt") + ").";
+  },
+};
+
+// Vision: Texterkennung für ein Bild (Handschrift, eingescannte Seiten)
+async function visionText(blob) {
+  const j = await Cloud.post("https://vision.googleapis.com/v1/images:annotate", { requests: [{ image: { content: await blobB64(blob) }, features: [{ type: "DOCUMENT_TEXT_DETECTION" }], imageContext: { languageHints: ["de", "en"] } }] });
+  const r = j.responses?.[0] || {}; if (r.error) throw { code: "vision", detail: r.error.message || "" };
+  return (r.fullTextAnnotation?.text || "").trim();
+}
+
+// Handschrift im Hintergrund erfassen, damit die Suche sie findet. Ergebnisse liegen pro Gerät im Speicher (kostet je Seite einmal).
+const Ocr = {
+  map: {}, loaded: false, running: false, timer: 0, done: 0,
+  async load() { if (this.loaded) return; this.map = (await kvGet("ocr")) || {}; this.loaded = true; },
+  save() { clearTimeout(this.st); this.st = setTimeout(() => kvPut("ocr", this.map), 1500); },
+  textOf(r) { if (!this.loaded) return ""; const out = []; for (const p of r.pages || []) { const o = this.map[p.id]; if (o && o.t) out.push(o.t); } return out.join(" • "); },
+  needs(p) { return !!p.bg || (p.items || []).some((x) => typeof x === "string" && x[0] === "q"); },
+  hashOf(p) { return hashStr(JSON.stringify([p.items, p.bg])); },
+  soon(ms = 5000) { clearTimeout(this.timer); this.timer = setTimeout(() => this.run().catch(() => {}), ms); },
+  async run(budget = 25) {
+    if (this.running || !Cloud.on() || !Auth.email || navigator.onLine === false) return;
+    this.running = true;
+    try {
+      await this.load();
+      const metas = [...state.notes.values()].filter((m) => !m.deleted && !m.tr).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+      for (const m of metas) {
+        if (budget <= 0) break;
+        if (state.note && state.note.id === m.id) continue; // offene Notiz erst nach dem Schließen
+        const r = await Store.get("notes", m.id).catch(() => null); if (!r || r.deleted) continue;
+        let changed = false;
+        for (const p of r.pages || []) {
+          if (budget <= 0) break;
+          if (!this.needs(p)) { if (this.map[p.id]) { delete this.map[p.id]; changed = true; } continue; }
+          const h = this.hashOf(p); if (this.map[p.id]?.h === h) continue;
+          const pg = newPage(p); pg.items = (p.items || []).map(decodeItem).filter(Boolean);
+          let blob; try { blob = (await renderPreview(pg)).blob; } catch { this.map[p.id] = { h, t: "" }; changed = true; continue; }
+          budget--;
+          try { this.map[p.id] = { h, t: (await visionText(blob)).replace(/\s+/g, " ").slice(0, 6000) }; changed = true; this.done++; }
+          catch (e) { if (e?.code === "vision") { this.map[p.id] = { h, t: "" }; changed = true; continue; } throw e; }
+        }
+        if (changed) {
+          this.save();
+          const cur = await Store.get("notes", m.id).catch(() => null);
+          if (cur) { const nm = metaOf(cur); await Store.put("meta", m.id, nm).catch(() => {}); if (state.notes.has(m.id)) state.notes.set(m.id, nm); }
+        }
+      }
+      if (budget <= 0) this.soon(20000); // weiter in Etappen
+    } catch (e) { this.err = e; }
+    finally { this.running = false; }
+  },
+  pending() {
+    let n = 0;
+    return (async () => { await this.load(); for (const m of state.notes.values()) { if (m.deleted || m.tr) continue; const r = await Store.get("notes", m.id).catch(() => null); for (const p of r?.pages || []) if (this.needs(p) && this.map[p.id]?.h !== this.hashOf(p)) n++; } return n; })();
+  },
+};
+
+/* ---------- Abschrift und Zusammenfassung von Sprachaufnahmen ---------- */
+const Vx = {
+  locs: ["europe-west3", "europe-west4", "europe-west1", "global"],
+  host: (loc) => (loc === "global" ? "https://aiplatform.googleapis.com" : `https://${loc}-aiplatform.googleapis.com`),
+  url(loc, model) { return `${this.host(loc)}/v1/projects/${GCP_PROJECT}/locations/${loc}/publishers/google/models/${model}:generateContent`; },
+  // neuestes allgemein verfügbares Flash-Modell ermitteln (Modellnamen ändern sich mit der Zeit)
+  async candidates() {
+    const names = new Set();
+    try {
+      const j = await Cloud.get(`${this.host("us-central1")}/v1beta1/publishers/google/models?pageSize=300&listAllVersions=false`);
+      const ver = (n) => { const m = /gemini-(\d+(?:\.\d+)?)-flash/.exec(n); return m ? parseFloat(m[1]) : 0; };
+      (j.publisherModels || []).map((x) => String(x.name || "").split("/").pop()).filter((n) => /^gemini-\d+(\.\d+)?-flash(-\d+)?$/.test(n)).sort((a, b) => ver(b) - ver(a)).slice(0, 3).forEach((n) => names.add(n));
+    } catch {}
+    ["gemini-2.5-flash", "gemini-3-flash", "gemini-3-flash-preview", "gemini-2.0-flash-001"].forEach((n) => names.add(n));
+    return [...names];
+  },
+  // passendes Modell und Rechenzentrum mit einer winzigen Anfrage finden (EU bevorzugt) und merken
+  async pick(force) {
+    if (!force) { try { const p = JSON.parse(localStorage.getItem("imh:vx") || "null"); if (p && p.m && p.l) return p; } catch {} }
+    const probe = { contents: [{ role: "user", parts: [{ text: "Antworte nur mit OK." }] }], generationConfig: { maxOutputTokens: 16 } };
+    let last = null;
+    for (const m of await this.candidates()) for (const l of this.locs) {
+      try { await Cloud.post(this.url(l, m), probe); const p = { m, l }; localStorage.setItem("imh:vx", JSON.stringify(p)); return p; }
+      catch (e) { last = e; if (e.code !== "http404" && e.code !== "http400") throw e; }
+    }
+    throw last || { code: "nomodel" };
+  },
+  async gen(body) {
+    let p = await this.pick(), last = null;
+    for (let a = 0; a < 4; a++) {
+      try {
+        const j = await Cloud.post(this.url(p.l, p.m), body);
+        const txt = (j.candidates?.[0]?.content?.parts || []).filter((x) => !x.thought).map((x) => x.text || "").join("");
+        if (!txt) throw { code: "empty", detail: j.candidates?.[0]?.finishReason || "" };
+        return { txt, model: p.m };
+      } catch (e) {
+        last = e;
+        if (e.code === "http404" && a === 0) { localStorage.removeItem("imh:vx"); p = await this.pick(true); continue; } // Modell eingestellt → neu suchen
+        if (e.code === "http429" || e.code === "http500" || e.code === "http503") { await new Promise((r) => setTimeout(r, 5000 * (a + 1))); continue; }
+        throw e;
+      }
+    }
+    throw last;
+  },
+  json(txt) { try { return JSON.parse(txt); } catch { const m = /\{[\s\S]*\}/.exec(txt); return m ? JSON.parse(m[0]) : null; } },
+};
+
+// WebM-Aufnahmen (Chrome/Android) an Cluster-Grenzen in Teile zerlegen; jeder Teil bekommt den Dateikopf und beginnt bei 0 s
+function splitWebm(buf, maxBytes) {
+  const b = new Uint8Array(buf), at = [];
+  const vlen = (x) => { for (let i = 0; i < 8; i++) if (x & (0x80 >> i)) return i + 1; return 0; };
+  for (let i = 0; i + 8 < b.length; i++) {
+    if (b[i] !== 0x1f || b[i + 1] !== 0x43 || b[i + 2] !== 0xb6 || b[i + 3] !== 0x75) continue;
+    const L = vlen(b[i + 4]); if (!L || b[i + 4 + L] !== 0xe7) continue;
+    const tl = vlen(b[i + 5 + L]); if (tl !== 1) continue;
+    const n = b[i + 5 + L] & 0x7f, vp = i + 6 + L; if (n < 1 || n > 8) continue;
+    let tc = 0; for (let k = 0; k < n; k++) tc = tc * 256 + b[vp + k];
+    at.push({ pos: i, vp, n, tc }); i += 4;
+  }
+  if (!at.length) return null;
+  const head = b.subarray(0, at[0].pos), parts = [];
+  let s = 0;
+  while (s < at.length) {
+    let e = s + 1; while (e < at.length && at[e].pos - at[s].pos < maxBytes) e++;
+    if (e > s + 1 && e < at.length && at[e].pos - at[s].pos > maxBytes) e--;
+    const end = e < at.length ? at[e].pos : b.length, body = b.slice(at[s].pos, end), base = at[s].tc;
+    for (let k = s; k < e; k++) { // Zeitstempel auf den Anfang dieses Teils umrechnen
+      let v = at[k].tc - base; const off = at[k].vp - at[s].pos;
+      for (let q = at[k].n - 1; q >= 0; q--) { body[off + q] = v & 255; v = Math.floor(v / 256); }
+    }
+    parts.push({ blob: new Blob([head, body], { type: "audio/webm" }), off: base / 1000 });
+    s = e;
+  }
+  return parts;
+}
+// Rückfallweg (z. B. MP4): dekodieren und als 16-kHz-WAV in Stücken
+async function splitDecoded(blob, sec) {
+  const AC = window.AudioContext || window.webkitAudioContext; const ac = new AC({ sampleRate: 16000 });
+  try {
+    const buf = await ac.decodeAudioData(await blob.arrayBuffer()), sr = buf.sampleRate, ch = buf.getChannelData(0), parts = [];
+    for (let o = 0; o < buf.length; o += sec * sr) {
+      const n = Math.min(sec * sr, buf.length - o), dv = new DataView(new ArrayBuffer(44 + n * 2));
+      const ws = (p, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(p + i, s.charCodeAt(i)); };
+      ws(0, "RIFF"); dv.setUint32(4, 36 + n * 2, true); ws(8, "WAVEfmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+      dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); ws(36, "data"); dv.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, Math.max(-1, Math.min(1, ch[o + i])) * 32767, true);
+      parts.push({ blob: new Blob([dv.buffer], { type: "audio/wav" }), off: o / sr });
+    }
+    return parts;
+  } finally { ac.close?.(); }
+}
+
+const TR_SEG = { type: "OBJECT", properties: { segmente: { type: "ARRAY", items: { type: "OBJECT", properties: { s: { type: "NUMBER" }, sp: { type: "STRING" }, t: { type: "STRING" } }, required: ["s", "t"] } } }, required: ["segmente"] };
+const TR_SUM = { type: "OBJECT", properties: {
+  titel: { type: "STRING" }, kurz: { type: "STRING" }, punkte: { type: "ARRAY", items: { type: "STRING" } },
+  todos: { type: "ARRAY", items: { type: "OBJECT", properties: { was: { type: "STRING" }, wer: { type: "STRING" }, bis: { type: "STRING" } }, required: ["was"] } },
+  entscheidungen: { type: "ARRAY", items: { type: "STRING" } }, offen: { type: "ARRAY", items: { type: "STRING" } } }, required: ["kurz", "punkte", "todos"] };
+
+const Transcribe = {
+  busy: new Map(), // Aufnahme-ID → Fortschrittstext
+  async run(noteId, au) {
+    if (this.busy.has(au.id)) return;
+    const set = (t) => { this.busy.set(au.id, t); const x = $(`[data-trp="${au.id}"]`); if (x) x.textContent = t; };
+    set("Bereite vor …");
+    try {
+      let blob = await LS.getBlob(au.id); if (!blob) blob = await Sync.fetchAudio(au).catch(() => null);
+      if (!blob) throw { code: "noaudio" };
+      const mime = (blob.type || au.mime || "audio/webm").split(";")[0];
+      const MAX = 7 * 1024 * 1024;
+      let parts = [{ blob, off: 0 }];
+      if (blob.size > MAX) {
+        parts = /webm/.test(mime) ? splitWebm(await blob.arrayBuffer(), MAX) : null;
+        if (!parts || !parts.length) parts = await splitDecoded(blob, 240).catch(() => null);
+        if (!parts || !parts.length) throw { code: "toolong" };
+      }
+      const segs = []; let model = "";
+      for (let i = 0; i < parts.length; i++) {
+        set(parts.length > 1 ? `Abschrift Teil ${i + 1} von ${parts.length} …` : "Abschrift läuft …");
+        const prev = segs.slice(-4).map((s) => `${s[1] ? s[1] + ": " : ""}${s[2]}`).join("\n");
+        const prompt = "Erstelle eine wortgetreue Abschrift dieser Audioaufnahme (meist ein deutschsprachiges Gespräch, z. B. Kunden-, Bank- oder Objekttermin einer Immobilienfirma).\n" +
+          "Teile sie in Abschnitte von ein bis drei Sätzen. s = Startzeit des Abschnitts in Sekunden ab Beginn DIESER Datei. sp = Sprecher als „Sprecher 1“, „Sprecher 2“ usw. (gleiche Stimme, gleiche Bezeichnung; nennt sich jemand mit Namen, nimm den Namen). t = gesagter Text.\n" +
+          "Füllwörter wie „äh“ weglassen, sonst nichts kürzen und nichts erfinden. Unverständliches als [unverständlich]. Zahlen, Beträge, Adressen und Namen genau übernehmen. Ist nichts gesprochen, gib eine leere Liste zurück." +
+          (prev ? "\nZur Einordnung – so endete der vorige Teil (nicht erneut abschreiben):\n" + prev : "");
+        const { txt, model: m } = await Vx.gen({ contents: [{ role: "user", parts: [{ inlineData: { mimeType: parts[i].blob.type.split(";")[0] || mime, data: await blobB64(parts[i].blob) } }, { text: prompt }] }],
+          generationConfig: { temperature: 0.1, maxOutputTokens: 32768, responseMimeType: "application/json", responseSchema: TR_SEG } });
+        model = m;
+        const j = Vx.json(txt); for (const s of j?.segmente || []) if (s && s.t) segs.push([Math.round(((+s.s || 0) + parts[i].off) * 10) / 10, String(s.sp || "").slice(0, 40), String(s.t)]);
+      }
+      set("Fasse zusammen …");
+      const lines = segs.map((s) => `[${fmtDur(s[0])}] ${s[1] ? s[1] + ": " : ""}${s[2]}`).join("\n");
+      let sum = null;
+      if (segs.length) {
+        const { txt } = await Vx.gen({ contents: [{ role: "user", parts: [{ text:
+          "Hier ist die Abschrift eines Gesprächs (IMH Immobilien & Management Hannover; Themen z. B. Immobilien, Finanzierung, Objektbesichtigung). Aufgenommen am " + new Date(au.t0).toLocaleString("de-DE") + ".\n" +
+          "Erstelle auf Deutsch, sachlich und ohne Gendern:\n- titel: kurzer Titel des Gesprächs\n- kurz: Zusammenfassung in 3–6 Sätzen\n- punkte: die wichtigsten Inhalte als Stichpunkte (mit Zahlen, Beträgen, Terminen)\n- todos: vereinbarte Aufgaben (was, wer, bis wann – nur wenn genannt)\n- entscheidungen: getroffene Entscheidungen\n- offen: offene Fragen\nNichts erfinden; was nicht vorkommt, bleibt leer.\n\nAbschrift:\n" + lines.slice(0, 400000) }] }],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: "application/json", responseSchema: TR_SUM } });
+        sum = Vx.json(txt);
+      }
+      await this.store(noteId, au.id, { segs, sum, at: Date.now(), m: model });
+      this.busy.delete(au.id);
+      if (state.note?.id === noteId) { toast(segs.length ? "Abschrift fertig ✓" : "In der Aufnahme wurde nichts Gesprochenes erkannt.", 4000); if ($(".scrim .aulist")) { $(".scrim .aulist").closest(".scrim").remove(); openAudioList(); } }
+    } catch (e) {
+      this.busy.delete(au.id);
+      const msg = e?.code === "noaudio" ? "Die Aufnahme ist auf diesem Gerät nicht verfügbar (noch nicht synchronisiert?)." : Cloud.why(e);
+      const x = $(`[data-trp="${au.id}"]`); if (x) x.textContent = "Fehlgeschlagen";
+      if (state.note?.id === noteId) toast("Abschrift nicht möglich: " + msg, 9000);
+      console.warn("Abschrift", e);
+    }
+  },
+  async store(noteId, auId, tr) {
+    const n = state.note;
+    if (n && n.id === noteId) { const a = (n.au || []).find((x) => x.id === auId); if (a) { a.tr = tr; markDirtyAll(); } return; }
+    const rec = await Store.get("notes", noteId); if (!rec) return;
+    const a = (rec.au || []).find((x) => x.id === auId); if (!a) return;
+    a.tr = tr; rec.updated = Date.now(); rec.dirty = true;
+    await Store.put("notes", noteId, rec); const m = metaOf(rec); await Store.put("meta", noteId, m); state.notes.set(noteId, m); Sync.soon(2000);
+  },
+};
+function trSummaryText(a) {
+  const s = a.tr?.sum || {}, out = [];
+  out.push((s.titel || "Gespräch") + " – " + new Date(a.t0).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) + " (" + fmtDur(a.dur) + ")");
+  if (s.kurz) out.push("", s.kurz);
+  if (s.punkte?.length) out.push("", "Wichtigste Punkte:", ...s.punkte.map((x) => "• " + x));
+  if (s.todos?.length) out.push("", "To-dos:", ...s.todos.map((t) => "• " + t.was + (t.wer ? " – " + t.wer : "") + (t.bis ? " (bis " + t.bis + ")" : "")));
+  if (s.entscheidungen?.length) out.push("", "Entscheidungen:", ...s.entscheidungen.map((x) => "• " + x));
+  if (s.offen?.length) out.push("", "Offene Fragen:", ...s.offen.map((x) => "• " + x));
+  return out.join("\n");
+}
+function openTranscript(a) {
+  const n = state.note; if (!n || !a.tr) return;
+  const s = a.tr.sum || {}, sheet = el("div", { class: "sheet trsheet" }, el("h2", { text: s.titel || "Abschrift" }),
+    el("p", { class: "phint", text: new Date(a.t0).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) + " · " + fmtDur(a.dur) }));
+  const sec = (title, items) => items?.length ? el("div", { class: "trsec" }, el("b", { text: title }), el("ul", {}, items.map((x) => el("li", { text: x })))) : null;
+  if (s.kurz) sheet.append(el("div", { class: "trsec" }, el("b", { text: "Zusammenfassung" }), el("p", { text: s.kurz })));
+  sheet.append(...[sec("Wichtigste Punkte", s.punkte), sec("To-dos", (s.todos || []).map((t) => t.was + (t.wer ? " – " + t.wer : "") + (t.bis ? " (bis " + t.bis + ")" : ""))), sec("Entscheidungen", s.entscheidungen), sec("Offene Fragen", s.offen)].filter(Boolean));
+  const lines = el("div", { class: "trlines" });
+  for (const g of a.tr.segs || []) lines.append(el("button", { type: "button", class: "trline", title: "Hier abspielen", onclick: async () => { scrim.remove(); await Play.open(a); Play.seek(g[0]); } },
+    el("span", { class: "trt", text: fmtDur(g[0]) }), g[1] ? el("b", { text: g[1] + ": " }) : null, g[2]));
+  sheet.append(el("div", { class: "trsec" }, el("b", { text: "Abschrift (zum Abspielen antippen)" }), (a.tr.segs || []).length ? lines : el("p", { class: "phint", text: "Nichts Gesprochenes erkannt." })));
+  let armed = false;
+  const redo = el("button", { type: "button", class: "btn ghost", text: "Neu erstellen", onclick: () => { if (!armed) { armed = true; redo.textContent = "Wirklich neu?"; return; } scrim.remove(); Transcribe.run(n.id, a); openAudioList(); } });
+  sheet.append(el("div", { class: "row" },
+    el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }), redo,
+    el("button", { type: "button", class: "btn ghost", text: "Kopieren", onclick: async () => { const t = trSummaryText(a) + "\n\nAbschrift:\n" + (a.tr.segs || []).map((g) => `[${fmtDur(g[0])}] ${g[1] ? g[1] + ": " : ""}${g[2]}`).join("\n"); try { await navigator.clipboard.writeText(t); toast("Kopiert ✓", 2000); } catch { toast("Kopieren nicht möglich.", 3000); } } }),
+    el("button", { type: "button", class: "btn primary", text: "Zusammenfassung als Seite einfügen", onclick: async () => {
+      scrim.remove(); await insertPages([{ id: uid(), tpl: "lines" }]);
+      const pg = n.pages[E.currentPageIndex()]; if (!pg) return;
+      const it = { t: 2, x: 70, y: 70, w: PW - 140, z: 17, c: "#1f2a37", txt: trSummaryText(a) };
+      pg.items.push(it); pushOp({ page: pg.id, removed: [], added: [it] }); markDirty(pg); E.requestDraw();
+      toast("Zusammenfassung eingefügt ✓", 2500);
+    } })));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim);
+}
+// einmalig anbieten, Handschrifterkennung und Abschrift einzuschalten
+function offerCloud() { if (Auth.email && !Cloud.on() && !localStorage.getItem("imh:cloudasked")) setTimeout(() => { if (state.view !== "lib" || $(".scrim") || Cloud.on()) return; localStorage.setItem("imh:cloudasked", "1"); openCloudSheet(); }, 5000); }
+function openCloudSheet() {
+  const sheet = el("div", { class: "sheet" }, el("h2", { text: "Handschrift & Abschrift" }));
+  const st = el("p", { class: "phint" });
+  const draw = async () => {
+    if (!Cloud.on()) { st.textContent = "Ausgeschaltet. Nach dem Einschalten wird deine Handschrift im Hintergrund erkannt und in der Suche gefunden; „In Text“ und Sprachaufnahmen mit Abschrift und Zusammenfassung nutzen dieselbe Freigabe."; return; }
+    const p = await Ocr.pending().catch(() => 0);
+    st.textContent = (p ? `Eingeschaltet. Noch ${p} Seite${p === 1 ? "" : "n"} zu erfassen – läuft im Hintergrund, solange die App offen ist.` : "Eingeschaltet. Alle Seiten mit Handschrift sind erfasst und durchsuchbar.") + (Ocr.err ? " Letzter Fehler: " + Cloud.why(Ocr.err) : "");
+  };
+  const on = el("button", { type: "button", class: "btn primary", text: Cloud.on() ? "Jetzt weiter erfassen" : "Einschalten", onclick: () => {
+    const p = Cloud.enable(); p.then(() => { Ocr.err = null; Ocr.run(40).then(draw); on.textContent = "Jetzt weiter erfassen"; draw(); }).catch((e) => { st.textContent = "Nicht eingeschaltet: " + Cloud.why(e); });
+  } });
+  sheet.append(st, el("p", { class: "phint", text: "Abgerechnet wird über das Google-Cloud-Projekt der Firma. Die Daten gehen nur an Google (wie bei Drive) und werden dort nicht gespeichert." }),
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }), on));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
+  document.body.append(scrim); draw();
 }
 
 /* ================= Rückgängig ================= */
