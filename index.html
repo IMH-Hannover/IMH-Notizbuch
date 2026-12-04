@@ -1765,7 +1765,7 @@ const Sync = {
   pending() { let n = 0; for (const m of state.notes.values()) if (m.dirty) n++; for (const f of state.folders.values()) if (f.dirty) n++; return n; },
   label() {
     if (!Auth.email) return "Nur auf diesem Gerät";
-    if (this.running) return "Synchronisiere …";
+    if (this.running) return "Synchronisiere …" + (this.prog ? " " + this.prog : "");
     if (navigator.onLine === false) return "Offline – auf dem Gerät gesichert";
     if (Auth.needsTap) return "Anmeldung erneuern";
     if (this.err) return "Sync-Fehler – neuer Versuch folgt";
@@ -1819,14 +1819,14 @@ const Sync = {
   async run() {
     if (this.running) { this.again = true; return; }
     if (!Auth.email || navigator.onLine === false) { this.refreshUi(); return; }
-    this.running = true; this.err = ""; this.refreshUi();
+    this.running = true; this.err = ""; this.prevBudget = 6; this.refreshUi();
     try {
       if (state.note && state.note.ver !== state.note.savedVer) await saveNote(state.note);
       const ids = await this.ensureFolders();
       const spaces = await this.discoverSpaces();
       for (const [sp, sids] of [["", ids], ...spaces.map((s) => [s.id, s.ids])]) {
         try {
-          if (sp) await this.syncLibrary(sids, sp); // Ordnerliste zuerst, damit Notizen in Unterordnern bleiben
+          await this.syncLibrary(sids, sp); // Ordnerliste zuerst, damit Notizen in Unterordnern bleiben und Umsortierungen sofort sichtbar sind
           await this.pullNotes(sids, sp);
           await this.pushNotes(sids, sp);
           if (sp) await this.akte(sp).catch((e) => { if (e && (e.code === "auth" || e.code === "offline")) throw e; });
@@ -1841,7 +1841,7 @@ const Sync = {
       if (e && e.code === "http404") { this.ids = null; await Store.del("kv", "ids").catch(() => {}); }
       if (e && e.code !== "auth" && e.code !== "offline" && e.code !== "signedout") this.err = e.code || "fehler";
     } finally {
-      this.running = false; this.refreshUi();
+      this.running = false; this.prog = ""; this.refreshUi();
       if (this.changed) { this.changed = false; renderLibSoon(); }
       if (this.again) { this.again = false; this.soon(1500); }
       else if (this.err) this.soon(30000);
@@ -1851,9 +1851,11 @@ const Sync = {
   async pullNotes(ids, sp) {
     const files = await Drive.list(`'${ids.root}' in parents and trashed=false and name contains 'notiz_'`, "id,name,version,modifiedTime,appProperties,lastModifyingUser(displayName,emailAddress)");
     const remote = new Map(files.map((f) => [f.name.replace(/^notiz_|\.json$/g, ""), f]));
+    let done = 0;
     for (const [nid, f] of remote) {
       let local = await Store.get("notes", nid);
       if (local && local.drive && local.drive.id === f.id && String(local.drive.version) === String(f.version)) continue;
+      if (++done % 5 === 0) { this.prog = `(${done} Notizen geladen)`; this.refreshUi(); }
       if (local && local.drive && local.drive.id && local.drive.id !== f.id) continue; // liegt bereits in einem anderen Notizbuch
       const rr = await (await Drive.download(f.id)).json();
       if (!rr || !rr.id || !Array.isArray(rr.pages)) continue;
@@ -1890,7 +1892,8 @@ const Sync = {
       if (target !== sp) continue;
       if (!m.dirty) { // Vorschaubilder für übernommene/fremde Notizen nachreichen
         if (!rec.deleted && rec.drive && rec.drive.id && !(rec.drive.prev && Object.keys(rec.drive.prev).length)) {
-          await this.pushPreviews(ids, rec);
+          if ((this.prevBudget = (this.prevBudget ?? 6)) <= 0) { this.again = true; continue; }
+          if (!(await this.adoptPreviews(ids, rec))) { this.prevBudget--; await this.pushPreviews(ids, rec); }
           const fresh = await Store.get("notes", m.id); if (fresh && fresh.drive && fresh.drive.id === rec.drive.id) { fresh.drive.prev = rec.drive.prev; await Store.put("notes", m.id, fresh); }
         }
         continue;
@@ -2042,6 +2045,19 @@ const Sync = {
       for (const id of gone) { try { await Drive.patchMeta(map[id].fid, { trashed: true }); } catch (e) { if (e && (e.code === "auth" || e.code === "offline")) throw e; } delete map[id]; } // Notiz gelöscht → PDF in den Drive-Papierkorb
     } finally { await kvPut(key, map); }
   },
+  // Vorschaubilder, die ein anderes Gerät schon hochgeladen hat, übernehmen (sonst rechnet jedes Gerät alles neu)
+  async adoptPreviews(ids, rec) {
+    const fl = await Drive.list(`'${ids.prev}' in parents and trashed=false and appProperties has { key='noteId' and value='${rec.id}' }`, "id,name,appProperties");
+    if (!fl.length) return false;
+    const safe = (rec.title || "Notiz").replace(/[\\/:*?"<>|#]/g, "-").slice(0, 80), prev = {};
+    rec.pages.forEach((p, i) => {
+      const f = fl.find((x) => x.appProperties?.pageId === p.id); if (!f) return;
+      prev[p.id] = { fid: f.id, h: f.appProperties?.h || hashStr(JSON.stringify([p.items, p.bg, p.tpl, p.paper, p.sc])), name: f.name || `${safe} – Seite ${i + 1} [${rec.id}].jpg` };
+    });
+    for (const f of fl) if (!rec.pages.some((p) => prev[p.id]?.fid === f.id)) Drive.patchMeta(f.id, { trashed: true }).catch(() => {}); // doppelte Vorschaubilder aufräumen
+    if (!Object.keys(prev).length) return false;
+    rec.drive.prev = prev; return true;
+  },
   async pushPreviews(ids, rec) {
     rec.drive.prev = rec.drive.prev || {};
     const safe = (rec.title || "Notiz").replace(/[\\/:*?"<>|#]/g, "-").slice(0, 80);
@@ -2052,8 +2068,8 @@ const Sync = {
       const pg = newPage(p); pg.items = (p.items || []).map(decodeItem).filter(Boolean);
       let blob; try { blob = (await renderPreview(pg)).blob; } catch { continue; }
       let f;
-      try { f = old ? await Drive.update(old.fid, blob, "image/jpeg", { name }) : null; } catch (e) { if (e.code !== "http404" && e.code !== "http403") throw e; }
-      if (!f) f = await Drive.create({ name, parents: [ids.prev], mimeType: "image/jpeg", appProperties: { noteId: rec.id, pageId: p.id } }, blob, "image/jpeg");
+      try { f = old ? await Drive.update(old.fid, blob, "image/jpeg", { name, appProperties: { noteId: rec.id, pageId: p.id, h } }) : null; } catch (e) { if (e.code !== "http404" && e.code !== "http403") throw e; }
+      if (!f) f = await Drive.create({ name, parents: [ids.prev], mimeType: "image/jpeg", appProperties: { noteId: rec.id, pageId: p.id, h } }, blob, "image/jpeg");
       rec.drive.prev[p.id] = { fid: f.id, h, name };
     }
     for (const [pid, o] of Object.entries(rec.drive.prev)) if (!rec.pages.some((p) => p.id === pid)) { try { await Drive.patchMeta(o.fid, { trashed: true }); } catch {} delete rec.drive.prev[pid]; }
@@ -3276,12 +3292,13 @@ async function startFolderImport() {
 }
 /* ---------- Aufträge: von Claude in Drive abgelegte Arbeitsaufträge (Ordner anlegen, Notizen einsortieren, PDFs importieren) ---------- */
 // Datei „_auftrag_<name>.json“ im Ordner „IMH Notizbuch“. Wird auf genau einem Gerät ausgeführt (Sperre über Drive) und danach als erledigt markiert.
+const JOB_VERSION = 3; // höher setzen, wenn Aufträge neue Felder bekommen (Auftrag mit „min“ wartet dann auf die neue App)
 const Auftrag = {
   busy: false,
   async check() {
     if (this.busy || runFolderImport.busy || !Auth.email || !state.ready || navigator.onLine === false) return;
     const ids = await Sync.ensureFolders();
-    const jobs = (await Drive.list(`'${ids.root}' in parents and trashed=false and (name contains '_auftrag_' or name contains '_aufgabe_')`, "id,name,appProperties,modifiedTime")).filter((f) => f.appProperties?.st !== "fertig" && /\.json$/.test(f.name));
+    const jobs = (await Drive.list(`'${ids.root}' in parents and trashed=false and (name contains '_auftrag_' or name contains '_aufgabe_' or name contains '_job_')`, "id,name,appProperties,modifiedTime")).filter((f) => f.appProperties?.st !== "fertig" && /\.json$/.test(f.name));
     for (const f of jobs) {
       const ap = f.appProperties || {}, me = Devices.id();
       if (ap.st === "laeuft" && ap.dev !== me && Date.now() - (+ap.t || 0) < 8 * 60000) continue; // läuft gerade auf einem anderen Gerät
@@ -3296,6 +3313,7 @@ const Auftrag = {
       const job = await (await Drive.download(f.id)).json();
       // „nach“: erst ausführen, wenn die genannten Aufträge erledigt sind
       if ((job.nach || []).some((n) => jobs.some((j) => j.id !== f.id && j.name.startsWith(n)))) return false;
+      if ((+job.min || 0) > JOB_VERSION) return false; // braucht eine neuere App-Version – liegen lassen
       await this.beat(f);
       const say = (t) => { state.notice = t; if (state.view === "lib") render(); };
       const findPath = (path) => { let parent = ""; for (const name of path || []) { const hit = childFolders(parent).find(([, x]) => (x.name || "").trim().toLowerCase() === String(name).trim().toLowerCase() && !x.isSpace); if (!hit) return null; parent = hit[0]; } return parent; };
@@ -3311,8 +3329,13 @@ const Auftrag = {
       // 1. Ordner
       for (const p of job.ordner || []) await folderFor(p);
       // 1b. Ordner verschieben {von:[Pfad], nach:[Zielpfad]} – gleichnamige Ordner am Ziel werden zusammengeführt
+      const moveKeep = async (nid, folder) => { // Datum bleibt, damit die Reihenfolge erhalten bleibt
+        const r = await Store.get("notes", nid); if (!r) return; r.folder = folder; r.dirty = true;
+        await Store.put("notes", nid, r); const mm = metaOf(r); await Store.put("meta", nid, mm); state.notes.set(nid, mm);
+        if (state.note && state.note.id === nid) state.note.folder = folder; Sync.soon();
+      };
       const mergeInto = async (src, dst) => {
-        for (const [nid, m] of [...state.notes]) if ((m.folder || "") === src) await updateNoteMeta(nid, { folder: dst });
+        for (const [nid, m] of [...state.notes]) if ((m.folder || "") === src) await moveKeep(nid, dst);
         for (const [cid, c] of childFolders(src)) {
           const same = childFolders(dst).find(([, x]) => (x.name || "").trim().toLowerCase() === (c.name || "").trim().toLowerCase() && !x.isSpace);
           if (same) await mergeInto(cid, same[0]); else await saveFolder({ ...c, parent: dst });
@@ -3324,6 +3347,11 @@ const Auftrag = {
         const dst = await folderFor(v.nach); if (dst === src) continue;
         const f0 = state.folders.get(src), same = childFolders(dst).find(([id, x]) => id !== src && (x.name || "").trim().toLowerCase() === (f0.name || "").trim().toLowerCase() && !x.isSpace);
         if (same) await mergeInto(src, same[0]); else if ((f0.parent || "") !== dst) await saveFolder({ ...f0, parent: dst, color: dst ? (state.folders.get(dst)?.color ?? f0.color) : f0.color });
+      }
+      // 1b2. importierte Notizen der obersten Ebene in einen Ordner
+      if (job.loseImporteNach) {
+        const dst = await folderFor(job.loseImporteNach);
+        for (const [nid, m] of [...state.notes]) { if ((m.folder || "") !== "") continue; const r = await Store.get("notes", nid); if (r && r.src && !r.trashed && !r.deleted) await moveKeep(nid, dst); }
       }
       // 1c. leere Ordner entfernen
       for (const p of job.leereLoeschen || []) {
