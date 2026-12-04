@@ -334,6 +334,8 @@ body{-webkit-touch-callout:none}
 .aurow .aut{flex:1;display:flex;flex-direction:column;gap:2px}.aurow small{color:var(--muted)}
 .aurow{flex-wrap:wrap}.trbusy{font-size:13px;color:var(--accent);font-weight:600;padding:0 6px}
 .trsheet{max-width:760px}.trsec{margin:14px 0 0}.trsec>b{display:block;font-size:13px;letter-spacing:.02em;color:var(--muted);margin-bottom:6px}
+.trtodos li { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin: 4px 0; }
+.trtodos li .btn { flex: none; padding: 4px 10px; font-size: 13px; min-height: 0; text-decoration: none; }
 .trsec p{margin:0;line-height:1.55}.trsec ul{margin:0;padding-left:20px;line-height:1.55}.trsec li{margin:2px 0}
 .trlines{max-height:42vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:4px}
 .trline{display:block;width:100%;text-align:left;font:inherit;font-size:14px;line-height:1.5;color:var(--fg);background:none;border:0;border-radius:8px;padding:6px 8px;cursor:pointer}
@@ -4023,7 +4025,7 @@ function toggleInsertMenu(anchor) {
       tile('<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5.500c0 4.300-2.900 7.600-7 9.500-4.100-1.900-7-5.200-7-9.500V6l7-3z"/><path d="M9 12l2.200 2.200L15.200 10"/></svg>', "Versiegeltes PDF", () => exportSealedPdf(state.note.id))),
     sec("Aufgaben & Team",
       tile(IC.list, "To-dos", openTaskList, open),
-      tile(ICON.task, "Google-Aufgabe", () => openTaskDialog({ notes: noteRef() })),
+      tile(ICON.task, "Aufgabe → IMH Chat", () => openTaskDialog({ notes: noteRef() })),
       tile(IC.at, "Erwähnen", openMention),
       tile(IC.deal, "Pipedrive-Deal", openPdAttach, n.pd?.length ? "✓" : 0),
       spaceOfFolder(n.folder || "") ? tile(LOCK_ICON, n.cust ? "Für Kunden: ja" : "Für Kunden", openCustShare, n.cust ? "✓" : 0) : null),
@@ -4301,43 +4303,83 @@ function toggleRuler() {
   $("#t-ruler")?.classList.toggle("on", !!E.ruler); E.requestDraw();
 }
 
-/* ================= Google Aufgaben ================= */
+/* ================= Aufgaben → IMH Chat ================= */
+// To-dos landen als Aufgaben in IMH Chat (https://imh-chat.web.app/notizbuch, angemeldet mit dem Google-Zugang des Notizbuchs).
+// Ältere Plaketten aus Google Aufgaben (task.l = Listen-ID) funktionieren weiter; neue haben task.l = "chat".
 const TASKS = "https://tasks.googleapis.com/tasks/v1";
+const isChatTask = (T) => T?.l === "chat";
+const ChatTasks = {
+  info: null,
+  async call(aktion, data = {}) {
+    if (navigator.onLine === false) throw { code: "offline" };
+    const t = await Auth.token();
+    let r;
+    try { r = await fetch(CHAT_ORIGIN + "/notizbuch", { method: "POST", headers: { Authorization: "Bearer " + t, "Content-Type": "application/json" }, body: JSON.stringify({ aktion, ...data }) }); }
+    catch { throw { code: "net" }; }
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) { Auth.tok = null; throw { code: "auth", msg: j.fehler }; }
+    if (!r.ok) throw { code: "http" + r.status, msg: j.fehler || "" };
+    return j;
+  },
+  async start(force) { if (force || !this.info || Date.now() - this.info.at > 600000) this.info = { ...(await this.call("start")), at: Date.now() }; return this.info; },
+  link: (id) => CHAT_ORIGIN + "/#aufgabe-" + encodeURIComponent(id),
+  why(e) {
+    if (e?.code === "offline" || navigator.onLine === false) return "Keine Internetverbindung – bitte später erneut versuchen.";
+    if (e?.code === "signedout") return "Bitte zuerst in der Übersicht mit Google anmelden.";
+    if (e?.code === "auth") return "Google-Anmeldung abgelaufen – bitte einmal auf das Konto oben tippen und erneut versuchen.";
+    return e?.msg || "IMH Chat ist gerade nicht erreichbar (" + (e?.code || "Fehler") + ").";
+  },
+  setDone(T, d) {
+    if (isChatTask(T)) return this.call("erledigt", { id: T.id, erledigt: d });
+    return Drive.json(`${TASKS}/lists/${encodeURIComponent(T.l)}/tasks/${encodeURIComponent(T.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d ? { status: "completed" } : { status: "needsAction", completed: null }) });
+  },
+};
+const chatLink = (id, text = "In IMH Chat öffnen") => el("a", { class: "btn ghost", href: ChatTasks.link(id), target: "_blank", rel: "noopener", text });
 async function openTaskDialog(prefill = {}) {
-  if (!Auth.email) { toast("Für Google Aufgaben bitte zuerst in der Übersicht mit Google anmelden.", 5000); return; }
+  if (!Auth.email) { toast("Für Aufgaben in IMH Chat bitte zuerst in der Übersicht mit Google anmelden.", 5000); return; }
   const title = el("input", { id: "task-title", value: prefill.title || "", placeholder: "Was ist zu tun?", autocomplete: "off" });
   const notes = el("textarea", { id: "task-notes", rows: "3", class: "tnotes" }); notes.value = prefill.notes || "";
   const due = el("input", { id: "task-due", type: "date" }); if (prefill.due) due.value = prefill.due;
-  const list = el("select", { id: "task-list" }, el("option", { value: "@default", text: "Meine Aufgaben" }));
+  const who = el("select", { id: "task-who", disabled: true }, el("option", { value: "", text: "Ich" }));
+  const list = el("select", { id: "task-list", disabled: true }, el("option", { value: "", text: "Persönliche Liste" }));
   const err = el("p", { class: "phint", style: "color:var(--danger)", hidden: true });
-  const save = el("button", { class: "btn primary", text: "Aufgabe anlegen" });
+  const save = el("button", { class: "btn primary", text: "In IMH Chat anlegen" });
   const sheet = el("form", { class: "sheet", onsubmit: async (e) => {
     e.preventDefault(); if (!title.value.trim()) { title.focus(); return; }
-    save.disabled = true; save.textContent = "Lege an …";
+    save.disabled = true; save.textContent = "Lege an …"; err.hidden = true;
     try {
-      const body = { title: title.value.trim(), notes: notes.value.trim() || undefined };
-      if (due.value) body.due = due.value + "T00:00:00.000Z";
-      const r = await Drive.json(`${TASKS}/lists/${encodeURIComponent(list.value)}/tasks`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const r = await ChatTasks.call("anlegen", { titel: title.value.trim(), notizen: notes.value.trim(), frist: due.value || "", zustaendig: who.value || "", liste: list.value || "" });
       scrim.remove();
+      const task = { id: r.id, l: "chat", due: due.value || "", done: false };
+      prefill.onDone?.(r);
+      const who2 = r.zustaendig && !/\(ich\)$|^ich$/.test(r.zustaendig) ? ` für ${r.zustaendig}` : "";
       if (r?.id && prefill.box && state.note?.pages.includes(prefill.box.pg) && prefill.box.pg.items.includes(prefill.box.it)) {
-        const { pg: bpg, it: bit } = prefill.box; replaceItems(bpg, [bit], [{ ...bit, task: { id: r.id, l: list.value, due: due.value || "", done: !!bit.box.d } }]); E.requestDraw();
-        toast("Aufgabe angelegt ✓ – Kästchen ist mit Google Aufgaben verbunden (blauer Punkt)", 4000); return;
+        const { pg: bpg, it: bit } = prefill.box; replaceItems(bpg, [bit], [{ ...bit, task: { ...task, done: !!bit.box.d } }]); E.requestDraw();
+        toast(`Aufgabe${who2} in IMH Chat angelegt ✓ – Kästchen ist verbunden (blauer Punkt)`, 4500); return;
       }
-      const placed = r?.id && placeTaskChip(prefill.anchor, { id: r.id, l: list.value, due: due.value || "", done: false }, body.title);
-      toast(placed ? "Aufgabe angelegt ✓ – als Plakette auf der Seite markiert" : "Aufgabe in Google Aufgaben angelegt ✓", 3500);
+      const placed = r?.id && prefill.anchor !== false && placeTaskChip(prefill.anchor, task, title.value.trim());
+      toast(`Aufgabe${who2} in IMH Chat angelegt ✓` + (placed ? " – als Plakette auf der Seite markiert" : ""), 4000);
     } catch (e2) {
-      save.disabled = false; save.textContent = "Aufgabe anlegen"; err.hidden = false;
-      err.textContent = navigator.onLine === false ? "Keine Internetverbindung – bitte später erneut versuchen." : e2?.code === "http403" ? "Google Aufgaben ist für dieses Konto nicht freigegeben (Tasks API im Google-Projekt aktivieren)." : "Anlegen fehlgeschlagen (" + (e2?.code || "Fehler") + ").";
+      save.disabled = false; save.textContent = "In IMH Chat anlegen"; err.hidden = false; err.textContent = ChatTasks.why(e2);
     }
   } },
-    el("h2", { text: "Aufgabe für Google Aufgaben" }), el("label", {}, "Titel", title), el("label", {}, "Notiz", notes),
-    el("div", { class: "row", style: "justify-content:stretch" }, el("label", { style: "flex:1" }, "Fällig am", due), el("label", { style: "flex:1" }, "Liste", list)), err,
+    el("h2", { text: "Aufgabe in IMH Chat" }), el("label", {}, "Titel", title), el("label", {}, "Notiz", notes),
+    el("div", { class: "row", style: "justify-content:stretch" }, el("label", { style: "flex:1" }, "Frist", due), el("label", { style: "flex:1" }, "Zuständig", who)),
+    el("label", {}, "Liste", list), err,
     el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), save));
   const scrim = el("div", { class: "scrim" }, sheet); document.body.append(scrim); setTimeout(() => title.focus(), 50);
-  Drive.json(`${TASKS}/users/@me/lists?maxResults=100`).then((r) => {
-    const items = r.items || []; if (!items.length) return;
-    list.replaceChildren(...items.map((l) => el("option", { value: l.id, text: l.title })));
-  }).catch(() => {});
+  const fold = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  ChatTasks.start().then((I) => {
+    const ps = (I.personen || []).filter((p) => p.email);
+    who.replaceChildren(el("option", { value: "", text: "Ich" }), ...ps.filter((p) => !p.ich).map((p) => el("option", { value: p.email, text: p.name || p.email })));
+    if (prefill.wer) { // Name aus der Zusammenfassung (z. B. „Jan“) einer Person zuordnen, wenn eindeutig
+      const w = fold(prefill.wer).trim(), hit = ps.filter((p) => !p.ich && fold(p.name).split(/\s+/).some((t) => t && (t === w || fold(p.name) === w)));
+      if (hit.length === 1) who.value = hit[0].email;
+    }
+    const ls = (I.listen || []).filter((l) => !l.meine_persoenliche && l.art !== "persoenlich");
+    list.replaceChildren(el("option", { value: "", text: "Persönliche Liste der zuständigen Person" }), ...ls.map((l) => el("option", { value: l.id, text: l.name })));
+    who.disabled = false; list.disabled = false;
+  }).catch((e) => { err.hidden = false; err.textContent = ChatTasks.why(e); });
 }
 function taskFromSelection() {
   const S = E.sel; if (!S) { openTaskDialog({ notes: noteRef() }); return; }
@@ -4505,7 +4547,7 @@ function akteHtml(space, recs, pdfFolder) {
         if (it.t === 0) { ink++; continue; }
         if (it.t !== 2) continue;
         if (it.box) { const tt = todoText(todoRegion(pg, it)); todos.push(`${it.box.d ? "[erledigt]" : "[offen]"} ${esc(tt.title || "(handschriftlich – siehe PDF)")}${tt.notes ? " – " + esc(tt.notes) : ""} (Seite ${i + 1})`); }
-        else if (it.task) todos.push(`${it.task.done ? "[erledigt]" : "[offen]"} ${esc(it.txt)} – Google Aufgabe (Seite ${i + 1})`);
+        else if (it.task) todos.push(`${it.task.done ? "[erledigt]" : "[offen]"} ${esc(it.txt)} – ${isChatTask(it.task) ? `<a href="${ChatTasks.link(it.task.id)}">IMH-Chat-Aufgabe</a>` : "Google Aufgabe"} (Seite ${i + 1})`);
         else if (it.mn) ment.push(`@${esc(it.txt)} (Seite ${i + 1})`);
         else if (it.txt.trim()) texts.push(`<p><i>Seite ${i + 1}:</i> ${esc(it.txt).replace(/\n/g, "<br>")}</p>`);
       }
@@ -4824,7 +4866,7 @@ function toggleBox(pg, it) {
   if (!pg.items.includes(it)) return;
   const d = !it.box.d, ni = { ...it, box: { d }, ...(it.task ? { task: { ...it.task, done: d } } : {}) };
   replaceItems(pg, [it], [ni]); E.requestDraw();
-  if (it.task && Auth.email) Drive.json(`${TASKS}/lists/${encodeURIComponent(it.task.l)}/tasks/${encodeURIComponent(it.task.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d ? { status: "completed" } : { status: "needsAction", completed: null }) }).catch(() => toast("Google Aufgaben konnte nicht aktualisiert werden (offline?).", 3500));
+  if (it.task && Auth.email) ChatTasks.setDone(it.task, d).catch((e) => toast((isChatTask(it.task) ? "IMH Chat" : "Google Aufgaben") + " konnte nicht aktualisiert werden: " + ChatTasks.why(e), 4500));
 }
 function todoHint() {
   try { if (localStorage.getItem("imh-todohint")) return; localStorage.setItem("imh-todohint", "1"); } catch {}
@@ -4856,6 +4898,12 @@ function parseDue(t) {
   let d, m, y, r = t.match(/\b(\d{1,2})\.\s?(\d{1,2})\.(?:\s?(\d{2,4}))?/);
   if (r) { d = +r[1]; m = +r[2]; y = r[3] ? +r[3] : 0; }
   else if ((r = t.toLowerCase().match(/\b(\d{1,2})\.?\s?(jan|feb|mär|maer|mrz|mar|apr|mai|jun|jul|aug|sep|okt|nov|dez)[a-zäöü]*\.?(?:\s?(\d{4}))?/))) { d = +r[1]; m = MONTHS[r[2]]; y = r[3] ? +r[3] : 0; }
+  else if ((r = t.match(/\b(20\d\d)-(\d\d)-(\d\d)\b/))) { y = +r[1]; m = +r[2]; d = +r[3]; }
+  else if ((r = t.toLowerCase().match(/\b(heute|übermorgen|morgen|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)\b/))) { // „bis Freitag“, „morgen“
+    const x = new Date(), wd = ["sonntag", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag"].indexOf(r[1]);
+    x.setDate(x.getDate() + (r[1] === "heute" ? 0 : r[1] === "morgen" ? 1 : r[1] === "übermorgen" ? 2 : (wd - x.getDay() + 7) % 7));
+    d = x.getDate(); m = x.getMonth() + 1; y = x.getFullYear();
+  }
   else return "";
   if (!(d >= 1 && d <= 31 && m >= 1 && m <= 12)) return "";
   const now = new Date(); if (!y) { y = now.getFullYear(); if (new Date(y, m - 1, d) < new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30)) y++; } else if (y < 100) y += 2000;
@@ -4936,32 +4984,40 @@ function setTaskDone(pg, it, done) {
   it.task = { ...it.task, done }; if (it.box) it.box = { d: done }; encCache.delete(it); markDirty(pg); E.requestDraw();
 }
 async function openTaskInfo(pg, it) {
-  const T = it.task, url = `${TASKS}/lists/${encodeURIComponent(T.l)}/tasks/${encodeURIComponent(T.id)}`;
+  const T = it.task, chat = isChatTask(T), url = `${TASKS}/lists/${encodeURIComponent(T.l)}/tasks/${encodeURIComponent(T.id)}`;
   const st = el("p", { class: "phint", text: Auth.email ? "Status wird abgerufen …" : "Offline / nicht angemeldet – zuletzt bekannter Stand." });
   const toggle = el("button", { type: "button", class: "btn primary", text: T.done ? "Wieder öffnen" : "Als erledigt markieren", onclick: async () => {
     const nd = !it.task.done; toggle.disabled = true;
-    try { await Drive.json(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(nd ? { status: "completed" } : { status: "needsAction", completed: null }) }); setTaskDone(pg, it, nd); scrim.remove(); toast(nd ? "Aufgabe erledigt ✓" : "Aufgabe wieder geöffnet", 2500); }
-    catch (e) { toggle.disabled = false; st.textContent = navigator.onLine === false ? "Keine Internetverbindung." : "Ändern fehlgeschlagen (" + (e?.code || "Fehler") + ")."; }
+    try { await ChatTasks.setDone(it.task, nd); setTaskDone(pg, it, nd); scrim.remove(); toast(nd ? "Aufgabe erledigt ✓" : "Aufgabe wieder geöffnet", 2500); }
+    catch (e) { toggle.disabled = false; st.textContent = "Ändern fehlgeschlagen: " + ChatTasks.why(e); }
   } });
+  const where = chat ? "IMH Chat" : "Google Aufgaben";
   const sheet = el("div", { class: "sheet" },
-    el("h2", { text: "Google-Aufgabe" }), el("p", { text: it.txt }), st,
+    el("h2", { text: chat ? "Aufgabe in IMH Chat" : "Google-Aufgabe" }), el("p", { text: it.txt }), st,
     el("div", { class: "row split" },
-      el("button", { type: "button", class: "btn ghost", text: "Plakette entfernen", onclick: () => { scrim.remove(); replaceItems(pg, [it], []); E.requestDraw(); toast("Plakette entfernt – die Aufgabe bleibt in Google Aufgaben.", 3500); } }),
-      el("span", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }), toggle)));
+      el("button", { type: "button", class: "btn ghost", text: "Plakette entfernen", onclick: () => { scrim.remove(); replaceItems(pg, [it], []); E.requestDraw(); toast("Plakette entfernt – die Aufgabe bleibt in " + where + ".", 3500); } }),
+      el("span", { class: "row" }, chat ? chatLink(T.id, "In IMH Chat") : el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }), toggle)));
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
   document.body.append(scrim);
   if (!Auth.email) return;
   try {
-    const r = await Drive.json(url); const done = r.status === "completed";
-    st.textContent = (done ? "Erledigt" : "Offen") + (r.due ? ` · fällig ${fmtDue(r.due)}` : "") + " · in Google Aufgaben gespeichert ✓";
+    let done, dueS;
+    if (chat) { const r = (await ChatTasks.call("status", { ids: [T.id] })).aufgaben?.[T.id] || { fehlt: true }; if (r.fehlt) { st.textContent = "Diese Aufgabe gibt es in IMH Chat nicht mehr (oder sie ist für dich nicht sichtbar)."; return; } done = r.erledigt; dueS = r.frist; st.textContent = (done ? "Erledigt" : r.status === "in_arbeit" ? "In Arbeit" : r.status === "wartet" ? "Wartet" : "Offen") + (dueS ? ` · Frist ${fmtDue(dueS)}` : "") + " · in IMH Chat ✓"; }
+    else { const r = await Drive.json(url); done = r.status === "completed"; st.textContent = (done ? "Erledigt" : "Offen") + (r.due ? ` · fällig ${fmtDue(r.due)}` : "") + " · in Google Aufgaben gespeichert ✓"; }
     if (done !== !!it.task.done) { setTaskDone(pg, it, done); toggle.textContent = done ? "Wieder öffnen" : "Als erledigt markieren"; }
-  } catch (e) { st.textContent = e?.code === "http404" ? "Diese Aufgabe wurde in Google Aufgaben gelöscht." : "Status nicht abrufbar (offline?)."; }
+  } catch (e) { st.textContent = e?.code === "http404" ? "Diese Aufgabe wurde in " + where + " gelöscht." : "Status nicht abrufbar: " + ChatTasks.why(e); }
 }
-// beim Öffnen einer Notiz: Erledigt-Status mit Google abgleichen
+// beim Öffnen einer Notiz: Erledigt-Status mit IMH Chat (bzw. Google Aufgaben bei älteren Plaketten) abgleichen
 async function refreshTaskChips(n) {
   if (!Auth.email || navigator.onLine === false) return;
-  for (const pg of n.pages) for (const it of pg.items) {
-    if (!it.task || state.note !== n) continue;
+  const all = []; n.pages.forEach((pg) => pg.items.forEach((it) => { if (it.task) all.push({ pg, it }); }));
+  const chat = all.filter((x) => isChatTask(x.it.task));
+  if (chat.length) try {
+    const r = (await ChatTasks.call("status", { ids: [...new Set(chat.map((x) => x.it.task.id))] })).aufgaben || {};
+    for (const { pg, it } of chat) { const a = r[it.task.id]; if (state.note === n && a && !a.fehlt && a.erledigt !== !!it.task.done) setTaskDone(pg, it, a.erledigt); }
+  } catch {}
+  for (const { pg, it } of all.filter((x) => !isChatTask(x.it.task))) {
+    if (state.note !== n) return;
     try { const r = await Drive.json(`${TASKS}/lists/${encodeURIComponent(it.task.l)}/tasks/${encodeURIComponent(it.task.id)}`); const done = r.status === "completed"; if (done !== !!it.task.done) setTaskDone(pg, it, done); } catch {}
   }
 }
@@ -4970,7 +5026,7 @@ function openTaskList() {
   const found = []; n.pages.forEach((pg, i) => pg.items.forEach((it) => { if (it.task || it.box) found.push({ pg, i, it }); }));
   found.sort((a, b) => a.i - b.i || a.it.y - b.it.y || a.it.x - b.it.x);
   const sheet = el("div", { class: "sheet tdsheet" }, el("h2", { text: "Aufgaben in dieser Notiz" }));
-  if (!found.length) sheet.append(el("p", { class: "phint", text: "Noch keine Aufgaben. Zeichne mit dem Stift ein kleines Kästchen ☐ und schreib die Aufgabe rechts daneben – oder Lasso um Text → Aufgaben-Symbol für Google Aufgaben." }));
+  if (!found.length) sheet.append(el("p", { class: "phint", text: "Noch keine Aufgaben. Zeichne mit dem Stift ein kleines Kästchen ☐ und schreib die Aufgabe rechts daneben – oder Lasso um Text → Aufgaben-Symbol für IMH Chat." }));
   for (const f of found.filter((f) => f.it.box)) sheet.append(todoRow(f.pg, f.it, `S. ${f.i + 1}`, () => { scrim.remove(); E.scrollToPage(f.i); }, () => { scrim.remove(); openTaskList(); }));
   for (const f of found.filter((f) => !f.it.box)) sheet.append(el("button", { type: "button", class: "tkrow" + (f.it.task.done ? " done" : ""), onclick: () => { scrim.remove(); E.scrollToPage(f.i); } },
     el("span", { html: ICON.task }), el("span", { class: "tkt", text: f.it.txt }), el("span", { class: "tkp", text: "S. " + (f.i + 1) })));
@@ -4978,13 +5034,13 @@ function openTaskList() {
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
   document.body.append(scrim);
 }
-// Zeile für ein Kästchen: Abhaken, Ausschnitt, Seite, an Google Aufgaben übergeben
+// Zeile für ein Kästchen: Abhaken, Ausschnitt, Seite, an IMH Chat übergeben
 function todoRow(pg, it, where, jump, refresh, onToggle) {
   const done = it.box.d;
   const chk = el("button", { type: "button", class: "tdchk" + (done ? " on" : ""), "aria-label": done ? "Wieder öffnen" : "Abhaken", html: done ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg>' : "",
     onclick: (e) => { e.stopPropagation(); Promise.resolve(onToggle ? onToggle() : toggleBox(pg, it)).then(refresh); } });
-  const gbtn = it.task ? el("span", { class: "tdg", title: "In Google Aufgaben", html: ICON.task })
-    : el("button", { type: "button", class: "tdg add", title: "An Google Aufgaben übergeben", "aria-label": "An Google Aufgaben übergeben", html: ICON.task, onclick: (e) => { e.stopPropagation(); boxToGoogle(pg, it); } });
+  const gbtn = it.task ? (isChatTask(it.task) ? el("a", { class: "tdg", title: "In IMH Chat öffnen", href: ChatTasks.link(it.task.id), target: "_blank", rel: "noopener", html: ICON.task, onclick: (e) => e.stopPropagation() }) : el("span", { class: "tdg", title: "In Google Aufgaben", html: ICON.task }))
+    : el("button", { type: "button", class: "tdg add", title: "An IMH Chat übergeben", "aria-label": "An IMH Chat übergeben", html: ICON.task, onclick: (e) => { e.stopPropagation(); boxToChat(pg, it); } });
   const tt = todoText(todoRegion(pg, it)), due = it.task?.due || parseDue(tt.title + " " + tt.notes);
   return el("div", { class: "tdrow" + (done ? " done" : ""), onclick: jump }, chk, todoCrop(pg, it),
     el("span", { class: "tdmeta" }, due ? el("b", { class: "tddue" + (!done && due < new Date().toISOString().slice(0, 10) ? " late" : ""), text: "fällig " + fmtDue(due) }) : null, el("span", { class: "tkp", text: where })), onToggle ? null : gbtn);
@@ -5071,9 +5127,9 @@ async function toggleStoredBox(id, pageId, it) {
   const d = !it.box.d, ni = { ...it, box: { d }, ...(it.task ? { task: { ...it.task, done: d } } : {}) };
   p.items[idx] = encodeItem(ni); rec.updated = Date.now(); rec.dirty = true;
   await Store.put("notes", id, rec); const m = metaOf(rec); await Store.put("meta", id, m); state.notes.set(id, m); Sync.soon();
-  if (it.task && Auth.email) Drive.json(`${TASKS}/lists/${encodeURIComponent(it.task.l)}/tasks/${encodeURIComponent(it.task.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d ? { status: "completed" } : { status: "needsAction", completed: null }) }).catch(() => {});
+  if (it.task && Auth.email) ChatTasks.setDone(it.task, d).catch(() => {});
 }
-function boxToGoogle(pg, it) {
+function boxToChat(pg, it) {
   $(".scrim")?.remove();
   const R = todoRegion(pg, it), tt = todoText(R);
   const go = (title, notes) => openTaskDialog({ title, notes: [notes, noteRef()].filter(Boolean).join("\n\n"), due: parseDue(title + " " + notes), box: { pg, it } });
@@ -5411,7 +5467,20 @@ function openTranscript(a) {
     el("p", { class: "phint", text: new Date(a.t0).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) + " · " + fmtDur(a.dur) }));
   const sec = (title, items) => items?.length ? el("div", { class: "trsec" }, el("b", { text: title }), el("ul", {}, items.map((x) => el("li", { text: x })))) : null;
   if (s.kurz) sheet.append(el("div", { class: "trsec" }, el("b", { text: "Zusammenfassung" }), el("p", { text: s.kurz })));
-  sheet.append(...[sec("Wichtigste Punkte", s.punkte), sec("To-dos", (s.todos || []).map((t) => t.was + (t.wer ? " – " + t.wer : "") + (t.bis ? " (bis " + t.bis + ")" : ""))), sec("Entscheidungen", s.entscheidungen), sec("Offene Fragen", s.offen)].filter(Boolean));
+  // To-dos: jedes per Tipp als Aufgabe an IMH Chat (Zuständige Person und Frist werden aus der Zusammenfassung vorbelegt)
+  const todoSec = () => {
+    const ul = el("ul", { class: "trtodos" });
+    (s.todos || []).forEach((t, i) => {
+      const txt = t.was + (t.wer ? " – " + t.wer : "") + (t.bis ? " (bis " + t.bis + ")" : "");
+      const btn = t.chat ? chatLink(t.chat, "✓ IMH Chat") : el("button", { type: "button", class: "btn ghost", text: "→ IMH Chat", onclick: () => openTaskDialog({
+        title: t.was, notes: [(s.titel || "Gespräch") + " vom " + new Date(a.t0).toLocaleDateString("de-DE") + (t.wer ? ", genannt: " + t.wer : ""), noteRef()].filter(Boolean).join("\n"),
+        due: parseDue(t.bis || "") || "", wer: t.wer || "", anchor: false,
+        onDone: (r) => { const tr = { ...a.tr, sum: { ...s, todos: s.todos.map((x, j) => j === i ? { ...x, chat: r.id } : x) } }; a.tr = tr; Transcribe.store(n.id, a.id, tr); scrim.remove(); openTranscript(a); } }) });
+      ul.append(el("li", {}, el("span", { text: txt }), btn));
+    });
+    return el("div", { class: "trsec" }, el("b", { text: "To-dos" }), ul);
+  };
+  sheet.append(...[sec("Wichtigste Punkte", s.punkte), s.todos?.length ? todoSec() : null, sec("Entscheidungen", s.entscheidungen), sec("Offene Fragen", s.offen)].filter(Boolean));
   const lines = el("div", { class: "trlines" });
   for (const g of a.tr.segs || []) lines.append(el("button", { type: "button", class: "trline", title: "Hier abspielen", onclick: async () => { scrim.remove(); await Play.open(a); Play.seek(g[0]); } },
     el("span", { class: "trt", text: fmtDur(g[0]) }), g[1] ? el("b", { text: g[1] + ": " }) : null, g[2]));
@@ -5536,7 +5605,7 @@ function selectItems(pg, items, poly) {
     el("span", { class: "selinfo", text: (items.length === 1 ? "1 Element" : items.length + " Elemente") + " · ziehen zum Verschieben" }),
     el("button", { type: "button", class: "txtbtn", text: "In Text", title: "Handschrift in Text umwandeln", onclick: selectionToText }),
     el("button", { type: "button", class: "txtbtn", text: "Schreibschrift", title: "Getippten Text in Schreibschrift darstellen", onclick: selectionHandwriting }),
-    el("button", { type: "button", html: ICON.task, title: "Als Google-Aufgabe anlegen", "aria-label": "Als Google-Aufgabe anlegen", onclick: taskFromSelection }),
+    el("button", { type: "button", html: ICON.task, title: "Als Aufgabe in IMH Chat anlegen", "aria-label": "Als Aufgabe in IMH Chat anlegen", onclick: taskFromSelection }),
     el("button", { type: "button", class: "txtbtn", text: "@", title: "Kollegen erwähnen", "aria-label": "Kollegen erwähnen", onclick: openMention }),
     el("button", { type: "button", html: ICON.trash, title: "Auswahl löschen", "aria-label": "Auswahl löschen", onclick: deleteSelection }));
   $("#stage")?.append(bar);
