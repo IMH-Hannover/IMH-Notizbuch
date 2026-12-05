@@ -208,6 +208,9 @@ body{-webkit-touch-callout:none}
 .selbar button:hover{background:var(--accent-soft)}
 .menu.panel{width:340px;max-width:calc(100% - 16px);padding:14px 16px 16px;gap:12px;max-height:calc(100% - 24px);overflow:auto;border-radius:16px}
 .phead{display:flex;align-items:center;justify-content:space-between}
+.scrim>.sheet{max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain}
+.scrim>.sheet:has(>.dlghead){padding-top:0}
+.dlghead{position:sticky;top:0;z-index:2;background:var(--panel);padding:18px 0 8px;gap:10px}
 .phead b{font-family:var(--f-display);font-size:1.05rem}
 .menu .pclose{width:32px;height:32px;border-radius:50%;padding:0;justify-content:center;background:var(--bg)}
 .ppreview{width:100%;height:auto;aspect-ratio:520/110;background:var(--paper);border:1px solid var(--line);border-radius:10px}
@@ -2654,7 +2657,7 @@ function renderDialog() {
     const mails = el("textarea", { id: "dlg-mails", rows: "2", class: "tnotes", placeholder: "E-Mail-Adressen, mit Komma getrennt" });
     const inv = el("button", { type: "button", class: "btn", text: "Einladen" });
     const col = colorPicker(f.color || 5);
-    sheet.append(el("h2", { text: f.name }), el("p", { class: "phint", text: sp.owned ? "Du hast dieses Notizbuch angelegt." : "Dieses Notizbuch wurde mit dir geteilt." }),
+    sheet.append(el("div", { class: "phead dlghead" }, el("h2", { text: f.name }), el("button", { type: "button", class: "pclose", "aria-label": "Schließen", html: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>', onclick: closeDialog })), el("p", { class: "phint", text: sp.owned ? "Du hast dieses Notizbuch angelegt." : "Dieses Notizbuch wurde mit dir geteilt." }),
       el("div", { class: "psub", text: "Mitglieder" }), list,
       sp.canShare !== false ? el("label", {}, "Weitere Personen einladen", mails) : null, sp.canShare !== false ? el("div", { class: "row" }, inv) : null,
       spaceAkteBox(sp, err),
