@@ -1,0 +1,39 @@
+# CLAUDE.md – IMH Notizbuch
+
+Handschriftliches Notizbuch (Samsung-Notes-artig) als PWA, Hauptgerät Galaxy Tab S10 Ultra mit S Pen, daneben PC.
+Live: https://imh-hannover.github.io/IMH-Notizbuch/ (GitHub Pages, Push auf `main` = sofort live).
+
+## Regeln
+- Immer Deutsch, knapp, Ergebnis statt Ablauf. **Nie gendern.** Personen ohne bekannte Pronomen neutral umschreiben.
+- Der Nutzer will nichts selbst machen: nicht „geht nicht“ sagen, sondern lösen. Zahlungsdaten nie per Automatisierung eingeben.
+- Skill `sparen` (.claude/skills/sparen) beachten.
+- Jede Änderung an `index.html`: `VERSION` in `sw.js` hochzählen (Format `JJJJ-MM-TT-n`), sonst kommt das Update nicht an.
+- Commit-Nachrichten auf Deutsch. Keine Modell-IDs in Repo-Dateien.
+
+## Aufbau
+- `index.html`: die ganze App (~6800 Zeilen), CSS oben, JS als eine IIFE `(() => { "use strict"; … })();` → Interna sind NICHT auf `window`.
+  Abschnitte per Suche nach `/* =====` bzw. `/* -----` finden, z. B. „Codierung“, „Zeichnen“, „Synchronisierung“, „Aufgaben → IMH Chat“,
+  „Pipedrive“, „Google Cloud: Handschrifterkennung“, „Abschrift und Zusammenfassung“, „Auswahl (Lasso)“, „Eingabe“, „Render“.
+- `sw.js` Offline/Updates · `android/` WebView-Hülle (Paket de.imh.notizbuch, `Native.*`-Brücke) · `vendor/pdfjs`.
+- Datenmodell: Notiz `{id, title, folder, pages:[{id, tpl, h, paper, items}], au:[Aufnahmen], pd:[Pipedrive-Deals]}`.
+  Items im Speicher als Objekte, auf Platte als Strings (`encodeItem`/`decodeItem`): `t:0` Strich, `t:1` Form, `t:2` Text (`txt`, `task`, `box`, `hw`), `t:3` Bild.
+  Seitenbreite `PW`; Koordinaten in Seiteneinheiten.
+- IndexedDB-Stores: notes, meta (`metaOf`: Kachel-Daten, `ft` = Suchtext), folders, blobs, kv. Sync mit Google Drive (Ordner „IMH Notizbuch“), Drei-Wege-Merge `merge3`.
+- Anmeldung: GIS-Token-Client (CLIENT_ID 20846939388-d280…) bzw. Android `Native.signIn`. Zusätzliche Bereiche über `Auth._request({scope, include_granted_scopes:true, …})`.
+  OAuth-Zielgruppe „Intern“ (Workspace mit imh-hannover.de, imh-finance.de, fintera.de).
+
+## Anbindungen
+- **Google Cloud Projekt `imh-notizbuch`** (bezahltes Rechnungskonto): Vision (Handschrift, `Cloud`, `Ocr` für die Suche) und Vertex AI/Gemini (`Vx`, `Transcribe`: Abschrift + Zusammenfassung von Aufnahmen). Header `x-goog-user-project: imh-notizbuch`.
+- **IMH Chat** (Repo IMH-Hannover-Team/IMH-Chat): Aufgaben über `POST https://imh-chat.web.app/notizbuch` (`ChatTasks`, Google-Token als Bearer). Plaketten `it.task = {id, l:"chat", due, done}`; alte `l` = Google-Tasks-Liste. PDF-Übergabe per postMessage (`sendToChat`).
+- **Pipedrive** (`PD`, persönlicher API-Schlüssel je Gerät in localStorage `imh:pd`): Deal verknüpfen, PDF anhängen, Gesprächszusammenfassungen automatisch als Deal-Notiz (`pdSendSummaries`, gesendet in `tr.pd`).
+- To-dos entstehen nur per Lasso → Aufgabe (gezeichnete Kästchen sind abgeschaltet).
+
+## Testen
+Playwright (Chromium vorinstalliert). Kein lokaler Server nötig: die Tests liefern die Dateien über `ctx.route` aus und hängen an das Ende der IIFE ein
+`Object.assign(window,{…})`, damit Interna erreichbar sind. Google Drive, GIS, Vision, Vertex, IMH Chat und Pipedrive sind nachgebaut (`tests/drivemock.js`).
+Aufruf aus einem Arbeitsordner außerhalb des Repos (Screenshots landen im aktuellen Ordner): `node /home/user/imh-notizbuch/tests/run_chat.js`.
+Syntaxprüfung: größtes `<script>` aus index.html extrahieren und `node --check`.
+
+## Offen
+- Mindmap als eigener Seitentyp: Auftrag in `docs/auftrag-mindmap.md`.
+- Danach: Mindmap aus Gesprächszusammenfassung erzeugen.
