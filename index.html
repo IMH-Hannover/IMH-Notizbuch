@@ -1893,6 +1893,7 @@ const Sync = {
           if (sp) await this.akte(sp).catch((e) => { if (e && (e.code === "auth" || e.code === "offline")) throw e; });
           else await this.pdfs(sids).catch((e) => { if (e && (e.code === "auth" || e.code === "offline")) throw e; });
           await this.syncLibrary(sids, sp);
+          await this.searchIndex(sids, sp).catch((e) => { if (e && (e.code === "auth" || e.code === "offline")) throw e; });
         } catch (e) { if (sp === "" || e.code === "auth" || e.code === "offline") throw e; if (e.code === "http404") { await Store.del("kv", "spaces").catch(() => {}); } }
       }
       this.last = Date.now(); localStorage.setItem("imh:lastSync", String(this.last));
@@ -2173,6 +2174,34 @@ const Sync = {
       for (const x of mine) if (x.dirty) { x.dirty = false; await Store.put("folders", x.id, x); }
     } else if (f) lib.version = f.version;
     await kvPut(libKey, lib);
+  },
+  // Suchtext je Notiz (inkl. erkannter Handschrift je Seite) als _suche.json – damit findet und liest der Claude-Connector,
+  // was nur auf den Geräten erkannt wurde. Einträge anderer Geräte bleiben erhalten, wenn sie mehr erkannte Handschrift haben.
+  async searchIndex(ids, sp) {
+    await Ocr.load();
+    const notes = {};
+    for (const m of await Store.all("meta")) {
+      if (m.deleted) continue;
+      const r = await Store.get("notes", m.id); if (!r || !r.drive || !r.drive.id || (r.drive.space || "") !== sp) continue;
+      const hw = {}; for (const p of r.pages || []) { const o = Ocr.map[p.id]; if (o && o.t) hw[p.id] = o.t; }
+      notes[m.id] = { v: String(r.drive.version), u: r.updated || 0, t: m.ft ?? fullText(r), ...(m.tr ? { tr: 1 } : {}), ...(Object.keys(hw).length ? { hw } : {}) };
+    }
+    const key = "idx:" + sp, old = (await kvGet(key)) || {};
+    const f = (await Drive.list(`'${ids.root}' in parents and name='_suche.json' and trashed=false`, "id,version"))[0];
+    if (f && String(f.version) !== String(old.version)) {
+      try {
+        const rem = (await (await Drive.download(f.id)).json()).notes || {};
+        for (const [id, x] of Object.entries(rem)) {
+          const mine = notes[id];
+          if (!mine) { if (!state.notes.has(id)) notes[id] = x; continue; } // Notiz kennt dieses Gerät (noch) nicht
+          if (String(x.v) === mine.v && x.hw) for (const [pid, t] of Object.entries(x.hw)) if (!mine.hw?.[pid]) { mine.hw = { ...(mine.hw || {}), [pid]: t }; mine.t += " • " + t; }
+        }
+      } catch (e) { if (e && (e.code === "auth" || e.code === "offline")) throw e; }
+    }
+    const body = JSON.stringify({ v: 1, hinweis: "Suchtext je Notiz (getippter Text, erkannte Handschrift, Abschriften) für den Claude-Connector. Schreibt die App.", notes }), h = hashStr(body);
+    if (f && old.h === h && String(f.version) === String(old.version)) return;
+    const res = f ? await Drive.update(f.id, body, "application/json") : await Drive.create({ name: "_suche.json", parents: [ids.root], mimeType: "application/json" }, body, "application/json");
+    await kvPut(key, { h, version: res.version });
   },
   // Neues geteiltes Notizbuch anlegen und für Kollegen freigeben
   async createSpace(name, emails) {
@@ -5595,6 +5624,13 @@ function openTranscript(a) {
         catch (e) { b.disabled = false; b.textContent = "→ Pipedrive"; toast(pdErr(e), 5000); }
       } }); return b; })() : null,
     el("button", { type: "button", class: "btn ghost", text: "Kopieren", onclick: async () => { const t = trSummaryText(a) + "\n\nAbschrift:\n" + (a.tr.segs || []).map((g) => `[${fmtDur(g[0])}] ${g[1] ? g[1] + ": " : ""}${g[2]}`).join("\n"); if (execCopy(t)) { toast("Kopiert ✓", 2000); return; } try { await navigator.clipboard.writeText(t); toast("Kopiert ✓", 2000); } catch { copySheet(t); } } }),
+    s.punkte?.length || s.todos?.length || s.entscheidungen?.length || s.offen?.length ? el("button", { type: "button", class: "btn ghost", text: "Als Mindmap", onclick: async () => {
+      scrim.remove(); await insertPages([{ id: uid(), tpl: "mindmap" }]);
+      const pg = n.pages[E.currentPageIndex()]; if (!pg || !isMM(pg)) return;
+      const removed = pg.items.map((item, idx) => ({ idx, item })).filter((r) => r.item.t === 4 && r.item.id === mmRootId(pg)), added = mmFromSummary(pg, s, a.t0 ? new Date(a.t0).toLocaleDateString("de-DE") : "");
+      doOp({ page: pg.id, removed, added }); pushOp({ page: pg.id, removed, added });
+      toast("Mindmap aus der Zusammenfassung eingefügt ✓", 2500);
+    } }) : null,
     el("button", { type: "button", class: "btn primary", text: "Zusammenfassung als Seite einfügen", onclick: async () => {
       scrim.remove(); await insertPages([{ id: uid(), tpl: "lines" }]);
       const pg = n.pages[E.currentPageIndex()]; if (!pg) return;
@@ -6211,6 +6247,16 @@ function mmFitSoon(pg, L) {
   if (Math.abs(need - pg.h) < 2 || mmFitSoon.busy) return;
   mmFitSoon.busy = true;
   setTimeout(() => { mmFitSoon.busy = false; if (!state.note || !state.note.pages.includes(pg)) return; pg.h = need; markDirty(pg); E.layout(); }, 0);
+}
+// Mindmap aus einer Gesprächszusammenfassung (gleiche Gliederung wie der Claude-Connector, connector/src/format.js)
+function mmFromSummary(pg, s, datum) {
+  const t0 = Date.now(), rid = mmRootId(pg);
+  const items = [{ t: 4, id: rid, pa: "", o: 0, u: t0, l: "r", tx: (s.titel || "Gespräch") + (datum ? " (" + datum + ")" : ""), ...(s.kurz ? { n: s.kurz } : {}), p: [], ink: [] }];
+  const node = (pa, o, tx, extra = {}) => { const it = { t: 4, id: uid() + items.length.toString(36), pa, o, u: t0, tx: String(tx || "").slice(0, 300), p: [], ink: [], ...extra }; items.push(it); return it.id; };
+  const zw = [["Kernpunkte", 0, s.punkte], ["To-dos", 2, (s.todos || []).map((t) => t.was + (t.wer ? " – " + t.wer : "") + (t.bis ? " (bis " + t.bis + ")" : ""))], ["Entscheidungen", 1, s.entscheidungen], ["Offene Fragen", 3, s.offen]].filter((z) => z[2]?.length);
+  const tot = { 1: 0, "-1": 0 };
+  zw.forEach(([name, sym, list], i) => { const sd = tot[1] <= tot[-1] ? 1 : -1; tot[sd] += list.length + 1; const id = node(rid, i + 1, name, { sd, ...(sym ? { s: sym } : {}) }); list.forEach((x, j) => node(id, j + 1, x)); });
+  return items;
 }
 // Beim Öffnen: zentrales Thema anlegen, doppelte Fassungen eines Knotens entfernen (ohne Rückgängig-Schritt)
 function mmPrepare(pg) {

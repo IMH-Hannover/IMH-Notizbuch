@@ -1,0 +1,17 @@
+{
+  "name": "imh-notizbuch-connector",
+  "private": true,
+  "description": "Claude-Connector (MCP-Server) für das IMH Notizbuch: liest und ergänzt die Notizen in Google Drive",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node test/test.js"
+  },
+  "engines": { "node": "22" },
+  "dependencies": {
+    "@google-cloud/firestore": "7.11.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "express": "5.1.0",
+    "zod": "4.6.7"
+  }
+}
