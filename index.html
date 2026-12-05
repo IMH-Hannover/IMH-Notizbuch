@@ -140,6 +140,15 @@ body{-webkit-touch-callout:none}
 .sheet{background:var(--panel);border-radius:12px;padding:20px;width:min(420px,100%);display:flex;flex-direction:column;gap:14px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
 .sheet h2{font-family:var(--f-display);margin:0;font-size:1.2rem}
 .shsheet .shbtn{display:flex;align-items:center;justify-content:center;gap:9px;min-height:46px}
+.chsheet{gap:10px;max-height:calc(100dvh - 32px)}
+.chsheet.busy .chlist{opacity:.5;pointer-events:none}
+.chlist{overflow-y:auto;min-height:120px;max-height:46vh;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;padding:4px}
+.chrow{display:flex;align-items:center;gap:11px;border:0;background:none;padding:8px 10px;border-radius:8px;text-align:left;cursor:pointer;min-height:48px;font:inherit;color:inherit}
+.chrow:hover,.chrow:focus-visible{background:var(--bg)}
+.chav{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#2f4a6d;color:#fff;font-weight:700;font-size:.9rem}
+.chtx{display:flex;flex-direction:column;min-width:0}.chtx b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chtx small{color:var(--muted);font-size:.76rem}
+.chhint{margin:14px;color:var(--muted);font-size:.9rem;text-align:center}
+.chstat{margin:0;font-size:.82rem;color:var(--muted);min-height:1.2em}
 .sheet label{display:flex;flex-direction:column;gap:6px;font-size:.85rem;color:var(--muted);font-weight:600}
 .sheet input,.sheet select{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--bg);font-size:1rem;min-height:44px}
 .sheet .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
@@ -199,6 +208,9 @@ body{-webkit-touch-callout:none}
 .selbar button:hover{background:var(--accent-soft)}
 .menu.panel{width:340px;max-width:calc(100% - 16px);padding:14px 16px 16px;gap:12px;max-height:calc(100% - 24px);overflow:auto;border-radius:16px}
 .phead{display:flex;align-items:center;justify-content:space-between}
+.scrim>.sheet{max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain}
+.scrim>.sheet:has(>.dlghead){padding-top:0}
+.dlghead{position:sticky;top:0;z-index:2;background:var(--panel);padding:18px 0 8px;gap:10px}
 .phead b{font-family:var(--f-display);font-size:1.05rem}
 .menu .pclose{width:32px;height:32px;border-radius:50%;padding:0;justify-content:center;background:var(--bg)}
 .ppreview{width:100%;height:auto;aspect-ratio:520/110;background:var(--paper);border:1px solid var(--line);border-radius:10px}
@@ -1882,6 +1894,7 @@ const Sync = {
           if (sp) await this.akte(sp).catch((e) => { if (e && (e.code === "auth" || e.code === "offline")) throw e; });
           else await this.pdfs(sids).catch((e) => { if (e && (e.code === "auth" || e.code === "offline")) throw e; });
           await this.syncLibrary(sids, sp);
+          await this.searchIndex(sids, sp).catch((e) => { if (e && (e.code === "auth" || e.code === "offline")) throw e; });
         } catch (e) { if (sp === "" || e.code === "auth" || e.code === "offline") throw e; if (e.code === "http404") { await Store.del("kv", "spaces").catch(() => {}); } }
       }
       this.last = Date.now(); localStorage.setItem("imh:lastSync", String(this.last));
@@ -2162,6 +2175,34 @@ const Sync = {
       for (const x of mine) if (x.dirty) { x.dirty = false; await Store.put("folders", x.id, x); }
     } else if (f) lib.version = f.version;
     await kvPut(libKey, lib);
+  },
+  // Suchtext je Notiz (inkl. erkannter Handschrift je Seite) als _suche.json – damit findet und liest der Claude-Connector,
+  // was nur auf den Geräten erkannt wurde. Einträge anderer Geräte bleiben erhalten, wenn sie mehr erkannte Handschrift haben.
+  async searchIndex(ids, sp) {
+    await Ocr.load();
+    const notes = {};
+    for (const m of await Store.all("meta")) {
+      if (m.deleted) continue;
+      const r = await Store.get("notes", m.id); if (!r || !r.drive || !r.drive.id || (r.drive.space || "") !== sp) continue;
+      const hw = {}; for (const p of r.pages || []) { const o = Ocr.map[p.id]; if (o && o.t) hw[p.id] = o.t; }
+      notes[m.id] = { v: String(r.drive.version), u: r.updated || 0, t: m.ft ?? fullText(r), ...(m.tr ? { tr: 1 } : {}), ...(Object.keys(hw).length ? { hw } : {}) };
+    }
+    const key = "idx:" + sp, old = (await kvGet(key)) || {};
+    const f = (await Drive.list(`'${ids.root}' in parents and name='_suche.json' and trashed=false`, "id,version"))[0];
+    if (f && String(f.version) !== String(old.version)) {
+      try {
+        const rem = (await (await Drive.download(f.id)).json()).notes || {};
+        for (const [id, x] of Object.entries(rem)) {
+          const mine = notes[id];
+          if (!mine) { if (!state.notes.has(id)) notes[id] = x; continue; } // Notiz kennt dieses Gerät (noch) nicht
+          if (String(x.v) === mine.v && x.hw) for (const [pid, t] of Object.entries(x.hw)) if (!mine.hw?.[pid]) { mine.hw = { ...(mine.hw || {}), [pid]: t }; mine.t += " • " + t; }
+        }
+      } catch (e) { if (e && (e.code === "auth" || e.code === "offline")) throw e; }
+    }
+    const body = JSON.stringify({ v: 1, hinweis: "Suchtext je Notiz (getippter Text, erkannte Handschrift, Abschriften) für den Claude-Connector. Schreibt die App.", notes }), h = hashStr(body);
+    if (f && old.h === h && String(f.version) === String(old.version)) return;
+    const res = f ? await Drive.update(f.id, body, "application/json") : await Drive.create({ name: "_suche.json", parents: [ids.root], mimeType: "application/json" }, body, "application/json");
+    await kvPut(key, { h, version: res.version });
   },
   // Neues geteiltes Notizbuch anlegen und für Kollegen freigeben
   async createSpace(name, emails) {
@@ -2581,6 +2622,7 @@ function renderGrid() {
 
 /* ================= Dialoge ================= */
 function openDialog(d) { state.dialog = d; renderDialog(); }
+let dlgScrim = null; // Overlay des aktuellen Dialogs (die Zurück-Taste der Android-Hülle entfernt es direkt)
 function closeDialog() { state.dialog = null; $(".scrim")?.remove(); }
 function folderOptions(sel, excludeId) {
   const s = el("select", { id: "dlg-folder" });
@@ -2603,6 +2645,7 @@ function renderDialog() {
   const sheet = el("form", { class: "sheet", onsubmit: (e) => e.preventDefault() });
   const opened = performance.now();
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim && performance.now() - opened > 500) closeDialog(); } }, sheet);
+  dlgScrim = scrim;
   const err = el("p", { style: "color:var(--danger);font-size:.88rem;margin:0", hidden: true });
   const fail = (e) => { err.hidden = false; err.textContent = "Das hat nicht geklappt (" + (e?.code || "Fehler") + "). Bitte noch einmal versuchen."; };
   if (d.kind === "newFolder") {
@@ -2644,7 +2687,7 @@ function renderDialog() {
     const mails = el("textarea", { id: "dlg-mails", rows: "2", class: "tnotes", placeholder: "E-Mail-Adressen, mit Komma getrennt" });
     const inv = el("button", { type: "button", class: "btn", text: "Einladen" });
     const col = colorPicker(f.color || 5);
-    sheet.append(el("h2", { text: f.name }), el("p", { class: "phint", text: sp.owned ? "Du hast dieses Notizbuch angelegt." : "Dieses Notizbuch wurde mit dir geteilt." }),
+    sheet.append(el("div", { class: "phead dlghead" }, el("h2", { text: f.name }), el("button", { type: "button", class: "pclose", "aria-label": "Schließen", html: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>', onclick: closeDialog })), el("p", { class: "phint", text: sp.owned ? "Du hast dieses Notizbuch angelegt." : "Dieses Notizbuch wurde mit dir geteilt." }),
       el("div", { class: "psub", text: "Mitglieder" }), list,
       sp.canShare !== false ? el("label", {}, "Weitere Personen einladen", mails) : null, sp.canShare !== false ? el("div", { class: "row" }, inv) : null,
       spaceAkteBox(sp, err),
@@ -2751,7 +2794,7 @@ async function notePdfPages(id, say) {
     for (let i = 0; i < rec.pages.length; i++) {
       say(`PDF wird erstellt: Seite ${i + 1} von ${rec.pages.length} …`);
       const pg = newPage(rec.pages[i]); pg.items = (rec.pages[i].items || []).map(decodeItem).filter(Boolean);
-      const W = 1654, s = W / PW, H = Math.round(pg.h * s);
+      const W = 1400, s = W / PW, H = Math.round(pg.h * s);
       const c = document.createElement("canvas"); c.width = W; c.height = H;
       let img = null; if (pg.bg) img = await loadImgOnce(pg.bg);
       if (isMM(pg)) await mmPreload(pg);
@@ -2777,32 +2820,54 @@ async function nativeShare(blob, name, title, pkg) {
   return false;
 }
 /* ---------- An IMH Chat senden ----------
-   Browser/PC: IMH Chat öffnet sich in einem neuen Fenster, meldet sich mit „bereit“, das Notizbuch übergibt die Datei per postMessage.
-   Android-App: Datei geht über Androids Teilen direkt an die IMH-Chat-App. In IMH Chat wählt man danach nur noch den Chat. */
-const CHAT_ORIGIN = "https://imh-chat.web.app", CHAT_PKG = "de.imhhannover.chat";
+   Direkt über die Brücke von IMH Chat (POST /notizbuch, Aktionen „chats“ und „senden“): Chat im Notizbuch wählen, das PDF
+   geht als Nachricht hinein – ohne zweites Fenster und ohne Androids Teilen. Das PDF entsteht schon, während man wählt. */
+const CHAT_ORIGIN = "https://imh-chat.web.app";
 const CHAT_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-11.800 7.040L4 20l1.100-3.900A8 8 0 1 1 20 12z"/><path d="M9 11h6M9 14h4"/></svg>';
-function sendToChat(getFile, say) { // getFile: () => Promise<File>; muss direkt aus einem Tippen aufgerufen werden (Fenster öffnen)
-  if (Native) {
-    say("PDF wird erstellt …");
-    (async () => { try { const f = await getFile(); say("PDF fertig – IMH Chat öffnet sich.", 3000); if (!(await nativeShare(f, f.name, f.name.replace(/\.pdf$/i, ""), CHAT_PKG))) say("Bitte „IMH Chat“ in der Liste wählen.", 4000); } catch { say("PDF konnte nicht an IMH Chat übergeben werden.", 5000); } })();
-    return;
-  }
-  const w = window.open(CHAT_ORIGIN + "/?empfang=notizbuch", "imh-chat");
-  if (!w) { say("Der Browser hat das Fenster blockiert – bitte Pop-ups für das Notizbuch erlauben.", 6000); return; }
-  try { w.focus(); } catch {} // ein schon offenes IMH-Chat-Fenster nach vorn holen
-  const quiet = setTimeout(() => { if (!ready && !done) say("IMH Chat meldet sich nicht. Bitte im IMH-Chat-Fenster anmelden bzw. die Seite dort einmal neu laden und erneut senden.", 8000); }, 20000);
-  let file = null, ready = false, done = false;
-  const send = () => { if (ready && file && !done) try { w.postMessage({ typ: "imh-chat-teilen", dateien: [file] }, CHAT_ORIGIN); } catch {} };
-  const onMsg = (e) => {
-    if (e.origin !== CHAT_ORIGIN || e.source !== w || !e.data) return;
-    if (e.data.typ === "imh-chat-bereit") { ready = true; send(); }
-    else if (e.data.typ === "imh-chat-empfangen") { done = true; stop(); say("PDF an IMH Chat übergeben – dort den Chat auswählen.", 4000); }
+const fold = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+function sendToChat(getFile, say) { // getFile: () => Promise<File>
+  if (!Auth.email) { say("Zum Senden an IMH Chat bitte zuerst in der Übersicht mit Google anmelden.", 5000); return; }
+  let file = null, fileErr = null, busy = false, data = null;
+  const pdf = getFile().then((f) => { file = f; upd(); return f; }, (e) => { fileErr = e; upd(); throw e; });
+  pdf.catch(() => {});
+  const q = el("input", { type: "search", placeholder: "Chat oder Person suchen", autocomplete: "off", "aria-label": "Chat suchen" });
+  const note = el("input", { placeholder: "Nachricht dazu (optional)", autocomplete: "off" });
+  const list = el("div", { class: "chlist", role: "listbox" }, el("p", { class: "chhint", text: "Chats werden geladen …" }));
+  const stat = el("p", { class: "chstat" });
+  const upd = () => { stat.textContent = fileErr ? "PDF konnte nicht erstellt werden." : file ? `${file.name} · ${(file.size / 1048576).toFixed(1).replace(".", ",")} MB` : "PDF wird erstellt …"; };
+  const close = () => scrim.remove();
+  const send = async (target, label) => {
+    if (busy) return; busy = true; sheet.classList.add("busy");
+    stat.textContent = file ? "Wird gesendet …" : "PDF wird fertig erstellt …";
+    try {
+      const f = await pdf;
+      if (f.size > 20 * 1048576) throw { msg: "Das PDF ist größer als 20 MB." };
+      stat.textContent = "Wird gesendet …";
+      const r = await ChatTasks.call("senden", { ...target, name: f.name, base64: await blobB64(f), text: note.value.trim() });
+      try { localStorage.setItem("imh:lastchat", r.chatId || ""); } catch {}
+      close(); say(`PDF an „${r.chat || label}“ gesendet.`, 4000);
+    } catch (e) { busy = false; sheet.classList.remove("busy"); stat.textContent = fileErr ? "PDF konnte nicht erstellt werden." : ChatTasks.why(e); }
   };
-  const to = setTimeout(() => { if (!done) { stop(); say("IMH Chat hat das PDF nicht angenommen. Bitte dort anmelden und erneut senden.", 6000); } }, 180000);
-  const stop = () => { removeEventListener("message", onMsg); clearTimeout(to); clearTimeout(quiet); };
-  addEventListener("message", onMsg);
-  say("PDF wird erstellt …");
-  getFile().then((f) => { file = f; send(); }).catch(() => { stop(); say("PDF konnte nicht erstellt werden.", 5000); });
+  const row = (name, sub, target) => el("button", { type: "button", class: "chrow", role: "option", onclick: () => send(target, name) },
+    el("span", { class: "chav", text: (name.match(/\p{L}/u) || ["#"])[0].toUpperCase() }), el("span", { class: "chtx" }, el("b", { text: name }), sub ? el("small", { text: sub }) : null));
+  const draw = () => {
+    if (!data) return;
+    const f = fold(q.value.trim()); let last = ""; try { last = localStorage.getItem("imh:lastchat") || ""; } catch {}
+    const chats = data.chats.filter((c) => !f || fold(c.name).includes(f));
+    chats.sort((a, b) => (b.id === last) - (a.id === last));
+    const direct = new Set(data.chats.filter((c) => c.art === "direkt").map((c) => fold(c.name)));
+    const ppl = f ? data.personen.filter((p) => !p.ich && !p.inaktiv && !direct.has(fold(p.name)) && (fold(p.name).includes(f) || fold(p.email).includes(f))) : [];
+    list.replaceChildren(...chats.slice(0, 80).map((c) => row(c.name, c.id === last ? "zuletzt verwendet" : c.art === "gruppe" ? "Gruppe" : "", { chat: c.id })),
+      ...ppl.slice(0, 20).map((p) => row(p.name, "neuer Direktchat", { person: p.email })));
+    if (!list.children.length) list.append(el("p", { class: "chhint", text: "Nichts gefunden." }));
+  };
+  q.addEventListener("input", draw);
+  const sheet = el("div", { class: "sheet chsheet" }, el("h2", { text: "An IMH Chat senden" }), q, list, note, stat,
+    el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: close }));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) close(); } }, sheet);
+  document.body.append(scrim); upd();
+  if (!Native) setTimeout(() => q.focus(), 50);
+  ChatTasks.call("chats").then((d) => { data = d; draw(); }, (e) => list.replaceChildren(el("p", { class: "chhint", text: ChatTasks.why(e) })));
 }
 // „Als PDF teilen“: Auswahl zwischen IMH Chat und anderen Wegen
 function pdfShareSheet(id) {
@@ -2810,7 +2875,7 @@ function pdfShareSheet(id) {
   const other = Native || (navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.pdf", { type: "application/pdf" })] }));
   const pick = (fn) => () => { scrim.remove(); fn(); };
   const sheet = el("div", { class: "sheet shsheet" }, el("h2", { text: "Als PDF senden" }),
-    el("button", { type: "button", class: "btn primary shbtn", onclick: pick(() => sendToChat(() => notePdfFile(id, say).then((r) => { if (!r) throw new Error("pdf"); return r.file; }), say)) }, el("span", { html: CHAT_ICON }), "An IMH Chat senden"),
+    el("button", { type: "button", class: "btn primary shbtn", onclick: pick(() => sendToChat(() => notePdfFile(id, () => {}).then((r) => { if (!r) throw new Error("pdf"); return r.file; }), say)) }, el("span", { html: CHAT_ICON }), "An IMH Chat senden"),
     el("button", { type: "button", class: "btn shbtn", onclick: pick(() => exportNotePdfOther(id)) }, el("span", { html: ICON.share }), other ? "Mit anderer App teilen" : "Herunterladen"),
     el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }));
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
@@ -5560,6 +5625,13 @@ function openTranscript(a) {
         catch (e) { b.disabled = false; b.textContent = "→ Pipedrive"; toast(pdErr(e), 5000); }
       } }); return b; })() : null,
     el("button", { type: "button", class: "btn ghost", text: "Kopieren", onclick: async () => { const t = trSummaryText(a) + "\n\nAbschrift:\n" + (a.tr.segs || []).map((g) => `[${fmtDur(g[0])}] ${g[1] ? g[1] + ": " : ""}${g[2]}`).join("\n"); if (execCopy(t)) { toast("Kopiert ✓", 2000); return; } try { await navigator.clipboard.writeText(t); toast("Kopiert ✓", 2000); } catch { copySheet(t); } } }),
+    s.punkte?.length || s.todos?.length || s.entscheidungen?.length || s.offen?.length ? el("button", { type: "button", class: "btn ghost", text: "Als Mindmap", onclick: async () => {
+      scrim.remove(); await insertPages([{ id: uid(), tpl: "mindmap" }]);
+      const pg = n.pages[E.currentPageIndex()]; if (!pg || !isMM(pg)) return;
+      const removed = pg.items.map((item, idx) => ({ idx, item })).filter((r) => r.item.t === 4 && r.item.id === mmRootId(pg)), added = mmFromSummary(pg, s, a.t0 ? new Date(a.t0).toLocaleDateString("de-DE") : "");
+      doOp({ page: pg.id, removed, added }); pushOp({ page: pg.id, removed, added });
+      toast("Mindmap aus der Zusammenfassung eingefügt ✓", 2500);
+    } }) : null,
     el("button", { type: "button", class: "btn primary", text: "Zusammenfassung als Seite einfügen", onclick: async () => {
       scrim.remove(); await insertPages([{ id: uid(), tpl: "lines" }]);
       const pg = n.pages[E.currentPageIndex()]; if (!pg) return;
@@ -6188,6 +6260,16 @@ function mmFitSoon(pg, L) {
   if (Math.abs(need - pg.h) < 2 || mmFitSoon.busy) return;
   mmFitSoon.busy = true;
   setTimeout(() => { mmFitSoon.busy = false; if (!state.note || !state.note.pages.includes(pg)) return; pg.h = need; markDirty(pg); E.layout(); }, 0);
+}
+// Mindmap aus einer Gesprächszusammenfassung (gleiche Gliederung wie der Claude-Connector, connector/src/format.js)
+function mmFromSummary(pg, s, datum) {
+  const t0 = Date.now(), rid = mmRootId(pg);
+  const items = [{ t: 4, id: rid, pa: "", o: 0, u: t0, l: "r", tx: (s.titel || "Gespräch") + (datum ? " (" + datum + ")" : ""), ...(s.kurz ? { n: s.kurz } : {}), p: [], ink: [] }];
+  const node = (pa, o, tx, extra = {}) => { const it = { t: 4, id: uid() + items.length.toString(36), pa, o, u: t0, tx: String(tx || "").slice(0, 300), p: [], ink: [], ...extra }; items.push(it); return it.id; };
+  const zw = [["Kernpunkte", 0, s.punkte], ["To-dos", 2, (s.todos || []).map((t) => t.was + (t.wer ? " – " + t.wer : "") + (t.bis ? " (bis " + t.bis + ")" : ""))], ["Entscheidungen", 1, s.entscheidungen], ["Offene Fragen", 3, s.offen]].filter((z) => z[2]?.length);
+  const tot = { 1: 0, "-1": 0 };
+  zw.forEach(([name, sym, list], i) => { const sd = tot[1] <= tot[-1] ? 1 : -1; tot[sd] += list.length + 1; const id = node(rid, i + 1, name, { sd, ...(sym ? { s: sym } : {}) }); list.forEach((x, j) => node(id, j + 1, x)); });
+  return items;
 }
 // Beim Öffnen: zentrales Thema anlegen, doppelte Fassungen eines Knotens entfernen (ohne Rückgängig-Schritt)
 function mmPrepare(pg) {
@@ -7514,7 +7596,7 @@ document.addEventListener("visibilitychange", () => {
 /* ================= Render ================= */
 function render() {
   if (state.view === "edit" && state.note) { if (!$("#stage")) renderEditor(); return; }
-  renderLib(); if (state.dialog && !$(".scrim")) renderDialog();
+  renderLib(); if (state.dialog && !$(".scrim")) { if (dlgScrim && !dlgScrim.isConnected) state.dialog = null; else renderDialog(); } // per Zurück geschlossen: nicht wieder öffnen
 }
 render();
 initApp();

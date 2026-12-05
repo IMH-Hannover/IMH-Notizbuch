@@ -27,6 +27,9 @@ Live: https://imh-hannover.github.io/IMH-Notizbuch/ (GitHub Pages, Push auf `mai
 - **IMH Chat** (Repo IMH-Hannover-Team/IMH-Chat): Aufgaben über `POST https://imh-chat.web.app/notizbuch` (`ChatTasks`, Google-Token als Bearer). Plaketten `it.task = {id, l:"chat", due, done}`; alte `l` = Google-Tasks-Liste. PDF-Übergabe per postMessage (`sendToChat`).
 - **Pipedrive** (`PD`, persönlicher API-Schlüssel je Gerät in localStorage `imh:pd`): Deal verknüpfen, PDF anhängen, Gesprächszusammenfassungen automatisch als Deal-Notiz (`pdSendSummaries`, gesendet in `tr.pd`).
 - To-dos entstehen nur per Lasso → Aufgabe (gezeichnete Kästchen sind abgeschaltet).
+- **Claude-Connector** (`connector/`, MCP-Server auf Cloud Run in `imh-notizbuch`, Doku `connector/README.md`): liest/ergänzt dieselben Drive-Dateien, nie überschreiben.
+  Datenformat dort in `connector/src/format.js` gespiegelt – bei Formatänderungen in index.html mitziehen. Die App schreibt dafür `_suche.json` je Notizbuch (`Sync.searchIndex`).
+  Veröffentlichen: GitHub-Aktion „Connector bereitstellen“ (Push auf main unter `connector/`). Tests: `cd connector && npm test`, `tests/run_connector.js`.
 
 ## Testen
 Playwright (Chromium vorinstalliert). Kein lokaler Server nötig: die Tests liefern die Dateien über `ctx.route` aus und hängen an das Ende der IIFE ein
@@ -40,5 +43,5 @@ Syntaxprüfung: größtes `<script>` aus index.html extrahieren und `node --chec
 - Knoten unveränderlich behandeln (`mmUpdate` → `replaceItems`), sonst greifen Rückgängig und Zusammenführen nicht. Test: `tests/run_mindmap.js`.
 
 ## Offen
-- Connector „IMH Notizbuch“ für Claude: Auftrag in `docs/auftrag-connector.md`.
-- Mindmap aus Gesprächszusammenfassung erzeugen.
+- Connector: Einrichtung in Google Cloud (`connector/einrichten.sh`) und in claude.ai, danach Test mit echter Notiz.
+- Notiz als PDF aus dem Connector an IMH Chat: nur über die Brücke `/notizbuch` (aktion „senden“) bzw. W.dateiSenden, nichts Paralleles bauen; PDF entsteht bisher nur in der App.

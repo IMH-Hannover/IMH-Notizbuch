@@ -1,0 +1,30 @@
+# Claude-Connector „IMH Notizbuch“: testen und auf Cloud Run (Projekt imh-notizbuch) veröffentlichen.
+# Anmeldung bei Google ohne gespeicherten Schlüssel (Workload Identity Federation, eingerichtet mit connector/einrichten.sh).
+name: Connector bereitstellen
+on:
+  push:
+    branches: [main]
+    paths: ["connector/**", "tests/drivemock.js", ".github/workflows/connector.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency: connector
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm test
+        working-directory: connector
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/20846939388/locations/global/workloadIdentityPools/github/providers/github
+          service_account: notizbuch-deploy@imh-notizbuch.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - run: >-
+          gcloud run deploy notizbuch-connector --source connector --project imh-notizbuch --region europe-west3
+          --service-account notizbuch-connector@imh-notizbuch.iam.gserviceaccount.com --allow-unauthenticated
+          --memory 512Mi --cpu 1 --max-instances 3 --concurrency 20 --timeout 120 --quiet
