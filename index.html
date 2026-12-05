@@ -2589,6 +2589,7 @@ function renderGrid() {
 
 /* ================= Dialoge ================= */
 function openDialog(d) { state.dialog = d; renderDialog(); }
+let dlgScrim = null; // Overlay des aktuellen Dialogs (die Zurück-Taste der Android-Hülle entfernt es direkt)
 function closeDialog() { state.dialog = null; $(".scrim")?.remove(); }
 function folderOptions(sel, excludeId) {
   const s = el("select", { id: "dlg-folder" });
@@ -2611,6 +2612,7 @@ function renderDialog() {
   const sheet = el("form", { class: "sheet", onsubmit: (e) => e.preventDefault() });
   const opened = performance.now();
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim && performance.now() - opened > 500) closeDialog(); } }, sheet);
+  dlgScrim = scrim;
   const err = el("p", { style: "color:var(--danger);font-size:.88rem;margin:0", hidden: true });
   const fail = (e) => { err.hidden = false; err.textContent = "Das hat nicht geklappt (" + (e?.code || "Fehler") + "). Bitte noch einmal versuchen."; };
   if (d.kind === "newFolder") {
@@ -7497,7 +7499,7 @@ document.addEventListener("visibilitychange", () => {
 /* ================= Render ================= */
 function render() {
   if (state.view === "edit" && state.note) { if (!$("#stage")) renderEditor(); return; }
-  renderLib(); if (state.dialog && !$(".scrim")) renderDialog();
+  renderLib(); if (state.dialog && !$(".scrim")) { if (dlgScrim && !dlgScrim.isConnected) state.dialog = null; else renderDialog(); } // per Zurück geschlossen: nicht wieder öffnen
 }
 render();
 initApp();
