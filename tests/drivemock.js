@@ -13,7 +13,7 @@ function match(f, q) {
   return true;
 }
 const USERS = { tokB: { emailAddress: 'dirk@test.de', displayName: 'Dirk Warneke' } }; const who = (req) => USERS[(req.headers()['authorization'] || '').replace('Bearer ', '')] || { emailAddress: 'jan@test.de', displayName: 'Jan' };
-const pub = (f) => ({ mimeType: f.mimeType, size: f.content ? String(f.content.length) : undefined, lastModifyingUser: f.lmu, id: f.id, name: f.name, version: String(f.version), modifiedTime: f.modifiedTime, appProperties: f.appProperties, ownedByMe: true, capabilities: { canEdit: true, canShare: true } });
+const pub = (f) => ({ mimeType: f.mimeType, description: f.description, parents: f.parents, size: f.content ? String(f.content.length) : undefined, lastModifyingUser: f.lmu, id: f.id, name: f.name, version: String(f.version), modifiedTime: f.modifiedTime, appProperties: f.appProperties, ownedByMe: true, capabilities: { canEdit: true, canShare: true } });
 const perms = [];
 function parseMultipart(buf, ctype) {
   const b = /boundary=(.+)$/.exec(ctype)[1]; const s = buf.toString('latin1');
