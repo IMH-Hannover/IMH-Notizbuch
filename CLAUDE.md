@@ -40,4 +40,5 @@ Syntaxprüfung: größtes `<script>` aus index.html extrahieren und `node --chec
 - Knoten unveränderlich behandeln (`mmUpdate` → `replaceItems`), sonst greifen Rückgängig und Zusammenführen nicht. Test: `tests/run_mindmap.js`.
 
 ## Offen
+- Connector „IMH Notizbuch“ für Claude: Auftrag in `docs/auftrag-connector.md`.
 - Mindmap aus Gesprächszusammenfassung erzeugen.
