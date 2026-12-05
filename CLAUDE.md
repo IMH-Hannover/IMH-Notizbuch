@@ -40,7 +40,8 @@ Syntaxprüfung: größtes `<script>` aus index.html extrahieren und `node --chec
 ## Mindmap
 - Seitentyp `tpl:"mindmap"` (Vorlage „Mindmap“). Abschnitt „Mindmap (eigener Seitentyp)“, Zustand in `MMS` (`MM` ist mm pro Einheit!).
 - Knoten `t:4` (auf Platte `"N"+JSON`, Handschrift im Knoten unter `k`), Querpfeil `t:5` (`"L"+JSON`). Anordnung wird aus dem Baum berechnet (`mmLayout`), Modus im Wurzelknoten (`l`: r/t/f).
-- Knoten unveränderlich behandeln (`mmUpdate` → `replaceItems`), sonst greifen Rückgängig und Zusammenführen nicht. Test: `tests/run_mindmap.js`.
+- Knoten unveränderlich behandeln (`mmUpdate` → `replaceItems`), sonst greifen Rückgängig und Zusammenführen nicht. Tests: `tests/run_mindmap.js` (Tablet/PC), `tests/run_mindmap_handy.js` (Handy, KI nachgebaut).
+- KI über `Vx` (Gemini): `mmIdeas` (Äste erweitern), `mmMake` (Mindmap aus Text/Foto). `mmToText` Handschrift → `tx`. Fokus `MMS.focus` (nur Ast, in `mmLayout`).
 
 ## Offen
 - Connector: Einrichtung in Google Cloud (`connector/einrichten.sh`) und in claude.ai, danach Test mit echter Notiz.

@@ -1,7 +1,7 @@
 // Mindmap-Seitentyp: Stift (Tablet) und Maus/Tastatur (PC). Aufruf aus einem Arbeitsordner außerhalb des Repos.
 const { chromium } = require('playwright'); const { handle, GIS } = require('./drivemock'); const fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..');
-const EXPOSE = 'Object.assign(window,{state,MMS,mmFinishLink,mmLayout,mmItems,mmItem,mmRect,mmAdd,mmUpdate,encodeItem,decodeItem,merge3,createNote,formPages,E,undo,fullText,Ocr,paintPage,mmOutline,Cloud,metaOf});';
+const EXPOSE = 'Object.assign(window,{state,MMS,mmFinishLink,mmIdeas,mmToText,mmFocus,mmMake,Cloud,undo,mmLayout,mmItems,mmItem,mmRect,mmAdd,mmUpdate,encodeItem,decodeItem,merge3,createNote,formPages,E,undo,fullText,Ocr,paintPage,mmOutline,Cloud,metaOf});';
 async function serve(route) {
   const u = new URL(route.request().url()); let f = path.join(ROOT, decodeURIComponent(u.pathname)); if (u.pathname.endsWith('/')) f += 'index.html';
   if (!fs.existsSync(f)) return route.fulfill({ status: 404, body: '' });
@@ -27,20 +27,28 @@ const scr = (p, id) => p.evaluate((id) => { const pg = state.note.pages[0], r = 
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await ctx.route('http://localhost:8765/**', serve);
   await ctx.route('https://accounts.google.com/**', (r) => r.fulfill({ contentType: 'text/javascript', body: GIS })); await ctx.route('https://www.googleapis.com/**', handle);
+  await ctx.route('https://vision.googleapis.com/**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ responses: [{ fullTextAnnotation: { text: 'Kunde Müller' } }] }) }));
+  const gem = (o) => ({ contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text: typeof o === 'string' ? o : JSON.stringify(o) }] } }] }) });
+  await ctx.route(/aiplatform\.googleapis\.com/, (r) => { const u = r.request().url(); if (r.request().method() === 'GET') return r.fulfill({ contentType: 'application/json', body: '{"publisherModels":[]}' });
+    const t = r.request().postData() || '';
+    if (t.includes('Antworte nur mit OK')) return r.fulfill(gem('OK'));
+    if (t.includes('Schlage 3 bis 5')) return r.fulfill(gem({ punkte: ['Zinsbindung prüfen', 'Eigenkapital klären', 'KfW-Förderung'] }));
+    if (t.includes('Erstelle aus')) return r.fulfill(gem({ titel: 'Objekt Linden', aeste: [{ t: 'Lage', unter: [{ t: 'ÖPNV gut' }] }, { t: 'Zustand', unter: [{ t: 'Dach neu', unter: ['2019'] }] }, { t: 'Preis', unter: [{ t: '480 T€' }] }] }));
+    return r.fulfill(gem('{}')); });
   const p = await ctx.newPage(); p.errs = []; p.on('pageerror', (e) => p.errs.push(e.message));
   await p.goto('http://localhost:8765/?x=' + Date.now()); await p.waitForTimeout(800); await p.click('.welcome .gbtn'); await p.waitForTimeout(6000);
   await p.evaluate(() => document.querySelectorAll('.scrim').forEach((x) => x.remove()));
   await p.evaluate(() => document.querySelector('.newfab').click()); await p.waitForTimeout(300);
   await p.click('.scrim .pickgrid button:has-text("Mindmap")'); await p.waitForTimeout(1200);
   const RID = await p.evaluate(() => 'r' + state.note.pages[0].id);
-  ok('Leiste ohne Auswahl kompakt', await p.locator('.mmbar .mmb').count() === 3);
+  ok('Leiste ohne Auswahl kompakt', await p.locator('.mmbar .mmb').count() === 4);
   let R = await scr(p, RID);
   await ptr(p, 'touch', [[R.x, R.y]]); await p.waitForTimeout(150);
   const box = await p.evaluate(() => { const i = document.querySelector('.mmtext'); return i && { ...i.getBoundingClientRect().toJSON(), f: document.activeElement === i }; });
   ok('Finger-Tipp öffnet Eingabe direkt auf der Blase', box && box.f && Math.abs(box.x + box.width / 2 - R.X) < 4 && Math.abs(box.y + box.height / 2 - R.Y) < 4, JSON.stringify(box));
   await p.keyboard.type('Projekt Nord'); await p.keyboard.press('Enter'); await p.waitForTimeout(100);
   ok('Enter = fertig, Text in der Blase', await p.evaluate((id) => mmItem(state.note.pages[0], id).tx, RID) === 'Projekt Nord' && await p.locator('.mmtext').count() === 0);
-  ok('Leiste bei Auswahl: Text, Farbe, Aufgabe, Löschen, Mehr', (await p.locator('.mmbar .mmb small').allTextContents()).join(',') === 'Text,Farbe,Aufgabe,Löschen,Mehr');
+  ok('Leiste bei Auswahl: Text, Farbe, KI-Ideen, Löschen, Mehr', (await p.locator('.mmbar .mmb small').allTextContents()).join(',') === 'Text,Farbe,KI-Ideen,Löschen,Mehr');
   R = await scr(p, RID); await ptr(p, 'touch', [[R.x1 + 24, R.y]]); await p.waitForTimeout(200);
   ok('„+“ mit Finger: neuer Knoten mit Eingabe', await p.locator('.mmtext').count() === 1);
   await p.keyboard.type('Finanzierung'); await p.keyboard.press('Enter'); await p.waitForTimeout(100);
@@ -59,6 +67,30 @@ const scr = (p, id) => p.evaluate((id) => { const pg = state.note.pages[0], r = 
   await ptr(p, 'touch', [[200, 700], [200, 500], [200, 300], [200, 100], [200, 20]]); await p.waitForTimeout(100);
   await ptr(p, 'touch', [[200, 700], [200, 500], [200, 300], [200, 100], [200, 20]]); await p.waitForTimeout(500);
   ok('Hochschieben legt keine zweite Seite an', await p.evaluate(() => state.note.pages.length) === 1);
+  // --- Neue Funktionen: KI-Ideen, Handschrift → Text, Fokus, Mindmap aus Text
+  const cl = await p.evaluate(async () => { try { if (!Cloud.on()) await Cloud.enable(); } catch (e) { return 'err ' + (e.code || e); } return Cloud.on(); });
+  const fin = await p.evaluate(() => [...mmItems(state.note.pages[0]).nodes.values()].find((n) => n.tx === 'Finanzierung').id);
+  await p.evaluate((id) => mmIdeas(state.note.pages[0], id, 'ideen'), fin); await p.waitForTimeout(300);
+  const kids = await p.evaluate((id) => [...mmItems(state.note.pages[0]).nodes.values()].filter((n) => n.pa === id).map((n) => n.tx), fin);
+  ok('KI-Ideen hängen Vorschläge an den Knoten', kids.length === 3 && kids.includes('KfW-Förderung'), 'Cloud ' + cl + ' ' + JSON.stringify(kids));
+  await p.evaluate(() => undo()); await p.waitForTimeout(100);
+  ok('Rückgängig nimmt die Vorschläge zurück', await p.evaluate((id) => [...mmItems(state.note.pages[0]).nodes.values()].filter((n) => n.pa === id).length, fin) === 0);
+  const hw = await p.evaluate(() => { const pg = state.note.pages[0], n = mmAdd(pg, 'r' + pg.id, { sd: -1 }); mmUpdate(pg, n.id, { ink: [decodeItem(encodeItem({ t: 0, c: '#000', w: 2, pt: 0, p: [0, 0, 0.5, 30, 5, 0.5, 60, 0, 0.5] }))] }); return n.id; });
+  await p.evaluate((id) => mmToText(state.note.pages[0], [id]), hw); await p.waitForTimeout(200);
+  const hwn = await p.evaluate((id) => { const n = mmItem(state.note.pages[0], id); return { tx: n.tx, ink: n.ink.length }; }, hw);
+  ok('Handschrift → Text im Knoten', hwn.tx === 'Kunde Müller' && hwn.ink === 0, JSON.stringify(hwn));
+  await p.evaluate((id) => mmFocus(state.note.pages[0], id), fin); await p.waitForTimeout(300);
+  const fo = await p.evaluate(() => { const L = mmLayout(state.note.pages[0]); return { vis: L.list.map((N) => N.n.tx || ''), bar: [...document.querySelectorAll('.mmbar .mmb small')].map((x) => x.textContent) }; });
+  await p.screenshot({ path: 'mindmap-handy-fokus.png' });
+  ok('Fokus zeigt nur den Ast, „Ganze Map“ in der Leiste', fo.vis.length === 1 && fo.vis[0] === 'Finanzierung' && fo.bar.includes('Ganze Map'), JSON.stringify(fo));
+  await p.evaluate(() => { MMS.sel = null; mmFocus(null); }); await p.waitForTimeout(200);
+  ok('Fokus aus: ganze Map wieder da', await p.evaluate(() => mmLayout(state.note.pages[0]).list.length) === 3);
+  await p.evaluate(() => mmMake(state.note.pages[0], 'Besichtigung Objekt Linden: Lage gut, Dach 2019 neu, Preis 480 T€', null)); await p.waitForTimeout(300);
+  const mk = await p.evaluate(() => [...mmItems(state.note.pages[0]).nodes.values()].map((n) => n.tx).filter(Boolean));
+  ok('Mindmap aus Text: neuer Ast mit Unterpunkten', ['Objekt Linden', 'Lage', 'Dach neu', '2019', '480 T€'].every((x) => mk.includes(x)), JSON.stringify(mk));
+  await p.evaluate(() => { MMS.sel = null; E.requestDraw(); }); await p.waitForTimeout(300);
+  await p.screenshot({ path: 'mindmap-handy-ki.png' });
+  await p.evaluate(() => undo()); await p.evaluate(() => undo()); await p.waitForTimeout(100);
   // Querpfeil über einen dazwischenliegenden Knoten: läuft außen herum
   const lk = await p.evaluate(() => { const pg = state.note.pages[0], r = 'r' + pg.id; mmUpdate(pg, r, { l: 't' }); const a = mmAdd(pg, r, { sd: 1 }), m = mmAdd(pg, r, { sd: 1 }), z = mmAdd(pg, r, { sd: 1 });
     MMS.link = { pg, from: a.id }; mmFinishLink(pg, z.id); MMS.sel = null; E.ox = 0; E.z = E.fitZoom(); E.oy = 0; E.clamp(); E.requestDraw(); return { m: m.id, n: mmItems(pg).links.length }; });

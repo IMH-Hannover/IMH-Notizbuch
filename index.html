@@ -6049,7 +6049,7 @@ function commitText() {
 const MM_PAL = ["#243a5e", "#a8844f", "#3f7d5a", "#b4553f", "#6b4f8a", "#2f7f8f", "#8a6d1f", "#9c3d6b"];
 const MM_SYM = [null, ["✓", "#3f7d5a"], ["!", "#b4553f"], ["?", "#a8844f"], ["★", "#c99a2e"]];
 const MM_INK = "#1d1f24";
-const MMS = { sel: null, freeze: null, drag: null, link: null, cache: new WeakMap(), imgs: new Map(), barKey: "" };
+const MMS = { sel: null, freeze: null, drag: null, link: null, focus: null, cache: new WeakMap(), imgs: new Map(), barKey: "" };
 const isMM = (pg) => !!pg && pg.tpl === "mindmap";
 const mmRootId = (pg) => "r" + pg.id;
 const mmFs = (lv) => lv === 0 ? 30 : lv === 1 ? 25 : 22;
@@ -6099,7 +6099,7 @@ function mmSize(n, lv) {
 // Anordnung: Baum in Karteneinheiten (Wurzel bei 0,0), danach auf Seitenbreite eingepasst (k ≤ 1) und zentriert
 function mmLayout(pg) {
   const F = MMS.freeze; if (F && F.pg === pg && F.L) return F.L; // während des Schreibens steht alles still
-  const key = mmKey(pg), c = MMS.cache.get(pg); if (c && c.key === key) return c;
+  const Fo = MMS.focus && MMS.focus.pg === pg ? MMS.focus.id : "", key = mmKey(pg) + Fo, c = MMS.cache.get(pg); if (c && c.key === key) return c;
   const { nodes, links } = mmItems(pg), rid = mmRootId(pg);
   const root = nodes.get(rid) || [...nodes.values()].find((n) => !n.pa) || null;
   const L = { key, nodes: new Map(), list: [], links: [], k: 1, ox: 0, oy: 0, h: 0, root: root ? root.id : null, mode: (root && root.l) || "r" };
@@ -6126,13 +6126,19 @@ function mmLayout(pg) {
     for (const k of N.kids) { place(k, x + dir * (N.W / 2 + GX + k.W / 2), cy + k.sh / 2, dir); cy += k.sh + GY; }
   };
   R.x = 0; R.y = 0;
-  if (root.f) R.kids.forEach(hide);
+  const FN = Fo && L.nodes.get(Fo);
+  if (FN && FN !== R) { // Fokus: nur dieser Ast, als Mitte der Karte
+    hide(R); const show = (N) => { N.hidden = false; if (!N.n.f) N.kids.forEach(show); }; show(FN);
+    meas(FN); const d = FN.dir = FN.n.sd || (FN.par && FN.par.lv === 0 ? 1 : 1); place(FN, 0, 0, d);
+    L.focus = FN.id;
+  }
+  else if (root.f) R.kids.forEach(hide);
   else {
     const side = { 1: [], "-1": [] }, tot = { 1: 0, "-1": 0 };
     for (const K of R.kids) { meas(K); let d = L.mode === "t" ? 1 : K.n.sd || 0; if (!d) d = tot[1] <= tot[-1] ? 1 : -1; side[d].push(K); tot[d] += K.sh + GY; }
     for (const d of [1, -1]) { let cy = -(tot[d] - GY) / 2; for (const K of side[d]) { place(K, d * (R.W / 2 + GX0 + K.W / 2), cy + K.sh / 2, d); cy += K.sh + GY; } }
   }
-  if (L.mode === "f") { // frei: gespeicherte Lage relativ zum Elternknoten, ohne Angabe die automatische
+  if (L.mode === "f" && !L.focus) { // frei: gespeicherte Lage relativ zum Elternknoten, ohne Angabe die automatische
     for (const N of L.nodes.values()) { N.ax = N.x; N.ay = N.y; }
     const fin = (N) => { for (const K of N.kids) { if (K.hidden) continue; const rel = K.n.xy || [K.ax - N.ax, K.ay - N.ay]; K.x = N.x + rel[0]; K.y = N.y + rel[1]; K.dir = Math.sign(K.x - N.x) || N.dir || 1; fin(K); } };
     fin(R);
@@ -6185,7 +6191,7 @@ function drawMindmap(ctx, pg, s, o = {}) {
   const ctr = (N) => { const r = rectPx(N); return [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2, (r[2] - r[0]) / 2]; };
   ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round";
   for (const N of L.list) { // Äste: zur Mitte hin dicker
-    if (!N.par) continue;
+    if (!N.par || N.par.hidden) continue;
     const [px, py, pw] = ctr(N.par), [cx, cy, cw] = ctr(N), dir = Math.sign(cx - px) || N.dir || 1;
     const ax = N.par.lv === 0 ? px : px + dir * pw, bx = cx - dir * cw;
     const w1 = (N.lv === 1 ? 7 : N.lv === 2 ? 3.2 : 2.2) * S, w2 = (N.lv === 1 ? 3 : N.lv === 2 ? 1.4 : 1.1) * S;
@@ -6199,12 +6205,20 @@ function drawMindmap(ctx, pg, s, o = {}) {
     const [ax, ay] = ctr(A), [bx, by] = ctr(B), ra = rectPx(A), rb = rectPx(B);
     const sx = clamp(bx, ra[0], ra[2]), sy = ay < by ? ra[3] : ra[1], ex = clamp(ax, rb[0], rb[2]), ey = ay < by ? rb[1] : rb[3];
     let P = [[sx, sy], [(sx + ex) / 2 + (ey - sy) * 0.18, (sy + ey) / 2 - (ex - sx) * 0.18], [ex, ey]];
-    if (hits(P, A, B)) {
-      const [rx] = ctr(L.nodes.get(L.root)), pref = (ax + bx) / 2 >= rx ? 1 : -1, y0 = Math.min(ay, by), y1 = Math.max(ay, by), gap = 26 * S;
-      const side = (d) => { const p0 = d > 0 ? ra[2] : ra[0], p3 = d > 0 ? rb[2] : rb[0]; let edge = d > 0 ? Math.max(p0, p3) : Math.min(p0, p3);
+    if (hits(P, A, B)) { // außen herum: rechts, links, oben oder unten – der kürzeste freie Weg, der auf der Seite bleibt
+      const gap = 26 * S, W = PW * s, cands = [];
+      for (const d of [1, -1]) { // seitlich
+        const p0 = d > 0 ? ra[2] : ra[0], p3 = d > 0 ? rb[2] : rb[0], y0 = Math.min(ay, by), y1 = Math.max(ay, by); let edge = d > 0 ? Math.max(p0, p3) : Math.min(p0, p3);
         for (const [id, r] of others) if (id !== A.id && id !== B.id && r[3] > y0 && r[1] < y1) edge = d > 0 ? Math.max(edge, r[2]) : Math.min(edge, r[0]);
-        const cx = (edge + d * gap - 0.125 * (p0 + p3)) / 0.75; return [[p0, ay], [cx, ay], [cx, by], [p3, by]]; };
-      const c1 = side(pref), h1 = hits(c1, A, B); P = c1; if (h1) { const c2 = side(-pref); if (hits(c2, A, B) < h1) P = c2; }
+        const peak = edge + d * gap, cx = (peak - 0.125 * (p0 + p3)) / 0.75; cands.push({ P: [[p0, ay], [cx, ay], [cx, by], [p3, by]], out: peak < 0 || peak > W, len: Math.abs(peak - p0) + Math.abs(peak - p3) + Math.abs(by - ay) });
+      }
+      for (const d of [-1, 1]) { // oben/unten
+        const p0 = d > 0 ? ra[3] : ra[1], p3 = d > 0 ? rb[3] : rb[1], x0 = Math.min(ax, bx), x1 = Math.max(ax, bx); let edge = d > 0 ? Math.max(p0, p3) : Math.min(p0, p3);
+        for (const [id, r] of others) if (id !== A.id && id !== B.id && r[2] > x0 && r[0] < x1) edge = d > 0 ? Math.max(edge, r[3]) : Math.min(edge, r[1]);
+        const peak = edge + d * gap, cy = (peak - 0.125 * (p0 + p3)) / 0.75; cands.push({ P: [[ax, p0], [ax, cy], [bx, cy], [bx, p3]], out: peak < 0, len: Math.abs(peak - p0) + Math.abs(peak - p3) + Math.abs(bx - ax) });
+      }
+      for (const c of cands) c.h = hits(c.P, A, B);
+      cands.sort((u, v) => (u.out - v.out) || (u.h - v.h) || (u.len - v.len)); P = cands[0].P;
     }
     const [ex2, ey2] = P[P.length - 1], [mx, my] = P[P.length - 2];
     ctx.save(); ctx.strokeStyle = "#77716a"; ctx.lineWidth = Math.max(0.8, 2 * S); ctx.setLineDash([6 * S, 5 * S]);
@@ -6256,7 +6270,7 @@ function drawMindmapIcon(ctx, s) {
 // Seitenhöhe wächst mit der Karte (frei Gezeichnetes bleibt sichtbar)
 function mmFitSoon(pg, L) {
   let low = 0; for (const it of pg.items) if (it.t < 4) low = Math.max(low, bbox(it)[3]);
-  const need = Math.max(760, Math.ceil(L.h), Math.ceil(low + 40));
+  const need = Math.max(760, Math.ceil(L.h), Math.ceil(low + 40), L.focus ? pg.h : 0); // im Fokus nicht schrumpfen
   if (Math.abs(need - pg.h) < 2 || mmFitSoon.busy) return;
   mmFitSoon.busy = true;
   setTimeout(() => { mmFitSoon.busy = false; if (!state.note || !state.note.pages.includes(pg)) return; pg.h = need; markDirty(pg); E.layout(); }, 0);
@@ -6399,6 +6413,7 @@ function mmHandles() {
   const L = mmLayout(S.pg), N = L.nodes.get(S.id), r = N && mmRect(S.pg, S.id); if (!r) return [];
   const [x0, y0] = E.toScreen(S.pg, r[0], r[1]), [x1, y1] = E.toScreen(S.pg, r[2], r[3]), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, g = 24;
   const n = mmItem(S.pg, S.id), out = [];
+  if (N.id === L.focus) { out.push({ k: "child", x: (N.dir || 1) > 0 ? x1 + g : x0 - g, y: cy }); return out; }
   if (N.lv === 0) { out.push({ k: "right", x: x1 + g, y: cy }, { k: "left", x: x0 - g, y: cy }); if (n?.f) out.push({ k: "unfold", x: cx, y: y1 + g, t: "+" + (mmSubtree(L, N.id).size - 1) }); return out; }
   const dir = N.dir || 1;
   out.push(n?.f && N.kids.length ? { k: "unfold", x: dir > 0 ? x1 + g : x0 - g, y: cy, t: "+" + (mmSubtree(L, N.id).size - 1) } : { k: "child", x: dir > 0 ? x1 + g : x0 - g, y: cy });
@@ -6491,7 +6506,7 @@ function mmKeyDown(e) {
   if (k === "Delete" || k === "Backspace") { e.preventDefault(); mmDelete(S.pg, S.id); return true; }
   if (k === " ") { e.preventDefault(); if (N.kids.length) mmUpdate(S.pg, S.id, { f: N.n.f ? undefined : 1 }); return true; }
   if (k === "F2") { e.preventDefault(); mmEditText(S.pg, S.id); return true; }
-  if (k === "Escape") { mmSelect(null, null); return true; }
+  if (k === "Escape") { if (MMS.focus && !MMS.sel) { mmFocus(null); return true; } mmSelect(null, null); return true; }
   const vis = (A) => A.kids.filter((K) => !K.hidden);
   if (k === "ArrowUp" || k === "ArrowDown") { e.preventDefault(); if (!N.par) return true; const sib = vis(N.par).filter((K) => K.dir === N.dir).sort((a, b) => a.py - b.py), i = sib.indexOf(N); go(sib[i + (k === "ArrowUp" ? -1 : 1)]); return true; }
   if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); const d = k === "ArrowRight" ? 1 : -1;
@@ -6503,6 +6518,9 @@ function mmKeyDown(e) {
 }
 // ---------- Bedienleiste unten
 const MMI = {
+  ideas: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18.5 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>',
+  totext: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 9c2-3 3 3 5 0s3 3 5 0"/><path d="M14 13l3 3-3 3"/><path d="M5 19h12"/></svg>',
+  focus: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><circle cx="12" cy="12" r="3"/></svg>',
   more: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
   color: '<svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg>',
   sym: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -6518,7 +6536,7 @@ function mmBarSync() {
   const S = MMS.sel && n.pages.includes(MMS.sel.pg) ? MMS.sel : null, cur = n.pages[E.currentPageIndex()];
   const pg = S ? S.pg : isMM(cur) ? cur : n.pages.find((p) => isMM(p) && p.y < E.oy + E.H / E.z - 80 / E.z && p.y + p.h > E.oy + 80 / E.z); // nur, wenn die Mindmap spürbar im Bild ist
   const node = S ? mmItem(S.pg, S.id) : null;
-  const key = pg ? [pg.id, S?.id || "", node ? encodeCached(node).length : 0, !!MMS.link, stage.clientWidth < 640].join("|") : "";
+  const key = pg ? [pg.id, S?.id || "", node ? encodeCached(node).length : 0, !!MMS.link, stage.clientWidth < 640, MMS.focus?.id || ""].join("|") : "";
   if (key === MMS.barKey && (!!pg) === !!stage.querySelector(".mmbar")) return;
   MMS.barKey = key;
   stage.querySelector(".mmbar")?.remove(); stage.classList.toggle("hasmm", !!pg);
@@ -6539,14 +6557,18 @@ function mmBarSync() {
     del: () => b(ICON.trash, "Löschen", () => mmDelete(S.pg, S.id), !on || isRoot, "del"),
     layout: () => b(MMI.layout, "Anordnung", (t) => mmLayoutPop(t, pg)),
     outline: () => b(MMI.outline, "Gliederung", () => mmOutline(pg)),
+    ideas: () => b(MMI.ideas, "KI-Ideen", (t) => mmIdeasPop(t), !on),
+    totext: () => b(MMI.totext, "In Text", (t) => mmTextPop(t), !on),
+    focus: () => MMS.focus ? b(MMI.focus, "Ganze Map", () => mmFocus(null), false, "act") : b(MMI.focus, "Fokus", () => mmFocus(S.pg, S.id), !on || isRoot),
+    make: () => b(MMI.ideas, "Aus Text/Foto", () => mmMakeDialog(pg)),
     page: () => b(ICON.page, "Neue Seite", () => { mmSelect(null, null); const i = n.pages.indexOf(pg); if (i >= 0 && E.currentPageIndex() !== i) E.scrollToPage(i); insertPages([blankLike(pg)]); }), // Notizseite unter der Mindmap
   };
   const sep = () => el("span", { class: "mmsep" });
   let kids;
-  if (!narrow) kids = [B.text(), B.color(), B.sym(), B.img(), B.note(), B.link(), B.task(), B.fold(), B.lupe(), B.del(), sep(), B.layout(), B.outline(), B.page()];
-  else if (!on) kids = [B.layout(), B.outline(), B.page()];
-  else kids = [B.text(), B.color(), B.task(), B.del(), moreBtn = b(MMI.more, "Mehr", (t) => { // Handy: Rest im Menü
-    const m = mmPop(t, el("div", { class: "mmmore" }, B.sym(), B.img(), B.note(), B.link(), B.fold(), B.lupe(), B.layout(), B.outline(), B.page()));
+  if (!narrow) kids = [B.text(), B.color(), B.sym(), B.img(), B.note(), B.link(), B.task(), B.fold(), B.lupe(), B.del(), sep(), B.ideas(), B.totext(), B.focus(), sep(), B.layout(), B.outline(), B.make(), B.page()];
+  else if (!on) kids = [...(MMS.focus ? [B.focus()] : []), B.layout(), B.outline(), B.make(), B.page()];
+  else kids = [B.text(), B.color(), B.ideas(), MMS.focus ? B.focus() : B.del(), moreBtn = b(MMI.more, "Mehr", (t) => { // Handy: Rest im Menü (im Fokus steht „Ganze Map“ vorn)
+    const m = mmPop(t, el("div", { class: "mmmore" }, B.task(), B.sym(), B.img(), B.note(), B.link(), B.fold(), B.lupe(), B.totext(), MMS.focus ? B.del() : B.focus(), B.layout(), B.outline(), B.make(), B.page()));
     m.addEventListener("click", (e) => { if (e.target.closest(".mmb")) { if (m.id === "mmpop") m.id = ""; setTimeout(() => m.remove(), 0); } }, true); // vor der Aktion freigeben, damit ein Folgemenü nicht mit entfernt wird
   })];
   const bar = el("div", { class: "mmbar" + (narrow ? " narrow" : ""), role: "toolbar", "aria-label": "Mindmap" }, ...kids);
@@ -6678,6 +6700,123 @@ async function mmOutline(pg) {
   ta.value = lines.join("\n"); copy.disabled = false;
   hint.textContent = miss ? `${miss} Knoten konnten nicht gelesen werden (Handschrifterkennung in den Einstellungen einschalten).` : "Getippter Text und erkannte Handschrift, eingerückt nach Ästen.";
 }
+// ---------- Fokus: nur einen Ast zeigen
+function mmFocus(pg, id) {
+  mmCloseText(true); mmUnfreeze();
+  MMS.focus = id && id !== mmRootId(pg) ? { pg, id } : null; MMS.barKey = "";
+  if (pg && MMS.focus) { const i = state.note.pages.indexOf(pg); if (i >= 0) E.scrollToPage(i); MMS.sel = { pg, id }; }
+  E.requestDraw();
+}
+// ---------- Handschrift im Knoten → getippter Text
+async function mmToText(pg, ids) {
+  if (!ids.some((id) => mmItem(pg, id)?.ink.length)) { toast("Hier ist keine Handschrift zum Umwandeln.", 2500); return; }
+  if (!(await mmCloudOk())) return;
+  mmCloseText(true); mmUnfreeze(); toast("Erkenne Handschrift …", 8000);
+  const olds = [], news = []; let miss = 0;
+  for (const id of ids) {
+    const n = mmItem(pg, id); if (!n || !n.ink.length) continue;
+    let t = n.r || ""; if (!t) { try { t = ((await recognizeItems(n.ink)) || "").replace(/\s+/g, " ").trim(); } catch { t = ""; } }
+    if (!t) { miss++; continue; }
+    const cur = mmItem(pg, id) || n, nn = { ...cur, tx: ((cur.tx ? cur.tx + " " : "") + t).slice(0, 300), ink: [], u: Date.now() }; delete nn.r;
+    olds.push(cur); news.push(nn);
+  }
+  if (news.length) { replaceItems(pg, olds, news); E.requestDraw(); }
+  toast(news.length ? `${news.length === 1 ? "Knoten" : news.length + " Knoten"} in Text umgewandelt ✓` + (miss ? ` (${miss} nicht lesbar)` : "") : "Handschrift nicht erkannt.", 3000);
+}
+function mmTextPop(anchor) {
+  const S = MMS.sel; if (!S) return; const L = mmLayout(S.pg);
+  const go = (ids) => { $("#mmpop")?.remove(); mmToText(S.pg, ids); };
+  const opt = (t, d, fn) => el("button", { type: "button", class: "mmopt", onclick: fn }, el("b", { text: t }), el("span", { text: d }));
+  mmPop(anchor, el("div", { class: "psub", text: "Handschrift → Text" }),
+    opt("Dieser Knoten", "Geschriebenes wird getippter Text", () => go([S.id])),
+    opt("Dieser Ast", "Knoten und alle Unterknoten", () => go([...mmSubtree(L, S.id)])),
+    opt("Ganze Mindmap", "Alle Knoten auf dieser Seite", () => go([...mmItems(S.pg).nodes.keys()])));
+}
+// ---------- KI (Gemini im Projekt imh-notizbuch)
+async function mmCloudOk() {
+  if (Cloud.on()) return true;
+  if (!Auth.email) { toast("Dafür bitte bei Google anmelden.", 4000); return false; }
+  try { await Cloud.enable(); return true; } catch (e) { toast("Nicht freigegeben: " + Cloud.why(e), 6000); return false; }
+}
+const mmLabel = (n) => (n && (n.tx || n.r)) || "";
+async function mmTreeText(pg, max = 6000) { // ganze Karte als eingerückte Gliederung (für den Zusammenhang)
+  const L = mmLayout(pg), out = []; const walk = (N, d) => { const n = mmItem(pg, N.id) || N.n; out.push("  ".repeat(d) + "- " + (mmLabel(n) || (n.ink.length ? "(Handschrift)" : "…"))); N.kids.forEach((K) => walk(K, d + 1)); };
+  const R = L.nodes.get(L.root); if (R) walk(R, 0); return out.join("\n").slice(0, max);
+}
+const MM_IDEAS = [["ideen", "Ideen", "Weitere Unterpunkte und Gedanken"], ["fragen", "Fragen", "Was sollte man noch klären?"], ["schritte", "Nächste Schritte", "Konkrete Aufgaben"], ["risiken", "Risiken", "Worauf achten?"]];
+function mmIdeasPop(anchor) {
+  const S = MMS.sel; if (!S) return;
+  const opt = ([k, t, d]) => el("button", { type: "button", class: "mmopt", onclick: () => { $("#mmpop")?.remove(); mmIdeas(S.pg, S.id, k); } }, el("b", { text: t }), el("span", { text: d }));
+  mmPop(anchor, el("div", { class: "psub", text: "Mit KI erweitern" }), ...MM_IDEAS.map(opt));
+}
+async function mmIdeas(pg, id, kind) {
+  if (!(await mmCloudOk())) return;
+  mmCloseText(true); mmUnfreeze();
+  try { await mmRecognize(pg, id); } catch {}
+  const L = mmLayout(pg), N = L.nodes.get(id); if (!N) return;
+  const path = []; for (let M = N; M; M = M.par) path.unshift(mmLabel(mmItem(pg, M.id)) || "(Handschrift)");
+  const have = N.kids.map((K) => mmLabel(mmItem(pg, K.id))).filter(Boolean);
+  const what = { ideen: "weitere Ideen bzw. Unterpunkte", fragen: "wichtige offene Fragen, die man klären sollte", schritte: "konkrete nächste Schritte (als kurze Aufgabe formuliert)", risiken: "Risiken und Punkte, auf die man achten muss" }[kind] || "weitere Ideen";
+  toast("Gemini denkt nach …", 30000);
+  try {
+    const { txt } = await Vx.gen({ contents: [{ role: "user", parts: [{ text:
+      "Du hilfst bei einer Mindmap (IMH Immobilien & Management Hannover; Themen z. B. Immobilien, Finanzierung, Kunden, Projekte).\n" +
+      "Ganze Mindmap:\n" + await mmTreeText(pg) + "\n\nAusgewählter Knoten (Pfad): " + path.join(" › ") + "\n" + (have.length ? "Schon vorhandene Unterknoten: " + have.join("; ") + "\n" : "") +
+      "Schlage 3 bis 5 " + what + " als neue Unterknoten zum ausgewählten Knoten vor. Deutsch, ohne Gendern, je höchstens 6 Wörter, keine Wiederholung vorhandener Knoten, nichts Allgemeines." }] }],
+      generationConfig: { temperature: 0.7, maxOutputTokens: 1024, responseMimeType: "application/json", responseSchema: { type: "OBJECT", properties: { punkte: { type: "ARRAY", items: { type: "STRING" } } }, required: ["punkte"] } } });
+    const list = ((Vx.json(txt) || {}).punkte || []).map((x) => String(x).replace(/\s+/g, " ").trim().slice(0, 120)).filter(Boolean).slice(0, 6);
+    if (!list.length) { toast("Keine Vorschläge erhalten.", 3000); return; }
+    const L2 = mmLayout(pg), P = L2.nodes.get(id); if (!P) return;
+    let o = P.kids.length ? Math.max(...P.kids.map((K) => K.n.o || 0)) : 0; const t0 = Date.now(), olds = [], news = [];
+    let side = P.lv === 0 ? mmSideFor(L2) : 0;
+    list.forEach((tx, i) => { const nn = { t: 4, id: uid() + i.toString(36), pa: id, o: ++o, u: t0, tx, p: [], ink: [] }; if (P.lv === 0) { nn.sd = side; side = -side; } if (kind === "fragen") nn.s = 3; news.push(nn); });
+    if (P.n.f) { const up = { ...P.n, u: t0 }; delete up.f; olds.push(P.n); news.unshift(up); }
+    replaceItems(pg, olds, news); MMS.sel = { pg, id }; E.requestDraw();
+    toast(`${list.length} Vorschläge eingefügt – Rückgängig nimmt sie wieder heraus.`, 3500);
+  } catch (e) { toast("KI nicht erreichbar: " + Cloud.why(e), 7000); }
+}
+// ---------- Mindmap aus Text oder Foto (Gemini)
+async function mmImgPart(file) {
+  const bmp = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  const b = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.85)); return { inlineData: { mimeType: "image/jpeg", data: await blobB64(b) } };
+}
+function mmMakeDialog(pg) {
+  let file = null;
+  const ta = el("textarea", { rows: "8", class: "tnotes", placeholder: "Stichpunkte, Mailtext, Protokoll … hier einfügen. Oder ein Foto wählen (Whiteboard, Zettel, Skizze)." });
+  const fi = el("input", { type: "file", accept: "image/*", style: "display:none" }), info = el("p", { class: "phint", text: "Gemini baut daraus Äste und Unterpunkte. Bestehende Knoten bleiben erhalten." });
+  fi.onchange = () => { file = fi.files[0] || null; info.textContent = file ? "Foto: " + file.name : info.textContent; };
+  const go = el("button", { type: "button", class: "btn primary", text: "Mindmap erstellen", onclick: async () => {
+    const t = ta.value.trim(); if (!t && !file) { toast("Bitte Text einfügen oder ein Foto wählen.", 2500); return; }
+    go.disabled = true; go.textContent = "Wird erstellt …";
+    const ok = await mmMake(pg, t, file); if (ok) scrim.remove(); else { go.disabled = false; go.textContent = "Mindmap erstellen"; }
+  } });
+  const sheet = el("div", { class: "sheet" }, el("h2", { text: "Mindmap aus Text oder Foto" }), ta, fi, info,
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Foto wählen", onclick: () => fi.click() }), el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), go));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet); document.body.append(scrim); ta.focus();
+}
+const MM_TREE = { type: "OBJECT", properties: { titel: { type: "STRING" }, aeste: { type: "ARRAY", items: { type: "OBJECT", properties: { t: { type: "STRING" }, unter: { type: "ARRAY", items: { type: "OBJECT", properties: { t: { type: "STRING" }, unter: { type: "ARRAY", items: { type: "STRING" } } }, required: ["t"] } } }, required: ["t"] } } }, required: ["titel", "aeste"] };
+async function mmMake(pg, text, file) {
+  if (!(await mmCloudOk())) return false;
+  try {
+    const parts = []; if (file) parts.push(await mmImgPart(file));
+    parts.push({ text: "Erstelle aus " + (file ? "dem Foto" + (text ? " und dem Text" : "") : "dem Text") + " eine Mindmap auf Deutsch (ohne Gendern): titel = zentrales Thema (kurz), aeste = 3 bis 8 Hauptäste, darunter Unterpunkte (höchstens zwei Ebenen). Kurze Stichworte statt Sätze, Zahlen, Beträge und Termine behalten, nichts erfinden." + (file ? " Handschrift auf dem Foto lesen; vorhandene Struktur (Äste, Pfeile, Gruppen) übernehmen." : "") + (text ? "\n\nText:\n" + text.slice(0, 60000) : "") });
+    const { txt } = await Vx.gen({ contents: [{ role: "user", parts }], generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: "application/json", responseSchema: MM_TREE } });
+    const j = Vx.json(txt); if (!j || !(j.aeste || []).length) { toast("Daraus ließ sich keine Mindmap bauen.", 4000); return false; }
+    const L = mmLayout(pg), rid = L.root, R = mmItem(pg, rid), empty = R && !R.tx && !R.ink.length && !L.nodes.get(rid).kids.length;
+    const S = MMS.sel && MMS.sel.pg === pg ? MMS.sel.id : null, base = empty ? rid : S || rid, t0 = Date.now(), olds = [], news = [];
+    const cut = (x) => String(x || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    let attach = base;
+    if (empty) { olds.push(R); news.push({ ...R, tx: cut(j.titel) || "Thema", u: t0 }); }
+    else if (cut(j.titel) && base === rid) { const top = { t: 4, id: uid() + "t", pa: rid, o: Math.max(0, ...L.nodes.get(rid).kids.map((K) => K.n.o || 0)) + 1, sd: mmSideFor(L), u: t0, tx: cut(j.titel), p: [], ink: [] }; news.push(top); attach = top.id; }
+    let q = 0; const node = (pa, o, tx, extra) => { const it = { t: 4, id: uid() + (q++).toString(36), pa, o, u: t0, tx: cut(tx), p: [], ink: [], ...extra }; news.push(it); return it.id; };
+    const atRoot = attach === rid, tot = { 1: 0, "-1": 0 }; let o0 = atRoot && !empty ? Math.max(0, ...L.nodes.get(rid).kids.map((K) => K.n.o || 0)) : 0;
+    for (const a of j.aeste) { if (!cut(a.t)) continue; const n2 = 1 + (a.unter || []).length, sd = tot[1] <= tot[-1] ? 1 : -1; if (atRoot) tot[sd] += n2;
+      const id = node(attach, ++o0, a.t, atRoot ? { sd } : {}); (a.unter || []).forEach((u, i) => { if (!cut(u.t)) return; const id2 = node(id, i + 1, u.t); (u.unter || []).forEach((x, k) => cut(x) && node(id2, k + 1, x)); }); }
+    replaceItems(pg, olds, news); MMS.sel = null; E.requestDraw();
+    toast("Mindmap erstellt ✓ – Rückgängig nimmt sie wieder heraus.", 3500); return true;
+  } catch (e) { toast("KI nicht erreichbar: " + Cloud.why(e), 7000); return false; }
+}
 // ---------- Lupe: Knoten vergrößert beschreiben (Schrift wird klein in den Knoten übernommen)
 function mmLupe(pg, id) {
   const stage = $("#stage"); if (!stage || !mmItem(pg, id)) return;
@@ -6740,7 +6879,7 @@ E.attach = function (stage) {
   attachInput(stage);
   E.resize();
 };
-E.detach = function () { MMS.sel = null; MMS.freeze = null; MMS.drag = null; MMS.link = null; MMS.barKey = ""; mmTextEl = null; E.liveInk = null; E.placing = null; E.ro?.disconnect(); E.ro = null; cancelAnimationFrame(E.raf); E.raf = 0; E.stage = null; textEd = null; E.sel = null; E.snap = null; E.clearThumbs(); };
+E.detach = function () { MMS.sel = null; MMS.focus = null; MMS.freeze = null; MMS.drag = null; MMS.link = null; MMS.barKey = ""; mmTextEl = null; E.liveInk = null; E.placing = null; E.ro?.disconnect(); E.ro = null; cancelAnimationFrame(E.raf); E.raf = 0; E.stage = null; textEd = null; E.sel = null; E.snap = null; E.clearThumbs(); };
 E.fitZoom = () => Math.min((E.W - 24) / PW, 1.25);
 E.minZ = () => E.fitZoom() * 0.75; // etwas weiter als Seitenbreite herauszoomen: mehr Überblick
 E.maxZ = () => Math.max(E.fitZoom() * 10, 5);
