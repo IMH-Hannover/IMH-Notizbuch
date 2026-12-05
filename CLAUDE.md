@@ -34,6 +34,10 @@ Playwright (Chromium vorinstalliert). Kein lokaler Server nötig: die Tests lief
 Aufruf aus einem Arbeitsordner außerhalb des Repos (Screenshots landen im aktuellen Ordner): `node /home/user/imh-notizbuch/tests/run_chat.js`.
 Syntaxprüfung: größtes `<script>` aus index.html extrahieren und `node --check`.
 
+## Mindmap
+- Seitentyp `tpl:"mindmap"` (Vorlage „Mindmap“). Abschnitt „Mindmap (eigener Seitentyp)“, Zustand in `MMS` (`MM` ist mm pro Einheit!).
+- Knoten `t:4` (auf Platte `"N"+JSON`, Handschrift im Knoten unter `k`), Querpfeil `t:5` (`"L"+JSON`). Anordnung wird aus dem Baum berechnet (`mmLayout`), Modus im Wurzelknoten (`l`: r/t/f).
+- Knoten unveränderlich behandeln (`mmUpdate` → `replaceItems`), sonst greifen Rückgängig und Zusammenführen nicht. Test: `tests/run_mindmap.js`.
+
 ## Offen
-- Mindmap als eigener Seitentyp: Auftrag in `docs/auftrag-mindmap.md`.
-- Danach: Mindmap aus Gesprächszusammenfassung erzeugen.
+- Mindmap aus Gesprächszusammenfassung erzeugen.
