@@ -634,6 +634,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)!
 .mmb.act{background:var(--accent);color:var(--panel)}.mmb.act small{color:inherit}
 .mmb.has span{color:var(--gold)}
 .mmb.del span{color:var(--danger)}
+.mmmore{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.mmmore .mmb{display:flex;flex-direction:column;height:60px;min-height:0;padding:4px 6px;gap:3px;margin:0;width:auto}.mmbar.narrow .mmb{min-width:58px}
 .mmsep{width:1px;background:var(--line);margin:6px 4px;flex:none}
 .stage.hasmm .chip{bottom:calc(82px + env(safe-area-inset-bottom,0px))}
 .mmpop{min-width:0;padding:10px 12px;gap:8px}
@@ -644,7 +645,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)!
 .mmsyms{display:flex;gap:8px}.mmsyms button:first-child{background:var(--accent-soft);color:var(--fg)}
 .mmopt{display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:0;background:transparent;padding:8px 10px;border-radius:10px;color:var(--fg);min-width:250px;gap:2px}
 .mmopt span{font-size:.78rem;color:var(--muted)}.mmopt.on{background:var(--accent-soft)}.mmopt:hover{background:var(--sel)}
-.mmtext{position:absolute;z-index:8;width:260px;font:600 16px var(--f-body);padding:8px 12px;border-radius:10px;border:2px solid var(--accent);background:var(--panel);color:var(--fg);box-shadow:var(--shadow)}
+.mmtext{position:absolute;z-index:8;box-sizing:border-box;width:260px;font:600 16px var(--f-body);padding:0 .7em;text-align:center;border-radius:10px;border:2px solid var(--accent);background:var(--panel);color:#25221e;outline:3px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:2px;box-shadow:var(--shadow)}.mmtext::placeholder{color:#a39d93;font-style:italic}
 .mmlupe{position:absolute;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));height:min(44vh,380px);z-index:9;background:var(--panel);border-radius:18px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--line)}
 .mmlcv{flex:1;width:100%;min-height:0;touch-action:none;display:block;cursor:crosshair}
 .mmlbar{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--line);font-size:.8rem;color:var(--muted)}.mmlbar span{flex:1}
@@ -5904,7 +5905,7 @@ function textBar() {
     btn(TX_ICON.done + "<span>Fertig</span>", "Fertig", () => commitText(), "ok"));
 }
 let nativeKb = 0; // von der Android-Hülle gemeldete Tastaturhöhe
-if (Native) { window.__imhKb = (px) => { nativeKb = +px || 0; if (!nativeKb && !textEd) { E.kb = 0; } textViewFix(); }; try { if (Native.keyboard) nativeKb = Native.keyboard() || 0; } catch {} }
+if (Native) { window.__imhKb = (px) => { nativeKb = +px || 0; if (!nativeKb && !textEd) { E.kb = 0; } textViewFix(); mmTextEl?.view?.(); }; try { if (Native.keyboard) nativeKb = Native.keyboard() || 0; } catch {} }
 // Wie viel vom unteren Rand der Zeichenfläche die Tastatur verdeckt – gemessen an der Fläche selbst (nicht am Fenster: dort zählt der Bereich der Systemleiste mit)
 const kbInset = () => { const vv = window.visualViewport, sb = E.stage ? E.stage.getBoundingClientRect().bottom : window.innerHeight; return Math.max(nativeKb, vv ? Math.max(0, Math.round(sb - (vv.offsetTop + vv.height))) : 0); };
 function textViewFix() {
@@ -5920,7 +5921,7 @@ function textViewFix() {
   if (bot > visH - 10) d = bot - (visH - 10) + Math.min(60, visH * 0.2); else if (top < 6) d = top - 40;
   if (Math.abs(d) > 1) { E.oy += d / E.z; E.clamp(); E.requestDraw(); positionTextEditor(); }
 }
-if (window.visualViewport) { visualViewport.addEventListener("resize", () => textViewFix()); visualViewport.addEventListener("scroll", () => textViewFix()); }
+if (window.visualViewport) { const f = () => { textViewFix(); mmTextEl?.view?.(); }; visualViewport.addEventListener("resize", f); visualViewport.addEventListener("scroll", f); }
 function positionTextEditor() {
   if (!textEd) return;
   const { ta, pg, x, y, w, z, c } = textEd;
@@ -6118,13 +6119,25 @@ function drawMindmap(ctx, pg, s, o = {}) {
     const w1 = (N.lv === 1 ? 7 : N.lv === 2 ? 3.2 : 2.2) * S, w2 = (N.lv === 1 ? 3 : N.lv === 2 ? 1.4 : 1.1) * S;
     mmBranch(ctx, ax, py, bx, cy, Math.max(0.7, w1), Math.max(0.5, w2), N.col);
   }
-  for (const { A, B } of L.links) { // Querpfeile
+  const others = L.links.length ? L.list.filter((N) => !N.hidden && mmRect(pg, N.id)).map((N) => [N.id, rectPx(N)]) : [];
+  const bez = (P, t) => { const u = 1 - t; return P.length === 3 ? [u * u * P[0][0] + 2 * u * t * P[1][0] + t * t * P[2][0], u * u * P[0][1] + 2 * u * t * P[1][1] + t * t * P[2][1]]
+    : [u * u * u * P[0][0] + 3 * u * u * t * P[1][0] + 3 * u * t * t * P[2][0] + t * t * t * P[3][0], u * u * u * P[0][1] + 3 * u * u * t * P[1][1] + 3 * u * t * t * P[2][1] + t * t * t * P[3][1]]; };
+  const hits = (P, A, B) => { let c = 0; for (let i = 1; i < 24; i++) { const [x, y] = bez(P, i / 24); for (const [id, r] of others) if (id !== A.id && id !== B.id && x > r[0] + 2 && x < r[2] - 2 && y > r[1] + 2 && y < r[3] - 2) c++; } return c; };
+  for (const { A, B } of L.links) { // Querpfeile: direkt, sonst außen um andere Knoten herum
     const [ax, ay] = ctr(A), [bx, by] = ctr(B), ra = rectPx(A), rb = rectPx(B);
     const sx = clamp(bx, ra[0], ra[2]), sy = ay < by ? ra[3] : ra[1], ex = clamp(ax, rb[0], rb[2]), ey = ay < by ? rb[1] : rb[3];
-    const mx = (sx + ex) / 2 + (ey - sy) * 0.18, my = (sy + ey) / 2 - (ex - sx) * 0.18;
+    let P = [[sx, sy], [(sx + ex) / 2 + (ey - sy) * 0.18, (sy + ey) / 2 - (ex - sx) * 0.18], [ex, ey]];
+    if (hits(P, A, B)) {
+      const [rx] = ctr(L.nodes.get(L.root)), pref = (ax + bx) / 2 >= rx ? 1 : -1, y0 = Math.min(ay, by), y1 = Math.max(ay, by), gap = 26 * S;
+      const side = (d) => { const p0 = d > 0 ? ra[2] : ra[0], p3 = d > 0 ? rb[2] : rb[0]; let edge = d > 0 ? Math.max(p0, p3) : Math.min(p0, p3);
+        for (const [id, r] of others) if (id !== A.id && id !== B.id && r[3] > y0 && r[1] < y1) edge = d > 0 ? Math.max(edge, r[2]) : Math.min(edge, r[0]);
+        const cx = (edge + d * gap - 0.125 * (p0 + p3)) / 0.75; return [[p0, ay], [cx, ay], [cx, by], [p3, by]]; };
+      const c1 = side(pref), h1 = hits(c1, A, B); P = c1; if (h1) { const c2 = side(-pref); if (hits(c2, A, B) < h1) P = c2; }
+    }
+    const [ex2, ey2] = P[P.length - 1], [mx, my] = P[P.length - 2];
     ctx.save(); ctx.strokeStyle = "#77716a"; ctx.lineWidth = Math.max(0.8, 2 * S); ctx.setLineDash([6 * S, 5 * S]);
-    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.quadraticCurveTo(mx, my, ex, ey); ctx.stroke(); ctx.setLineDash([]);
-    const a = Math.atan2(ey - my, ex - mx), L2 = 11 * S; ctx.fillStyle = "#77716a"; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex - L2 * Math.cos(a - 0.4), ey - L2 * Math.sin(a - 0.4)); ctx.lineTo(ex - L2 * Math.cos(a + 0.4), ey - L2 * Math.sin(a + 0.4)); ctx.closePath(); ctx.fill(); ctx.restore();
+    ctx.beginPath(); ctx.moveTo(P[0][0], P[0][1]); P.length === 3 ? ctx.quadraticCurveTo(P[1][0], P[1][1], ex2, ey2) : ctx.bezierCurveTo(P[1][0], P[1][1], P[2][0], P[2][1], ex2, ey2); ctx.stroke(); ctx.setLineDash([]);
+    const a = Math.atan2(ey2 - my, ex2 - mx), L2 = 11 * S; ctx.fillStyle = "#77716a"; ctx.beginPath(); ctx.moveTo(ex2, ey2); ctx.lineTo(ex2 - L2 * Math.cos(a - 0.4), ey2 - L2 * Math.sin(a - 0.4)); ctx.lineTo(ex2 - L2 * Math.cos(a + 0.4), ey2 - L2 * Math.sin(a + 0.4)); ctx.closePath(); ctx.fill(); ctx.restore();
   }
   for (const N of L.list) {
     const n = cur.get(N.id) || N.n, [x0, y0, x1, y1] = rectPx(N), [dx, dy] = off(N), H = y1 - y0;
@@ -6292,6 +6305,7 @@ function mmTap(pg, id, ptype, sx, sy) {
   const wasSel = MMS.sel && MMS.sel.pg === pg && MMS.sel.id === id;
   mmSelect(pg, id);
   if (again && ptype === "mouse") { mmEditText(pg, id); return; }
+  if (ptype === "touch" && (isPhone() || wasSel || state.tool === "text")) { const n = mmItem(pg, id); if (!(wasSel && n?.im)) { mmEditText(pg, id, null, true); return; } } // Finger: direkt tippen
   if (wasSel && sx != null) { // Bild im ausgewählten Knoten antippen: groß zeigen
     const n = mmItem(pg, id), L = mmLayout(pg), N = L.nodes.get(id);
     if (n && n.im && N) { const [px] = E.toPage(pg, sx, sy), ix = N.px - N.pw / 2 + N.padX * 0.6 * L.k; if (px >= ix && px <= ix + N.imgW * L.k) mmShowImg(n.im); }
@@ -6317,7 +6331,7 @@ function mmHandle(h, ptype) {
   else if (h.k === "right" || h.k === "left") nn = mmAdd(S.pg, S.id, { sd: h.k === "right" ? 1 : -1 });
   else if (h.k === "sibA" || h.k === "sibB") nn = mmAddSibling(S.pg, S.id, h.k === "sibA");
   else if (h.k === "unfold") mmUpdate(S.pg, S.id, { f: undefined });
-  if (nn && ptype === "mouse") setTimeout(() => mmEditText(S.pg, nn.id), 0);
+  if (nn && ptype !== "pen") setTimeout(() => mmEditText(S.pg, nn.id, null, ptype !== "mouse"), 0);
 }
 function drawMmOverlay(ctx) {
   const n = state.note; if (!n) return;
@@ -6347,22 +6361,42 @@ function mmTapAt(x, y, ptype) {
 }
 // ---------- Tippen (PC): Text im Knoten
 let mmTextEl = null;
-function mmCloseText(commit) { const t = mmTextEl; if (!t) return; mmTextEl = null; if (commit) t.commit(); t.el.remove(); }
-function mmEditText(pg, id, first) {
+function mmCloseText(commit) { const t = mmTextEl; if (!t) return; mmTextEl = null; if (commit) t.commit(); t.el.remove(); if (!textEd) { E.kb = 0; E.clamp(); } E.requestDraw(); }
+// Eingabefeld liegt genau auf der Blase (gleiche Schrift, Farbe, Form) und wächst mit dem Text
+function mmEditText(pg, id, first, touch) {
   mmCloseText(true); mmUnfreeze();
   const n = mmItem(pg, id), stage = $("#stage"); if (!n || !stage) return;
   MMS.sel = { pg, id };
-  const inp = el("input", { class: "mmtext", value: first != null ? first : n.tx || "", placeholder: "Text", autocomplete: "off", enterkeyhint: "done" });
-  const T = { el: inp, commit: () => { const v = inp.value.trim(), cur = mmItem(pg, id); if (cur && v !== (cur.tx || "")) mmUpdate(pg, id, { tx: v || undefined }); } };
-  const place = () => { const r = mmRect(pg, id); if (!r) return; const [x0, y0] = E.toScreen(pg, r[0], r[1]), [x1, y1] = E.toScreen(pg, r[2], r[3]); inp.style.left = Math.max(4, (x0 + x1) / 2 - 130) + "px"; inp.style.top = (y1 + 8) + "px"; };
+  const inp = el("input", { class: "mmtext", value: first != null ? first : n.tx || "", placeholder: "Text", autocomplete: "off", autocapitalize: "sentences", enterkeyhint: touch ? "done" : "next" });
+  const T = { el: inp, touch: !!touch, commit: () => { const v = inp.value.trim(), cur = mmItem(pg, id); if (cur && v !== (cur.tx || "")) mmUpdate(pg, id, { tx: v || undefined }); } };
+  const mc = document.createElement("canvas").getContext("2d");
+  const place = () => {
+    const r = mmRect(pg, id), L = mmLayout(pg), N = L.nodes.get(id); if (!r || !N) return;
+    const [x0, y0] = E.toScreen(pg, r[0], r[1]), [x1, y1] = E.toScreen(pg, r[2], r[3]), lv = N.lv, col = N.col || "#4a6fa5";
+    const fs = Math.max(16, mmFs(lv) * E.z * L.k), font = mmFont(lv, fs); mc.font = font;
+    const sw = stage.clientWidth, tw = mc.measureText(inp.value || "Text").width + fs * 1.6;
+    const w = Math.min(sw - 16, Math.max(x1 - x0, tw, 140)), h = Math.max(y1 - y0, fs * 1.7 + 6);
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    Object.assign(inp.style, { font, width: w + "px", height: h + "px", left: clamp(cx - w / 2, 8, sw - w - 8) + "px", top: (cy - h / 2) + "px", borderRadius: Math.min(h / 2, 28) + "px",
+      background: lv === 0 ? "#ffffff" : lv === 1 ? mixWhite(col, 0.83) : "#fffdf9", borderColor: col });
+  };
   T.place = place;
+  T.view = () => { // Feld nicht unter der Tastatur verstecken
+    const inset = kbInset(), sr = stage.getBoundingClientRect(), bar = stage.querySelector(".mmbar"), r = inp.getBoundingClientRect();
+    const visH = sr.height - inset - (bar && !inset ? bar.offsetHeight + 20 : 0); E.kb = inset + 40;
+    let d = 0; if (r.bottom - sr.top > visH - 12) d = r.bottom - sr.top - (visH - 12) + Math.min(60, visH * 0.2); else if (r.top - sr.top < 6) d = r.top - sr.top - 40;
+    if (Math.abs(d) > 1) { E.oy += d / E.z; E.clamp(); E.requestDraw(); place(); }
+  };
+  inp.addEventListener("input", place);
   inp.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.key === "Escape") { e.preventDefault(); mmCloseText(false); const L = mmLayout(pg), N = L.nodes.get(id), c = mmItem(pg, id); if (N && N.par && c && !c.tx && !c.ink.length && !N.kids.length && !c.im) mmDelete(pg, id); E.requestDraw(); } // leer verworfen: Knoten wieder weg
+    else if (e.key === "Enter" && T.touch) { e.preventDefault(); mmCloseText(true); } // Handy/Tablet: Fertig
     else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); mmCloseText(true); const nn = e.key === "Tab" ? mmAdd(pg, id) : mmAddSibling(pg, id, e.shiftKey); if (nn) setTimeout(() => mmEditText(pg, nn.id), 0); }
   });
   inp.addEventListener("blur", () => setTimeout(() => { if (mmTextEl === T) mmCloseText(true); }, 0));
   mmTextEl = T; stage.append(inp); place(); inp.focus(); if (first == null) inp.select(); else inp.setSelectionRange(inp.value.length, inp.value.length);
+  setTimeout(() => mmTextEl === T && T.view(), 350);
   E.requestDraw();
 }
 // ---------- Tastatur (PC): Tab = Unterknoten, Enter = Geschwister, Entf = löschen, Leertaste = ein-/ausklappen, Pfeile = wandern
@@ -6387,6 +6421,7 @@ function mmKeyDown(e) {
 }
 // ---------- Bedienleiste unten
 const MMI = {
+  more: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
   color: '<svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg>',
   sym: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   note: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 12.5h8M8 16h5"/></svg>',
@@ -6401,27 +6436,37 @@ function mmBarSync() {
   const S = MMS.sel && n.pages.includes(MMS.sel.pg) ? MMS.sel : null, cur = n.pages[E.currentPageIndex()];
   const pg = S ? S.pg : isMM(cur) ? cur : n.pages.find((p) => isMM(p) && p.y < E.oy + E.H / E.z && p.y + p.h > E.oy);
   const node = S ? mmItem(S.pg, S.id) : null;
-  const key = pg ? [pg.id, S?.id || "", node ? encodeCached(node).length : 0, !!MMS.link].join("|") : "";
+  const key = pg ? [pg.id, S?.id || "", node ? encodeCached(node).length : 0, !!MMS.link, stage.clientWidth < 640].join("|") : "";
   if (key === MMS.barKey && (!!pg) === !!stage.querySelector(".mmbar")) return;
   MMS.barKey = key;
   stage.querySelector(".mmbar")?.remove(); stage.classList.toggle("hasmm", !!pg);
   if (!pg) return;
-  const on = !!node, isRoot = on && S.id === mmRootId(pg);
-  const b = (ic, label, fn, dis, cls) => el("button", { type: "button", class: "mmb" + (cls ? " " + cls : ""), disabled: !!dis, title: label, "aria-label": label, onclick: (e) => fn(e.currentTarget) }, el("span", { html: ic }), el("small", { text: label }));
-  const bar = el("div", { class: "mmbar", role: "toolbar", "aria-label": "Mindmap" },
-    b(MMI.color, "Farbe", (t) => mmColorPop(t), !on),
-    b(MMI.sym, "Symbol", (t) => mmSymPop(t), !on),
-    b(ICON.image, "Bild", (t) => mmImgPick(t), !on),
-    b(MMI.note, "Notiz", () => mmNoteEdit(), !on, node?.n ? "has" : ""),
-    b(MMI.link, MMS.link ? "Ziel antippen" : "Pfeil", (t) => mmLinkStart(t), !on, MMS.link ? "act" : ""),
-    b(ICON.task, "Aufgabe", () => mmTask(), !on, node?.task ? "has" : ""),
-    b(MMI.fold, node?.f ? "Aufklappen" : "Einklappen", () => { const L = mmLayout(S.pg), N = L.nodes.get(S.id); if (N && N.kids.length) mmUpdate(S.pg, S.id, { f: node.f ? undefined : 1 }); else toast("Dieser Knoten hat keine Unterknoten.", 2000); }, !on),
-    b(MMI.lupe, "Lupe", () => mmLupe(S.pg, S.id), !on),
-    b(ICON.text, "Tippen", () => mmEditText(S.pg, S.id), !on),
-    b(ICON.trash, "Löschen", () => mmDelete(S.pg, S.id), !on || isRoot, "del"),
-    el("span", { class: "mmsep" }),
-    b(MMI.layout, "Anordnung", (t) => mmLayoutPop(t, pg)),
-    b(MMI.outline, "Gliederung", () => mmOutline(pg)));
+  const on = !!node, isRoot = on && S.id === mmRootId(pg), narrow = stage.clientWidth < 640;
+  const b = (ic, label, fn, dis, cls) => el("button", { type: "button", class: "mmb" + (cls ? " " + cls : ""), disabled: !!dis, title: label, "aria-label": label, onclick: (e) => fn(e.currentTarget.closest(".mmmore") ? moreBtn : e.currentTarget) }, el("span", { html: ic }), el("small", { text: label }));
+  let moreBtn = null;
+  const B = {
+    text: () => b(ICON.text, "Text", () => mmEditText(S.pg, S.id, null, narrow || matchMedia("(pointer: coarse)").matches), !on),
+    color: () => b(MMI.color, "Farbe", (t) => mmColorPop(t), !on),
+    sym: () => b(MMI.sym, "Symbol", (t) => mmSymPop(t), !on),
+    img: () => b(ICON.image, "Bild", (t) => mmImgPick(t), !on),
+    note: () => b(MMI.note, "Notiz", () => mmNoteEdit(), !on, node?.n ? "has" : ""),
+    link: () => b(MMI.link, MMS.link ? "Ziel antippen" : "Pfeil", (t) => mmLinkStart(t), !on, MMS.link ? "act" : ""),
+    task: () => b(ICON.task, "Aufgabe", () => mmTask(), !on, node?.task ? "has" : ""),
+    fold: () => b(MMI.fold, node?.f ? "Aufklappen" : "Einklappen", () => { const L = mmLayout(S.pg), N = L.nodes.get(S.id); if (N && N.kids.length) mmUpdate(S.pg, S.id, { f: node.f ? undefined : 1 }); else toast("Dieser Knoten hat keine Unterknoten.", 2000); }, !on),
+    lupe: () => b(MMI.lupe, "Lupe", () => mmLupe(S.pg, S.id), !on),
+    del: () => b(ICON.trash, "Löschen", () => mmDelete(S.pg, S.id), !on || isRoot, "del"),
+    layout: () => b(MMI.layout, "Anordnung", (t) => mmLayoutPop(t, pg)),
+    outline: () => b(MMI.outline, "Gliederung", () => mmOutline(pg)),
+  };
+  const sep = () => el("span", { class: "mmsep" });
+  let kids;
+  if (!narrow) kids = [B.text(), B.color(), B.sym(), B.img(), B.note(), B.link(), B.task(), B.fold(), B.lupe(), B.del(), sep(), B.layout(), B.outline()];
+  else if (!on) kids = [B.layout(), B.outline()];
+  else kids = [B.text(), B.color(), B.task(), B.del(), moreBtn = b(MMI.more, "Mehr", (t) => { // Handy: Rest im Menü
+    const m = mmPop(t, el("div", { class: "mmmore" }, B.sym(), B.img(), B.note(), B.link(), B.fold(), B.lupe(), B.layout(), B.outline()));
+    m.addEventListener("click", (e) => { if (e.target.closest(".mmb")) { if (m.id === "mmpop") m.id = ""; setTimeout(() => m.remove(), 0); } }, true); // vor der Aktion freigeben, damit ein Folgemenü nicht mit entfernt wird
+  })];
+  const bar = el("div", { class: "mmbar" + (narrow ? " narrow" : ""), role: "toolbar", "aria-label": "Mindmap" }, ...kids);
   stage.append(bar);
 }
 function mmPop(anchor, ...kids) {
@@ -6666,7 +6711,7 @@ E.maybeAppend = function () {
   if (textEd) return; // beim Tippen entsteht keine neue Seite durch Hochschieben
   const n = state.note; if (!n || n.loading || E.hold) return;
   const last = n.pages[n.pages.length - 1];
-  if (E.overscroll() > 0.28 && last && (last.items.length || last.bg)) {
+  if (E.overscroll() > 0.28 && last && !isMM(last) && (last.items.length || last.bg)) { // Mindmap wächst selbst, keine Folgeseite
     const pg = newPage(blankLike(last));
     n.pages.push(pg); pg.dirty = true; markDirtyAll(); E.layout();
     E.oy = pg.y - 10 / E.z; E.clamp(); E.requestDraw();
@@ -6762,7 +6807,7 @@ E.currentPageIndex = function () {
 E.updateChip = function () {
   const n = state.note; const chip = $("#chip"); if (!chip || !n) return;
   const last = n.pages[n.pages.length - 1];
-  const t = E.overscroll() > 0.28 && last && (last.items.length || last.bg) ? "Loslassen für neue Seite" : `Seite ${E.currentPageIndex() + 1} / ${n.pages.length}`;
+  const t = E.overscroll() > 0.28 && last && !isMM(last) && (last.items.length || last.bg) ? "Loslassen für neue Seite" : `Seite ${E.currentPageIndex() + 1} / ${n.pages.length}`;
   if (chip.textContent !== t) chip.textContent = t;
   const key = Math.round(E.oy) + ":" + E.z.toFixed(3) + ":" + n.pages.length;
   if (key !== E.chipKey || t.startsWith("Los")) { E.chipKey = key; chip.classList.add("show"); clearTimeout(E.chipT); E.chipT = setTimeout(() => chip.classList.remove("show"), 1400); }
@@ -6872,6 +6917,7 @@ function attachInput(stage) {
   const abortLive = () => {
     if (!live) return;
     const L = live; live = null;
+    if (L.kind === "mmdrag") { MMS.drag = null; E.requestDraw(); }
     if (L.kind === "stroke" || L.kind === "lasso" || L.kind === "measure") E.lcHide = true;
     if (L.kind === "stroke") E.liveInk = null;
     if (L.kind === "erase") finishEraseFor(L);
@@ -6917,6 +6963,8 @@ function attachInput(stage) {
       }
       if (!live && (state.tool === "select" || state.tool === "shape") && E.sel) { const k = selHit(x, y); if (k) { live = { kind: k, id: e.pointerId, x0: x, y0: y, moved: false, touch: true }; return; } }
       if (!live && E.ruler) { const k = rulerHit(x, y); if (k) { live = { kind: "ruler", mode: k === "rot" ? "rot" : "move", id: e.pointerId, x0: x, y0: y, r0: { ...E.ruler }, touch: true }; return; } }
+      if (!live && !state.penOnly && !MMS.link) { const hh = E.hit(x, y), NN = hh && isMM(hh.pg) && mmNodeAt(hh.pg, hh.x, hh.y, 4 / E.z); // Finger auf Mindmap-Knoten: ziehen = verschieben, tippen = Text
+        if (NN) { if (textEd) commitText(); live = { kind: "mmdrag", id: e.pointerId, pg: hh.pg, node: NN.id, x0: x, y0: y, moved: false, touch: true }; e.preventDefault(); return; } }
       if (state.penOnly || live || fingerText) { startPan(e.pointerId, x, y); return; }
     } else if (e.pointerType === "mouse" && e.button === 1) { startPan(e.pointerId, x, y); capture(e.pointerId); return; }
     if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2) return;
