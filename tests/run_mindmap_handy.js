@@ -33,7 +33,7 @@ const scr = (p, id) => p.evaluate((id) => { const pg = state.note.pages[0], r = 
   await p.evaluate(() => document.querySelector('.newfab').click()); await p.waitForTimeout(300);
   await p.click('.scrim .pickgrid button:has-text("Mindmap")'); await p.waitForTimeout(1200);
   const RID = await p.evaluate(() => 'r' + state.note.pages[0].id);
-  ok('Leiste ohne Auswahl kompakt', await p.locator('.mmbar .mmb').count() === 2);
+  ok('Leiste ohne Auswahl kompakt', await p.locator('.mmbar .mmb').count() === 3);
   let R = await scr(p, RID);
   await ptr(p, 'touch', [[R.x, R.y]]); await p.waitForTimeout(150);
   const box = await p.evaluate(() => { const i = document.querySelector('.mmtext'); return i && { ...i.getBoundingClientRect().toJSON(), f: document.activeElement === i }; });
@@ -68,6 +68,11 @@ const scr = (p, id) => p.evaluate((id) => { const pg = state.note.pages[0], r = 
     const d = g.getImageData(Math.round(mr.x * dpr) - 2, Math.round(mr.y0 * dpr) + 6, 4, Math.round((mr.y1 - mr.y0) * dpr) - 12).data; let grey = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 0x77) < 12 && Math.abs(d[i + 1] - 0x71) < 12 && Math.abs(d[i + 2] - 0x6a) < 12) grey++; return grey; }, mr);
   await p.screenshot({ path: 'mindmap-handy-pfeil.png' });
   ok('Pfeil läuft nicht durch den mittleren Knoten', lk.n === 1 && crossed === 0, 'graue Pixel: ' + crossed);
+  await p.click('.mmbar .mmb[aria-label="Neue Seite"]'); await p.waitForTimeout(400);
+  const pgs = await p.evaluate(() => state.note.pages.map((x) => x.tpl));
+  ok('„Neue Seite“ legt Notizseite unter der Mindmap an', pgs.length === 2 && pgs[0] === 'mindmap' && pgs[1] !== 'mindmap', JSON.stringify(pgs));
+  await p.screenshot({ path: 'mindmap-handy-seite2.png' });
+  ok('Mindmap-Leiste auf der Notizseite ausgeblendet', await p.locator('.mmbar').count() === 0);
   ok('keine Seitenfehler', !p.errs.length, p.errs.join(' | '));
   await b.close();
 })();

@@ -6516,7 +6516,7 @@ const MMI = {
 function mmBarSync() {
   const stage = E.stage, n = state.note; if (!stage || !n) return;
   const S = MMS.sel && n.pages.includes(MMS.sel.pg) ? MMS.sel : null, cur = n.pages[E.currentPageIndex()];
-  const pg = S ? S.pg : isMM(cur) ? cur : n.pages.find((p) => isMM(p) && p.y < E.oy + E.H / E.z && p.y + p.h > E.oy);
+  const pg = S ? S.pg : isMM(cur) ? cur : n.pages.find((p) => isMM(p) && p.y < E.oy + E.H / E.z - 80 / E.z && p.y + p.h > E.oy + 80 / E.z); // nur, wenn die Mindmap spürbar im Bild ist
   const node = S ? mmItem(S.pg, S.id) : null;
   const key = pg ? [pg.id, S?.id || "", node ? encodeCached(node).length : 0, !!MMS.link, stage.clientWidth < 640].join("|") : "";
   if (key === MMS.barKey && (!!pg) === !!stage.querySelector(".mmbar")) return;
@@ -6539,13 +6539,14 @@ function mmBarSync() {
     del: () => b(ICON.trash, "Löschen", () => mmDelete(S.pg, S.id), !on || isRoot, "del"),
     layout: () => b(MMI.layout, "Anordnung", (t) => mmLayoutPop(t, pg)),
     outline: () => b(MMI.outline, "Gliederung", () => mmOutline(pg)),
+    page: () => b(ICON.page, "Neue Seite", () => { mmSelect(null, null); const i = n.pages.indexOf(pg); if (i >= 0 && E.currentPageIndex() !== i) E.scrollToPage(i); insertPages([blankLike(pg)]); }), // Notizseite unter der Mindmap
   };
   const sep = () => el("span", { class: "mmsep" });
   let kids;
-  if (!narrow) kids = [B.text(), B.color(), B.sym(), B.img(), B.note(), B.link(), B.task(), B.fold(), B.lupe(), B.del(), sep(), B.layout(), B.outline()];
-  else if (!on) kids = [B.layout(), B.outline()];
+  if (!narrow) kids = [B.text(), B.color(), B.sym(), B.img(), B.note(), B.link(), B.task(), B.fold(), B.lupe(), B.del(), sep(), B.layout(), B.outline(), B.page()];
+  else if (!on) kids = [B.layout(), B.outline(), B.page()];
   else kids = [B.text(), B.color(), B.task(), B.del(), moreBtn = b(MMI.more, "Mehr", (t) => { // Handy: Rest im Menü
-    const m = mmPop(t, el("div", { class: "mmmore" }, B.sym(), B.img(), B.note(), B.link(), B.fold(), B.lupe(), B.layout(), B.outline()));
+    const m = mmPop(t, el("div", { class: "mmmore" }, B.sym(), B.img(), B.note(), B.link(), B.fold(), B.lupe(), B.layout(), B.outline(), B.page()));
     m.addEventListener("click", (e) => { if (e.target.closest(".mmb")) { if (m.id === "mmpop") m.id = ""; setTimeout(() => m.remove(), 0); } }, true); // vor der Aktion freigeben, damit ein Folgemenü nicht mit entfernt wird
   })];
   const bar = el("div", { class: "mmbar" + (narrow ? " narrow" : ""), role: "toolbar", "aria-label": "Mindmap" }, ...kids);
