@@ -1906,7 +1906,8 @@ const Sync = {
     } finally {
       this.running = false; this.prog = ""; this.refreshUi(); Ocr.soon(6000);
       if (this.changed) { this.changed = false; renderLibSoon(); }
-      if (this.again) { this.again = false; this.soon(1500); }
+      if (this.again) { this.again = false; this.waitOpen = false; this.soon(1500); }
+      else if (this.waitOpen) { this.waitOpen = false; this.soon(4000); } // geöffnete Notiz war in Bearbeitung: gleich nochmal
       else if (this.err) this.soon(30000);
     }
   },
@@ -1920,11 +1921,13 @@ const Sync = {
       if (local && local.drive && local.drive.id === f.id && String(local.drive.version) === String(f.version)) continue;
       if (++done % 5 === 0) { this.prog = `(${done} Notizen geladen)`; this.refreshUi(); }
       if (local && local.drive && local.drive.id && local.drive.id !== f.id) continue; // liegt bereits in einem anderen Notizbuch
+      if (openBusy(nid)) { this.waitOpen = true; continue; } // geöffnete Notiz wird gerade bearbeitet (Strich, Radieren, Verschieben, Text): später übernehmen
       const rr = await (await Drive.download(f.id)).json();
       if (!rr || !rr.id || !Array.isArray(rr.pages)) continue;
       if (state.note && state.note.id === nid && state.note.ver !== state.note.savedVer) await saveNote(state.note);
       await withRecLock(nid, async () => {
       local = await Store.get("notes", nid); // frisch lesen: während des Downloads kann gespeichert worden sein
+      if (openBusy(nid)) { this.waitOpen = true; return; } // inzwischen begonnene Eingabe nicht unterbrechen – noch nichts gespeichert, nächster Lauf holt es
       if (sp && !(rr.folder && state.folders.has(rr.folder))) rr.folder = spaceFolderId(sp);
       const base = { pages: rr.pages.map((p) => p.id), items: Object.fromEntries(rr.pages.map((p) => [p.id, p.items || []])) };
       let rec;
@@ -2244,6 +2247,8 @@ function merge3(local, remote, base) {
   const au = [...(remote.au || [])]; for (const a of local.au || []) { const i = au.findIndex((x) => x.id === a.id); if (i < 0) au.push(a); else if (a.tr && (a.tr.at || 0) > (au[i].tr?.at || 0)) au[i] = { ...au[i], tr: a.tr }; }
   return { ...remote, au, cust: !!newer.cust, by: newer.by || "", trashed: newer.trashed || 0, title: newer.title, folder: newer.folder, pinned: newer.pinned, updated: Math.max(local.updated || 0, remote.updated || 0), pages, ...(local.gone ? { gone: local.gone } : {}) };
 }
+// Läuft in der geöffneten Notiz gerade eine Eingabe? Dann warten Änderungen aus Drive bis danach.
+const openBusy = (nid) => !!state.note && state.note.id === nid && state.view === "edit" && (!!E.busy?.() || !!textEd || !!MMS.drag);
 // Änderungen aus Drive in die geöffnete Notiz übernehmen
 function applyToOpen(rec, savedLocal) {
   const n = state.note; if (!n || n.id !== rec.id) return;
@@ -2262,7 +2267,10 @@ function applyToOpen(rec, savedLocal) {
   n.pages = rec.pages.map((p) => {
     const pg = cur.get(p.id) || newPage(p);
     const enc = pg.items.map(encodeCached), same = enc.length === p.items.length && enc.every((s, i) => s === p.items[i]);
-    if (!same) { pg.items = p.items.map(decodeItem).filter(Boolean); pg.thumb = null; }
+    if (!same) { // unveränderte Elemente behalten (gleiche Objekte): Auswahl und Rückgängig bleiben gültig
+      const pool = new Map(); pg.items.forEach((it, i) => { const k = enc[i], a = pool.get(k); if (a) a.push(it); else pool.set(k, [it]); });
+      pg.items = p.items.map((x) => { const a = pool.get(x); return a && a.length ? a.shift() : decodeItem(x); }).filter(Boolean); pg.thumb = null;
+    }
     Object.assign(pg, { h: p.h || A4H, bg: p.bg || null, tpl: p.tpl || "grid", paper: p.paper || "#fffdf9", sc: p.sc || null, ph: p.ph || 0 });
     return pg;
   });
@@ -2270,7 +2278,10 @@ function applyToOpen(rec, savedLocal) {
   if (Array.isArray(rec.au)) n.au = rec.au;
   n.cust = !!rec.cust;
   n.title = rec.title; const ti = $("#note-title"); if (ti) ti.textContent = rec.title;
-  n.undo = []; n.redo = []; clearSel(); syncToolbar(); E.layout();
+  { const ids = new Set(n.pages.map((p) => p.id)); n.undo = n.undo.filter((o) => ids.has(o.page)); n.redo = n.redo.filter((o) => ids.has(o.page)); } // Verlauf bleibt, außer für entfernte Seiten
+  if (E.sel && !(n.pages.includes(E.sel.pg) && E.sel.items.every((it) => E.sel.pg.items.includes(it)))) clearSel(); // Auswahl bleibt, solange ihre Elemente unverändert da sind
+  if (E.msel && !(n.pages.includes(E.msel.pg) && E.msel.pg.items.includes(E.msel.item))) { E.msel = null; measureBar(); }
+  syncToolbar(); E.layout();
   if (unsaved) markDirtyAll();
   if (rec.chg) { n.fresh = n.fresh || new Set(); for (const p of rec.pages) for (const x of p.items) if (!before.has(x)) n.fresh.add(x); n.freshBy = rec.chg.by; if (n.fresh.size) freshBar(); }
 }
@@ -7141,6 +7152,7 @@ function attachInput(stage) {
     if (h && h.pg !== live.pg) { const L = live; finishEraseFor(L); live = { ...L, pg: h.pg, before: h.pg.items.slice(), dirty: null, draf: 0, lx: undefined, ly: undefined }; }
     const q = E.toPage(live.pg, x, y); eraseAt(live, q[0], q[1]); return q;
   };
+  E.busy = () => !!live || !!G || touches.size > 0;
   const startPan = (id, x, y) => { G = { type: "pan", id, x, y, t: performance.now(), t0: performance.now(), sx: x, sy: y, moved: false }; vel = { x: 0, y: 0 }; E.holdStart(); };
   const abortLive = () => {
     if (!live) return;
