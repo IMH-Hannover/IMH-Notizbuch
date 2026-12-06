@@ -1336,7 +1336,8 @@ function layoutText(it) {
           for (const ch of wd) { if (mctx.measureText(part + ch).width > it.w && part) { lines.push(part); part = ch; } else part += ch; }
           line = part;
         } else line = test;
-      } else { lines.push(line.trimEnd()); line = wd.trimStart(); }
+      } else { lines.push(line.trimEnd()); line = wd.trimStart();
+        if (mctx.measureText(line).width > it.w) { let part = ""; for (const ch of line) { if (mctx.measureText(part + ch).width > it.w && part) { lines.push(part); part = ch; } else part += ch; } line = part; } }
     }
     lines.push(line);
   }
@@ -1389,7 +1390,7 @@ function drawItem(ctx, it, s) {
       });
       ctx.fillStyle = base;
     } else L.lines.forEach((ln, i) => ctx.fillText(ln, it.x * s, (it.y + i * it.z * 1.3 + it.z * 0.12) * s));
-    if (it.task?.done) { ctx.strokeStyle = "#2e7d4f"; ctx.lineWidth = Math.max(1, it.z * 0.08 * s); L.lines.forEach((ln, i) => { const yy = (it.y + i * it.z * 1.3 + it.z * 0.68) * s; ctx.beginPath(); ctx.moveTo(it.x * s, yy); ctx.lineTo((it.x + mctx.measureText(ln).width) * s, yy); ctx.stroke(); }); }
+    if (it.task?.done) { mctx.font = FONT(it.z, it.hw); ctx.strokeStyle = "#2e7d4f"; ctx.lineWidth = Math.max(1, it.z * 0.08 * s); L.lines.forEach((ln, i) => { const yy = (it.y + i * it.z * 1.3 + it.z * 0.68) * s; ctx.beginPath(); ctx.moveTo(it.x * s, yy); ctx.lineTo((it.x + mctx.measureText(ln).width) * s, yy); ctx.stroke(); }); }
     return;
   }
   const p = it.p, n = p.length / 3;
@@ -1565,6 +1566,7 @@ let penOnlyAuto = true;
 try {
   const pref = JSON.parse(localStorage.getItem("karo:prefs") || "{}");
   for (const k of PREF_KEYS) if (pref[k] != null) state[k] = pref[k];
+  if (state.measureMode === "cal") state.measureMode = "d"; // Kalibrieren gilt nur für die nächste Linie, nie dauerhaft
   if (!isHex(state.penColor)) state.penColor = PEN[state.penColor] || PEN[0];
   if (!isHex(state.hlColor)) state.hlColor = HL[state.hlColor] || HL[0];
   if (!TPL.hasOwnProperty(state.tpl)) state.tpl = "grid";
@@ -1573,7 +1575,7 @@ try {
   penOnlyAuto = pref.penOnly == null;
 } catch {}
 if (state.penOnly == null) state.penOnly = false; // bis ein Stift erkannt wird, schreibt auch der Finger
-const savePrefs = () => { try { const o = {}; for (const k of PREF_KEYS) o[k] = state[k]; o.penOnly = penOnlyAuto ? null : state.penOnly; localStorage.setItem("karo:prefs", JSON.stringify(o)); } catch {} };
+const savePrefs = () => { try { const o = {}; for (const k of PREF_KEYS) o[k] = state[k]; if (o.measureMode === "cal") o.measureMode = "d"; o.penOnly = penOnlyAuto ? null : state.penOnly; localStorage.setItem("karo:prefs", JSON.stringify(o)); } catch {} };
 const fmtMM = (w) => (w * MM).toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + " mm";
 
 /* ================= Lokale Ablage (IndexedDB) – die App arbeitet immer zuerst auf dem Gerät ================= */
@@ -1906,9 +1908,9 @@ const Sync = {
     } finally {
       this.running = false; this.prog = ""; this.refreshUi(); Ocr.soon(6000);
       if (this.changed) { this.changed = false; renderLibSoon(); }
-      if (this.again) { this.again = false; this.waitOpen = false; this.soon(1500); }
-      else if (this.waitOpen) { this.waitOpen = false; this.soon(4000); } // geöffnete Notiz war in Bearbeitung: gleich nochmal
-      else if (this.err) this.soon(30000);
+      if (this.waitOpen) { this.waitOpen = false; this.again = false; this.waitN = Math.min((this.waitN || 0) + 1, 5); this.soon(Math.min(60000, 2000 * 2 ** this.waitN)); } // geöffnete Notiz in Bearbeitung: 4 s, 8 s … höchstens 60 s
+      else if (this.again) { this.again = false; this.waitN = 0; this.soon(1500); }
+      else { this.waitN = 0; if (this.err) this.soon(30000); }
     }
   },
   noteSpace(rec) { return spaceOfFolder(rec.folder || ""); },
@@ -2248,7 +2250,7 @@ function merge3(local, remote, base) {
   return { ...remote, au, cust: !!newer.cust, by: newer.by || "", trashed: newer.trashed || 0, title: newer.title, folder: newer.folder, pinned: newer.pinned, updated: Math.max(local.updated || 0, remote.updated || 0), pages, ...(local.gone ? { gone: local.gone } : {}) };
 }
 // Läuft in der geöffneten Notiz gerade eine Eingabe? Dann warten Änderungen aus Drive bis danach.
-const openBusy = (nid) => !!state.note && state.note.id === nid && state.view === "edit" && (!!E.busy?.() || !!textEd || !!MMS.drag);
+const openBusy = (nid) => !!state.note && state.note.id === nid && state.view === "edit" && (!!E.busy?.() || !!textEd || !!mmTextEl || !!MMS.drag);
 // Änderungen aus Drive in die geöffnete Notiz übernehmen
 function applyToOpen(rec, savedLocal) {
   const n = state.note; if (!n || n.id !== rec.id) return;
@@ -2274,8 +2276,8 @@ function applyToOpen(rec, savedLocal) {
     Object.assign(pg, { h: p.h || A4H, bg: p.bg || null, tpl: p.tpl || "grid", paper: p.paper || "#fffdf9", sc: p.sc || null, ph: p.ph || 0 });
     return pg;
   });
-  if (Array.isArray(rec.pd)) n.pd = rec.pd;
-  if (Array.isArray(rec.au)) n.au = rec.au;
+  n.pd = Array.isArray(rec.pd) ? rec.pd : []; // fehlt das Feld in Drive, ist die Liste dort leer (z. B. letzte Aufnahme gelöscht)
+  n.au = Array.isArray(rec.au) ? rec.au : [];
   n.cust = !!rec.cust;
   n.title = rec.title; const ti = $("#note-title"); if (ti) ti.textContent = rec.title;
   { const ids = new Set(n.pages.map((p) => p.id)); n.undo = n.undo.filter((o) => ids.has(o.page)); n.redo = n.redo.filter((o) => ids.has(o.page)); } // Verlauf bleibt, außer für entfernte Seiten
@@ -2285,9 +2287,9 @@ function applyToOpen(rec, savedLocal) {
   if (unsaved) markDirtyAll();
   if (rec.chg) { n.fresh = n.fresh || new Set(); for (const p of rec.pages) for (const x of p.items) if (!before.has(x)) n.fresh.add(x); n.freshBy = rec.chg.by; if (n.fresh.size) freshBar(); }
 }
-window.addEventListener("online", () => Sync.soon(500));
+window.addEventListener("online", () => { if (Native) Auth.needsTap = false; Sync.soon(500); }); // Android: stiller Abruf darf es jederzeit neu versuchen
 setInterval(() => { if (Auth.email && document.visibilityState === "visible") Sync.run(); }, 90000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Auth.email) Sync.soon(800); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Auth.email) { if (Native) Auth.needsTap = false; Sync.soon(800); } });
 
 /* ---------- Konto-Anzeige & Begrüßung ---------- */
 function syncBox() {
@@ -2364,7 +2366,11 @@ const FOLDER_ICON = (color, open) => `<svg width="22" height="22" viewBox="0 0 2
 function goFolder(id) { state.pick = null; state.folder = id; libUi.search = ""; libUi.searching = false; libUi.menu = false; if (narrow()) libUi.side = false; if (isFolderId(id)) for (const p of folderPath(id)) expanded.add(p); saveExpanded(); savePrefs(); render(); }
 // Kurz tippen = öffnen. Lange drücken und loslassen = Menü. Lange drücken und ziehen = in einen Ordner verschieben.
 let dragActive = false, pressing = false, pendingRender = false;
-function renderLibSoon() { if (state.view !== "lib") return; if (pressing || dragActive) pendingRender = true; else render(); }
+function renderLibSoon() { // Neuaufbau nach dem Abgleich: Scrollposition behalten
+  if (state.view !== "lib") return; if (pressing || dragActive) { pendingRender = true; return; }
+  const a = $("#libscroll")?.scrollTop || 0, b = $(".sidescroll")?.scrollTop || 0; render();
+  if (a) { const x = $("#libscroll"); if (x) x.scrollTop = a; } if (b) { const x = $(".sidescroll"); if (x) x.scrollTop = b; }
+}
 document.addEventListener("touchmove", (e) => { if (dragActive && e.cancelable) e.preventDefault(); }, { passive: false });
 document.addEventListener("contextmenu", (e) => { if (state.view === "lib" && !(e.target.closest && e.target.closest("input,textarea,select"))) e.preventDefault(); });
 async function moveTo(payload, target) {
@@ -3868,6 +3874,7 @@ function setTool(t) {
   if (state.tool === "text" && t !== "text") commitText();
   if (t !== "measure" && E.area) { E.area = null; areaBar(); }
   if (t !== "measure" && E.msel) { E.msel = null; measureBar(); }
+  if (state.measureMode === "cal") state.measureMode = "d";
   if (t !== "select") clearSel();
   closePops();
   state.tool = t; syncToolbar();
@@ -4230,6 +4237,7 @@ function openPageOverview() {
 }
 function removeCurrentPage() {
   const n = state.note; if (!n || n.pages.length < 2) return;
+  commitText(); clearSel(); if (E.msel) { E.msel = null; measureBar(); } if (E.area) { E.area = null; areaBar(); }
   const i = E.currentPageIndex();
   const [pg] = n.pages.splice(i, 1);
 
@@ -4509,7 +4517,7 @@ const fmtDur = (s) => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floo
 const Rec = {
   mr: null, chunks: [], id: "", t0: 0, acc: 0, startAt: 0, paused: false, ev: [], timer: 0, wake: null, note: null,
   elapsed() { return this.acc + (this.paused || !this.startAt ? 0 : (Date.now() - this.startAt) / 1000); },
-  toggle() { this.mr ? this.stop() : this.start(); },
+  toggle() { if (this.busy) return; this.busy = true; (this.mr ? this.stop() : this.start()).catch(() => {}).finally(() => { this.busy = false; }); }, // Doppeltipp startet/beendet nicht zweimal
   async start() {
     if (!state.note) return;
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast("Aufnahmen werden von diesem Browser nicht unterstützt.", 4000); return; }
@@ -4539,7 +4547,11 @@ const Rec = {
     $("#recbar")?.remove(); $("#t-rec")?.classList.remove("rec");
     const blob = new Blob(this.chunks, { type: mr.mimeType || "audio/webm" }); this.chunks = [];
     const n = this.note; this.note = null; if (!n || !blob.size) return;
-    await LS.putBlob(this.id, blob);
+    try { await LS.putBlob(this.id, blob); }
+    catch { // Gerätespeicher voll o. Ä.: Aufnahme nicht stillschweigend verlieren
+      try { const a = el("a", { href: URL.createObjectURL(blob), download: "Aufnahme " + new Date(this.t0).toLocaleString("de-DE").replace(/[:/]/g, "-") + (/mp4/.test(blob.type) ? ".m4a" : ".webm") }); document.body.append(a); a.click(); a.remove(); } catch {}
+      toast("Aufnahme konnte nicht im Gerätespeicher abgelegt werden (Speicher voll?). Sie wird stattdessen als Datei heruntergeladen.", 10000); return;
+    }
     const rec = { id: this.id, dur, t0: this.t0, mime: blob.type, ev: this.ev };
     n.au = [...(n.au || []), rec];
     if (state.note === n) { placeAudioChip(rec); markDirtyAll(); toast(`Aufnahme gespeichert (${fmtDur(dur)}).` + (Cloud.on() && dur >= 5 ? " Abschrift und Zusammenfassung werden erstellt …" : " Die rote Marke auf der Seite spielt sie ab."), 6000); }
@@ -4562,9 +4574,10 @@ const Rec = {
 const Play = {
   a: null, au: null, url: "",
   async open(au) {
-    this.close();
+    this.close(); const my = this.seq = (this.seq || 0) + 1;
     let blob = await LS.getBlob(au.id);
     if (!blob) { toast("Aufnahme wird geladen …"); blob = await Sync.fetchAudio(au).catch(() => null); hideToast(); }
+    if (my !== this.seq) return; // inzwischen erneut angetippt: nur die letzte Wiedergabe startet
     if (!blob) { toast("Aufnahme ist auf diesem Gerät nicht verfügbar (noch nicht synchronisiert?).", 4500); return; }
     this.url = URL.createObjectURL(blob); this.a = new Audio(this.url); this.au = au;
     this.a.ontimeupdate = () => { this.ui(); E.requestDraw(); }; this.a.onended = () => this.ui(); this.a.onpause = () => this.ui(); this.a.onplay = () => this.ui();
@@ -4817,8 +4830,9 @@ async function openPdAttach() {
       const pi = E.currentPageIndex(), link = appLink(n.id, pi), when = new Date().toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" });
       const esc = (t) => t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
       go.textContent = "Notiz …";
-      await PD.api("/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ deal_id: deal.id,
+      if (go.dataset.note !== String(deal.id)) await PD.api("/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ deal_id: deal.id,
         content: `<b>Notiz aus dem IMH-Notizbuch: ${esc(n.title)}</b> (${when}${Auth.email ? ", " + esc(Auth.email) : ""})<br>${memo.value.trim() ? esc(memo.value.trim()).replace(/\n/g, "<br>") + "<br>" : ""}${withPdf.checked ? "Handschriftliche Notiz als PDF im Reiter „Dateien“.<br>" : ""}<a href="${link}">In der Notizbuch-App öffnen</a>` }) });
+      go.dataset.note = String(deal.id); // bei erneutem Versuch (PDF/Upload gescheitert) die Notiz nicht doppelt anlegen
       if (withPdf.checked) {
         go.textContent = "PDF …";
         const r = await notePdfFile(n.id, () => {}); if (!r) throw { code: "pdf" };
@@ -5306,7 +5320,10 @@ async function recognizeItems(items) {
   throw { code: "no_ocr" };
 }
 async function selectionToText() {
-  const S = E.sel; if (!S) return;
+  const S = E.sel; if (!S || selectionToText.busy) return; selectionToText.busy = true;
+  try { await selectionToText1(S); } finally { selectionToText.busy = false; }
+}
+async function selectionToText1(S) {
   if (!Cloud.on() && Auth.email) { toast("Bitte die Google-Freigabe für die Handschrifterkennung bestätigen …"); try { await Cloud.enable(); } catch (e) { toast("Handschrifterkennung nicht freigegeben: " + Cloud.why(e), 7000); return; } }
   toast("Erkenne Handschrift …");
   let txt = "";
@@ -5314,7 +5331,9 @@ async function selectionToText() {
   catch (e) { toast(e?.code === "no_ocr" ? "Handschrifterkennung braucht eine Anmeldung bei Google (oder eine Internetverbindung)." : "Handschrift nicht erkannt: " + Cloud.why(e), 8000); return; }
   if (!txt) { toast("Keine Schrift erkannt.", 3000); return; }
   hideToast();
-  const b = S.box, strokes = S.items.filter((it) => it.t === 0 || it.t === 2), lines = Math.max(1, txt.split("\n").length);
+  if (E.sel !== S || !state.note?.pages.includes(S.pg)) return; // Auswahl inzwischen geändert
+  const b = S.box, strokes = S.items.filter((it) => it.t === 0), // nur die erkannte Handschrift ersetzen – Textfelder und Plaketten bleiben
+    lines = Math.max(1, txt.split("\n").length);
   const z = clamp((b[3] - b[1]) / lines / 1.4, 12, 60);
   const ni = { t: 2, x: b[0] + 8, y: b[1] + 4, w: Math.max(120, b[2] - b[0]), z, c: strokes.find((x) => x.t === 0)?.c || state.penColor, txt };
   replaceItems(S.pg, strokes, [ni]); selectItems(S.pg, [ni]); E.requestDraw();
@@ -6041,6 +6060,7 @@ function textFrame() {
     el("div", { class: "tfbar" }));
 }
 function commitText() {
+  mmCloseText(true); // auch ein offenes Mindmap-Textfeld übernehmen (Notiz schließen, App-Wechsel, Rückgängig)
   if (!textEd) return;
   const { pg, item, x, y, w, z, c, hw, ta, al } = textEd; const m = readEditor(ta); textEd = null;
   const txt = m.txt.replace(/\s+$/, ""), fm = fmNorm(m.fm, txt.length);
@@ -6138,6 +6158,7 @@ function mmLayout(pg) {
   };
   R.x = 0; R.y = 0;
   const FN = Fo && L.nodes.get(Fo);
+  if (Fo && !FN) MMS.focus = null; // Fokusknoten wurde gelöscht
   if (FN && FN !== R) { // Fokus: nur dieser Ast, als Mitte der Karte
     hide(R); const show = (N) => { N.hidden = false; if (!N.n.f) N.kids.forEach(show); }; show(FN);
     meas(FN); const d = FN.dir = FN.n.sd || (FN.par && FN.par.lv === 0 ? 1 : 1); place(FN, 0, 0, d);
@@ -6319,7 +6340,7 @@ function mmFreeze(pg, id) {
   MMS.freeze = { pg, id, L, tx: N.tx, ty: N.ty, timer: 0 };
   return MMS.freeze;
 }
-function mmSelect(pg, id) { if (MMS.freeze && MMS.freeze.id !== id) mmUnfreeze(); MMS.sel = id ? { pg, id } : null; if (MMS.link && !id) MMS.link = null; mmCloseText(); E.requestDraw(); }
+function mmSelect(pg, id) { if (MMS.freeze && MMS.freeze.id !== id) mmUnfreeze(); MMS.sel = id ? { pg, id } : null; if (MMS.link && !id) MMS.link = null; mmCloseText(true); E.requestDraw(); } // offenen Text übernehmen (Escape verwirft ihn vorher selbst)
 function mmSideFor(L) { const R = L.nodes.get(L.root); let a = 0, b = 0; for (const K of R ? R.kids : []) { if ((K.n.sd || 1) > 0) a += K.sh || K.H; else b += K.sh || K.H; } return a <= b ? 1 : -1; }
 function mmAdd(pg, parentId, opt = {}) {
   mmUnfreeze();
@@ -6339,6 +6360,7 @@ function mmAddSibling(pg, id, before) {
   return mmAdd(pg, N.par.id, { o, sd: N.n.sd });
 }
 function mmDelete(pg, id) {
+  mmCloseText(false);
   if (id === mmLayout(pg).root) { toast("Das zentrale Thema bleibt – seine Schrift lässt sich mit dem Radierer entfernen.", 3500); return; }
   const { nodes, links } = mmItems(pg), gone = new Set([id]);
   let grew = true; while (grew) { grew = false; for (const n of nodes.values()) if (!gone.has(n.id) && gone.has(n.pa)) { gone.add(n.id); grew = true; } }
@@ -6376,7 +6398,7 @@ function mmEraseAt(L, x, y, R) {
 // ---------- Ziehen: ganzer Ast wandert; auf einem anderen Knoten loslassen = umhängen
 function mmDragMove(Lv, x, y) {
   if (!Lv.moved && Math.hypot(x - Lv.x0, y - Lv.y0) < 7) return;
-  if (!Lv.moved) { Lv.moved = true; mmUnfreeze(); if (Lv.node === mmLayout(Lv.pg).root) { Lv.root = true; } }
+  if (!Lv.moved) { Lv.moved = true; mmUnfreeze(); if (Lv.node === mmLayout(Lv.pg).root || (MMS.focus && MMS.focus.id === Lv.node)) { Lv.root = true; } } // Mitte (auch im Fokus) wird nicht umgehängt
   if (Lv.root) return;
   const L = mmLayout(Lv.pg), sub = mmSubtree(L, Lv.node), [px, py] = E.toPage(Lv.pg, x, y);
   let target = null; for (let i = L.list.length - 1; i >= 0; i--) { const N = L.list[i]; if (sub.has(N.id)) continue; const r = mmRect(Lv.pg, N.id); if (r && px >= r[0] && px <= r[2] && py >= r[1] && py <= r[3]) { target = N.id; break; } }
@@ -6385,6 +6407,7 @@ function mmDragMove(Lv, x, y) {
 }
 function mmDragEnd(Lv, e) {
   const D = MMS.drag; MMS.drag = null;
+  if (e.type === "pointercancel") { E.requestDraw(); return; } // abgebrochene Berührung ist kein Tipp
   if (!Lv.moved || Lv.root) { mmTap(Lv.pg, Lv.node, e.pointerType, Lv.x0, Lv.y0); return; }
   if (!D || e.type === "pointercancel") { E.requestDraw(); return; }
   const pg = Lv.pg, L = mmLayout(pg), N = L.nodes.get(D.id); if (!N || !N.par) { E.requestDraw(); return; }
@@ -6500,7 +6523,7 @@ function mmEditText(pg, id, first, touch) {
     e.stopPropagation();
     if (e.key === "Escape") { e.preventDefault(); mmCloseText(false); const L = mmLayout(pg), N = L.nodes.get(id), c = mmItem(pg, id); if (N && N.par && c && !c.tx && !c.ink.length && !N.kids.length && !c.im) mmDelete(pg, id); E.requestDraw(); } // leer verworfen: Knoten wieder weg
     else if (e.key === "Enter" && T.touch) { e.preventDefault(); mmCloseText(true); } // Handy/Tablet: Fertig
-    else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); mmCloseText(true); const nn = e.key === "Tab" ? mmAdd(pg, id) : mmAddSibling(pg, id, e.shiftKey); if (nn) setTimeout(() => mmEditText(pg, nn.id), 0); }
+    else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); mmCloseText(true); const nn = e.key === "Tab" ? mmAdd(pg, id) : mmAddSibling(pg, id, e.shiftKey); if (nn) mmEditText(pg, nn.id); } // sofort öffnen: sonst landen schnell getippte Zeichen im Leeren
   });
   inp.addEventListener("blur", () => setTimeout(() => { if (mmTextEl === T) mmCloseText(true); }, 0));
   mmTextEl = T; stage.append(inp); place(); inp.focus(); if (first == null) inp.select(); else inp.setSelectionRange(inp.value.length, inp.value.length);
@@ -6728,7 +6751,7 @@ async function mmToText(pg, ids) {
     const n = mmItem(pg, id); if (!n || !n.ink.length) continue;
     let t = n.r || ""; if (!t) { try { t = ((await recognizeItems(n.ink)) || "").replace(/\s+/g, " ").trim(); } catch { t = ""; } }
     if (!t) { miss++; continue; }
-    const cur = mmItem(pg, id) || n, nn = { ...cur, tx: ((cur.tx ? cur.tx + " " : "") + t).slice(0, 300), ink: [], u: Date.now() }; delete nn.r;
+    const cur = mmItem(pg, id) || n, nn = { ...cur, tx: ((cur.tx ? cur.tx + " " : "") + t).slice(0, 300), ink: cur.ink.filter((st) => !n.ink.includes(st)), u: Date.now() }; delete nn.r; // inzwischen neu Geschriebenes bleibt
     olds.push(cur); news.push(nn);
   }
   if (news.length) { replaceItems(pg, olds, news); E.requestDraw(); }
@@ -6890,7 +6913,7 @@ E.attach = function (stage) {
   attachInput(stage);
   E.resize();
 };
-E.detach = function () { MMS.sel = null; MMS.focus = null; MMS.freeze = null; MMS.drag = null; MMS.link = null; MMS.barKey = ""; mmTextEl = null; E.liveInk = null; E.placing = null; E.ro?.disconnect(); E.ro = null; cancelAnimationFrame(E.raf); E.raf = 0; E.stage = null; textEd = null; E.sel = null; E.snap = null; E.clearThumbs(); };
+E.detach = function () { E.area = null; E.msel = null; E.selPreviewBox = null; MMS.sel = null; MMS.focus = null; MMS.freeze = null; MMS.drag = null; MMS.link = null; MMS.barKey = ""; mmTextEl = null; E.liveInk = null; E.placing = null; E.ro?.disconnect(); E.ro = null; cancelAnimationFrame(E.raf); E.raf = 0; E.stage = null; textEd = null; E.sel = null; E.snap = null; E.clearThumbs(); };
 E.fitZoom = () => Math.min((E.W - 24) / PW, 1.25);
 E.minZ = () => E.fitZoom() * 0.75; // etwas weiter als Seitenbreite herauszoomen: mehr Überblick
 E.maxZ = () => Math.max(E.fitZoom() * 10, 5);
@@ -7135,7 +7158,7 @@ function attachInput(stage) {
     if (len < 50) return;
     const sl = straightLine(p), sh = sl || recognizeShape(p); if (!sh) return;
     let line = !!sl; if (!line) { const sx = sh[0], sy = sh[1], ex = sh[sh.length - 3], ey = sh[sh.length - 2]; line = Math.hypot(ex - sx, ey - sy) > 20; for (let i = 0; line && i < sh.length; i += 3) if (segDist(sh[i], sh[i + 1], sx, sy, ex, ey) > 0.6) line = false; }
-    L.snapped = true; L.line = line; L.st.p = sh;
+    L.snapped = true; L.line = line; L.st.p = sh; bboxCache.delete(L.st);
     try { navigator.vibrate?.(12); } catch {}
     E.extra = { pg: L.pg, items: [L.st] }; E.requestDraw();
   };
@@ -7144,7 +7167,7 @@ function attachInput(stage) {
     const d = Math.hypot(ex - sx, ey - sy), deg = Math.atan2(ey - sy, ex - sx) * 180 / Math.PI, near = Math.round(deg / 45) * 45;
     if (Math.abs(deg - near) < 7) { const r = near * Math.PI / 180; ex = sx + Math.cos(r) * d; ey = sy + Math.sin(r) * d; }
     const out = [], segs = Math.max(1, Math.ceil(d / 5)); for (let k = 0; k <= segs; k++) { const t = k / segs; out.push(sx + (ex - sx) * t, sy + (ey - sy) * t, q); }
-    L.st.p = out; E.extra = { pg: L.pg, items: [L.st] }; E.requestDraw();
+    L.st.p = out; bboxCache.delete(L.st); E.extra = { pg: L.pg, items: [L.st] }; E.requestDraw();
   };
   // Radierer wandert auf die nächste Seite: dort weiterradieren (je Seite ein Rückgängig-Schritt)
   const eraseMove = (x, y) => {
@@ -7160,7 +7183,7 @@ function attachInput(stage) {
     if (L.kind === "mmdrag") { MMS.drag = null; E.requestDraw(); }
     if (L.kind === "stroke" || L.kind === "lasso" || L.kind === "measure") E.lcHide = true;
     if (L.kind === "stroke") E.liveInk = null;
-    if (L.kind === "erase") finishEraseFor(L);
+    if (L.kind === "erase") { if (L.touch && state.note?.pages.includes(L.pg)) L.pg.items = L.before.slice(); finishEraseFor(L); } // erster Finger einer Zwei-Finger-Geste: nichts radieren
     E.extra = null; E.selPreviewBox = null; if (!textEd) E.hide = null;
     E.snap = null; E.requestDraw();
   };
@@ -7585,6 +7608,7 @@ function attachInput(stage) {
     if (L.snapped) {}
     else if (L.shape) { const sh = recognizeShape(st.p); if (sh) st.p = sh; }
     else if (st.t === 0 && state.penStraight) { const ln = straightLine(st.p); if (ln) st.p = ln; }
+    bboxCache.delete(st); // Rahmen wurde evtl. schon mitten im Strich berechnet (Neuzeichnen während des Schreibens)
     L.pg.items.push(st); Rec.mark(L.pg, st);
     pushOp({ page: L.pg.id, removed: [], added: [st] });
     markDirty(L.pg);
@@ -7672,6 +7696,11 @@ function eraseAtPt(L, x, y, R) {
     const it = pg.items[i], b = bbox(it);
     if (hlOnly && it.t !== 1) continue;
     if (x < b[0] - R || x > b[2] + R || y < b[1] - R || y > b[3] + R) continue;
+    if (it.t === 3) { // Messung/Fläche: nur an den Linien bzw. am Etikett in der Mitte, nicht im ganzen umschließenden Rechteck
+      const p = it.p, m = p.length / 2, tol = R + 6; let near = false, cx = 0, cy = 0;
+      for (let j = 0; j < m; j++) { cx += p[j * 2] / m; cy += p[j * 2 + 1] / m; const k = (j + 1) % m; if ((k || m > 2) && segDist(x, y, p[j * 2], p[j * 2 + 1], p[k * 2], p[k * 2 + 1]) < tol) near = true; }
+      if (!near && Math.hypot(x - cx, y - cy) > tol + 14) continue;
+    }
     if (it.t >= 2) { pg.items.splice(i, 1); hit = true; eraseDirty(L, b); continue; }
     if (area) { const parts = splitStroke(it, x, y, R); if (parts) { pg.items.splice(i, 1, ...parts); hit = true; eraseDirty(L, b); } continue; }
     const p = it.p, rr = R + (it.t === 1 ? it.w / 2 : it.w * 0.6);
@@ -7749,10 +7778,11 @@ window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   else if ((e.ctrlKey || e.metaKey) && k === "y") { e.preventDefault(); redo(); }
+  else if (e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === "SELECT" || document.querySelector(".scrim")) return; // Strg+S usw. und Dialoge: kein Werkzeugwechsel
   else if (k === "p") setTool("pen"); else if (k === "m") setTool("hl"); else if (k === "f") setTool("shape"); else if (k === "s") setTool("select"); else if (k === "delete" || k === "backspace") deleteSelection(); else if (k === "escape") clearSel(); else if (k === "e") setTool("eraser"); else if (k === "t") setTool("text");
 });
 window.addEventListener("beforeunload", (e) => {
-  const n = state.note; if (n && (n.ver !== n.savedVer || n.status === "busy")) { e.preventDefault(); e.returnValue = ""; }
+  const n = state.note; if (Rec.mr || (n && (n.ver !== n.savedVer || n.status === "busy"))) { e.preventDefault(); e.returnValue = ""; } // laufende Aufnahme liegt noch nicht auf dem Gerät
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden" && state.note) { commitText(); clearTimeout(state.note.saveTimer); saveNote(state.note); }
