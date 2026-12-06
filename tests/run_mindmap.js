@@ -108,7 +108,7 @@ const scr = (p, id) => p.evaluate((id) => { const pg = state.note.pages[0], r = 
   const typed = await p.evaluate(() => [...mmItems(state.note.pages[0]).nodes.values()].filter((n) => n.tx).map((n) => n.tx));
   ok('Tippen, Tab, Enter; Escape verwirft leeren Knoten', typed.length === 2 && typed.includes('Finanzierung') && typed.includes('KfW 300 T€') && !(await p.evaluate(() => [...mmItems(state.note.pages[0]).nodes.values()].some((n) => n.pa && !n.tx && !n.ink.length && Date.now() - n.u < 3000))), JSON.stringify(typed));
   const kfw = await p.evaluate(() => [...mmItems(state.note.pages[0]).nodes.values()].find((n) => n.tx === 'KfW 300 T€').id);
-  await p.keyboard.press('Escape'); C = await scr(p, kfw); await p.mouse.dblclick(C.X, C.Y); await p.waitForTimeout(500);
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300); C = await scr(p, kfw); await p.mouse.dblclick(C.X, C.Y); await p.waitForTimeout(500);
   ok('Doppelklick öffnet Texteingabe', await p.locator('.mmtext').count() === 1);
   await p.keyboard.press('Escape');
   // Maus ziehen: Ast auf anderen Knoten

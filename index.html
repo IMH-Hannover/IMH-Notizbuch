@@ -6451,7 +6451,7 @@ function mmHandles() {
   const dir = N.dir || 1;
   out.push(n?.f && N.kids.length ? { k: "unfold", x: dir > 0 ? x1 + g : x0 - g, y: cy, t: "+" + (mmSubtree(L, N.id).size - 1) } : { k: "child", x: dir > 0 ? x1 + g : x0 - g, y: cy });
   out.push({ k: "sibB", x: cx, y: y1 + g }, { k: "sibA", x: cx, y: y0 - g });
-  return out;
+  return out.filter((h) => { const [px, py] = E.toPage(S.pg, h.x, h.y), M = mmNodeAt(S.pg, px, py, 14 / E.z); return !M || M.id === S.id; }); // nicht auf einen Nachbarknoten legen
 }
 function mmHandleAt(x, y) { for (const h of mmHandles()) if (Math.hypot(x - h.x, y - h.y) < 22) return h; return null; }
 function mmHandle(h, ptype) {
@@ -6523,7 +6523,7 @@ function mmEditText(pg, id, first, touch) {
     e.stopPropagation();
     if (e.key === "Escape") { e.preventDefault(); mmCloseText(false); const L = mmLayout(pg), N = L.nodes.get(id), c = mmItem(pg, id); if (N && N.par && c && !c.tx && !c.ink.length && !N.kids.length && !c.im) mmDelete(pg, id); E.requestDraw(); } // leer verworfen: Knoten wieder weg
     else if (e.key === "Enter" && T.touch) { e.preventDefault(); mmCloseText(true); } // Handy/Tablet: Fertig
-    else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); mmCloseText(true); const nn = e.key === "Tab" ? mmAdd(pg, id) : mmAddSibling(pg, id, e.shiftKey); if (nn) setTimeout(() => mmEditText(pg, nn.id), 0); }
+    else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); mmCloseText(true); const nn = e.key === "Tab" ? mmAdd(pg, id) : mmAddSibling(pg, id, e.shiftKey); if (nn) mmEditText(pg, nn.id); }
   });
   inp.addEventListener("blur", () => setTimeout(() => { if (mmTextEl === T) mmCloseText(true); }, 0));
   mmTextEl = T; stage.append(inp); place(); inp.focus(); if (first == null) inp.select(); else inp.setSelectionRange(inp.value.length, inp.value.length);
@@ -6572,12 +6572,12 @@ function mmBarSync() {
   const S = MMS.sel && n.pages.includes(MMS.sel.pg) ? MMS.sel : null, cur = n.pages[E.currentPageIndex()];
   const pg = S ? S.pg : isMM(cur) ? cur : n.pages.find((p) => isMM(p) && p.y < E.oy + E.H / E.z - 80 / E.z && p.y + p.h > E.oy + 80 / E.z); // nur, wenn die Mindmap spürbar im Bild ist
   const node = S ? mmItem(S.pg, S.id) : null;
-  const key = pg ? [pg.id, S?.id || "", node ? encodeCached(node).length : 0, !!MMS.link, stage.clientWidth < 640, MMS.focus?.id || "", MMS.hlTasks].join("|") : "";
+  const key = pg ? [pg.id, S?.id || "", node ? encodeCached(node).length : 0, !!MMS.link, stage.clientWidth < 1300, MMS.focus?.id || "", MMS.hlTasks].join("|") : "";
   if (key === MMS.barKey && (!!pg) === !!stage.querySelector(".mmbar")) return;
   MMS.barKey = key;
   stage.querySelector(".mmbar")?.remove(); stage.classList.toggle("hasmm", !!pg);
   if (!pg) return;
-  const on = !!node, isRoot = on && S.id === mmRootId(pg), narrow = stage.clientWidth < 640;
+  const on = !!node, isRoot = on && S.id === mmRootId(pg), narrow = stage.clientWidth < 1300;
   const b = (ic, label, fn, dis, cls) => el("button", { type: "button", class: "mmb" + (cls ? " " + cls : ""), disabled: !!dis, title: label, "aria-label": label, onclick: (e) => fn(e.currentTarget.closest(".mmmore") ? moreBtn : e.currentTarget) }, el("span", { html: ic }), el("small", { text: label }));
   let moreBtn = null;
   const B = {
