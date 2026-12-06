@@ -25,6 +25,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/pdf" />
                 <data android:mimeType="image/*" />
+                <data android:mimeType="audio/*" />
             </intent-filter>
             <!-- Rueckkehr aus der Google-Anmeldung -->
             <intent-filter>

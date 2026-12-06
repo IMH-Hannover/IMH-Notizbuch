@@ -147,7 +147,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String lastTouch() { return web.lastTouch; }
         /** Hoehe der Bildschirmtastatur in CSS-Pixeln (ab Android 11; sonst verkleinert das System die Ansicht selbst). */
         @JavascriptInterface public int keyboard() { return android.os.Build.VERSION.SDK_INT >= 30 ? Math.round(Math.max(0, lastKb) / getResources().getDisplayMetrics().density) : 0; }
-        @JavascriptInterface public int version() { return 8; }
+        @JavascriptInterface public int version() { return 9; }
 
         // ---- Dateien, die aus einer anderen App an das Notizbuch geteilt wurden (z. B. PDFs aus Samsung Notes) ----
         @JavascriptInterface public String sharedInfo() {
@@ -167,6 +167,42 @@ public class MainActivity extends Activity {
             } catch (Exception e) { return ""; }
         }
         @JavascriptInterface public void sharedClear() { synchronized (incoming) { for (File f : incoming) f.delete(); incoming.clear(); } }
+
+        // ---- Netzwerkabruf ohne Browser-Sperre (CORS), fuer Plaud. Ergebnis kommt asynchron ueber window.__imhHttp ----
+        // Mit Kopfzeilen (Anmeldung) nur an *.plaud.ai; reine Downloads (vorsignierte Links) an jede https-Adresse.
+        @JavascriptInterface public void http(final String id, final String method, final String url, final String headers, final String body, final boolean toFile) {
+            new Thread(() -> {
+                int status = 0; String out = ""; HttpURLConnection c = null;
+                try {
+                    URL u = new URL(url); String host = u.getHost().toLowerCase();
+                    boolean plaud = host.equals("plaud.ai") || host.endsWith(".plaud.ai");
+                    if (!"https".equals(u.getProtocol()) || (!plaud && (!toFile || !"GET".equals(method) || (headers != null && headers.length() > 2)))) throw new SecurityException("host");
+                    c = (HttpURLConnection) u.openConnection(); c.setRequestMethod(method); c.setConnectTimeout(20000); c.setReadTimeout(120000);
+                    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36");
+                    if (headers != null && headers.length() > 2) { JSONObject h = new JSONObject(headers); java.util.Iterator<String> k = h.keys(); while (k.hasNext()) { String n = k.next(); c.setRequestProperty(n, h.getString(n)); } }
+                    if (body != null && !body.isEmpty()) { c.setDoOutput(true); try (OutputStream os = c.getOutputStream()) { os.write(body.getBytes("UTF-8")); } }
+                    status = c.getResponseCode();
+                    InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
+                    if (toFile && status < 400) {
+                        File dir = new File(getCacheDir(), "http"); dir.mkdirs(); File f = new File(dir, id.replaceAll("[^A-Za-z0-9_-]", ""));
+                        long n = 0; try (OutputStream os = new FileOutputStream(f)) { byte[] b = new byte[65536]; int r; while ((r = in.read(b)) > 0) { os.write(b, 0, r); n += r; } }
+                        out = String.valueOf(n);
+                    } else if (in != null) {
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] b = new byte[16384]; int r; while ((r = in.read(b)) > 0) bo.write(b, 0, r); out = bo.toString("UTF-8");
+                    }
+                } catch (Exception e) { status = 0; out = String.valueOf(e.getMessage()); }
+                finally { if (c != null) c.disconnect(); }
+                final String js = "window.__imhHttp&&window.__imhHttp(" + JSONObject.quote(id) + "," + status + "," + JSONObject.quote(out) + ")";
+                runOnUiThread(() -> web.evaluateJavascript(js, null));
+            }).start();
+        }
+        @JavascriptInterface public String httpRead(String id, double offset, int len) {
+            try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(new File(new File(getCacheDir(), "http"), id.replaceAll("[^A-Za-z0-9_-]", "")), "r")) {
+                r.seek((long) offset); byte[] b = new byte[(int) Math.min(len, r.length() - (long) offset)]; r.readFully(b);
+                return Base64.encodeToString(b, Base64.NO_WRAP);
+            } catch (Exception e) { return ""; }
+        }
+        @JavascriptInterface public void httpDone(String id) { new File(new File(getCacheDir(), "http"), id.replaceAll("[^A-Za-z0-9_-]", "")).delete(); }
 
         // ---- Google-Anmeldung: laeuft im Browser-Fenster des Systems, die App erhaelt nur das Ergebnis ----
         // Anmeldung mit einem Google-Konto, das auf dem Geraet eingerichtet ist: Kontoauswahl von Android, kein Browser-Fenster
@@ -347,7 +383,7 @@ public class MainActivity extends Activity {
                     try (android.database.Cursor c = getContentResolver().query(u, new String[] {android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) { if (c != null && c.moveToFirst()) name = c.getString(0); }
                     if (name == null || name.isEmpty()) name = "Datei";
                     String type = getContentResolver().getType(u);
-                    if (!name.contains(".") && type != null) name += "application/pdf".equals(type) ? ".pdf" : type.startsWith("image/") ? "." + type.substring(6).replace("jpeg", "jpg") : "";
+                    if (!name.contains(".") && type != null) name += "application/pdf".equals(type) ? ".pdf" : type.startsWith("image/") ? "." + type.substring(6).replace("jpeg", "jpg") : type.startsWith("audio/") ? "." + type.substring(6).replace("mpeg", "mp3").replace("x-m4a", "m4a").replace("mp4", "m4a") : "";
                     File f = new File(dir, System.nanoTime() + "-" + name.replaceAll("[\\\\/:*?\"<>|]", "-"));
                     try (InputStream is = getContentResolver().openInputStream(u); FileOutputStream os = new FileOutputStream(f)) { byte[] buf = new byte[65536]; int k; while ((k = is.read(buf)) > 0) os.write(buf, 0, k); }
                     synchronized (incoming) { incoming.add(f); } n++;

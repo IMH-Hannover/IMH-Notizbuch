@@ -671,8 +671,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)!
 <input type="file" id="f-camera" class="hiddenfile" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
 <input type="file" id="f-image" class="hiddenfile" accept="image/*" multiple tabindex="-1" aria-hidden="true">
 <input type="file" id="f-pdf" class="hiddenfile" accept="application/pdf,.pdf" tabindex="-1" aria-hidden="true">
-<input type="file" id="f-any" class="hiddenfile" accept="application/pdf,.pdf,image/*" multiple tabindex="-1" aria-hidden="true">
-<input type="file" id="f-any-new" class="hiddenfile" accept="application/pdf,.pdf,image/*" multiple tabindex="-1" aria-hidden="true">
+<input type="file" id="f-any" class="hiddenfile" accept="application/pdf,.pdf,image/*,audio/*,.mp3,.m4a,.wav,.ogg,.opus,.webm,.aac,.flac" multiple tabindex="-1" aria-hidden="true">
+<input type="file" id="f-any-new" class="hiddenfile" accept="application/pdf,.pdf,image/*,audio/*,.mp3,.m4a,.wav,.ogg,.opus,.webm,.aac,.flac" multiple tabindex="-1" aria-hidden="true">
 <input type="file" id="f-pdf-new" class="hiddenfile" accept="application/pdf,.pdf" tabindex="-1" aria-hidden="true">
 
 <script>
@@ -1614,7 +1614,7 @@ function fullText(r) {
 }
 const norm = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss");
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
-const metaOf = (r) => ({ id: r.id, title: r.title, folder: r.folder || "", created: r.created, updated: r.updated, pages: r.pages.map((p) => p.id), dirty: !!r.dirty, deleted: !!r.deleted, pinned: !!r.pinned, au: (r.au || []).length, tk: r.pages.reduce((a, p) => a + (p.items || []).filter((x) => typeof x === "string" && x[0] === "T" && x.includes('"task":') && !x.includes('"done":1')).length, 0), chg: r.chg || null, tr: r.trashed || 0, ft: fullText(r) });
+const metaOf = (r) => ({ id: r.id, title: r.title, folder: r.folder || "", created: r.created, updated: r.updated, pages: r.pages.map((p) => p.id), dirty: !!r.dirty, deleted: !!r.deleted, pinned: !!r.pinned, au: (r.au || []).length, tk: r.pages.reduce((a, p) => a + (p.items || []).filter((x) => typeof x === "string" && x[0] === "T" && x.includes('"task":') && !x.includes('"done":1')).length, 0), chg: r.chg || null, tr: r.trashed || 0, ft: fullText(r), ...((r.au || []).some((a) => a.src) ? { aus: r.au.map((a) => a.src).filter(Boolean) } : {}) });
 
 async function initApp() {
   Lock.boot();
@@ -2058,7 +2058,7 @@ const Sync = {
     const key = "aud:" + ids.root + ":" + au.id; if (await kvGet(key)) return;
     const blob = await LS.getBlob(au.id); if (!blob) return; // liegt auf einem anderen Gerät
     const fk = "audf:" + ids.root; let folder = await kvGet(fk); if (!folder) { folder = await Drive.folder("Aufnahmen", ids.root); await kvPut(fk, folder); }
-    const name = au.id + (String(au.mime).includes("mp4") ? ".m4a" : ".webm");
+    const name = au.id + audioExt(au.mime);
     const f = (await Drive.list(`'${folder}' in parents and name='${name}' and trashed=false`, "id"))[0]
       || await Drive.create({ name, parents: [folder], mimeType: blob.type || "audio/webm", description: "Sprachaufnahme IMH-Notizbuch" }, blob, blob.type || "audio/webm");
     await kvPut(key, f.id);
@@ -2577,7 +2577,8 @@ function renderLib() {
       el("button", { disabled: !state.ready, onclick: () => { libUi.menu = false; openDialog({ kind: "newFolder" }); } }, el("span", { html: ICON.newfolder }), isFolderId(state.folder) ? "Unterordner anlegen" : "Neuer Ordner"),
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); openFormPicker((k, f) => createNote(f.name + " " + new Date().toLocaleDateString("de-DE"), formPages(k))); } }, el("span", { html: ICON.tpl }), "Neue Notiz aus Vorlage …"),
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; state.pick = state.pick || new Set(); render(); } }, el("span", { html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.300 12.300l2.500 2.500 4.900-5.300"/></svg>' }), "Mehrere auswählen"),
-      el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); $("#f-any-new").click(); } }, el("span", { html: ICON.pdf }), "PDF oder Bilder als Notiz …"),
+      el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); $("#f-any-new").click(); } }, el("span", { html: ICON.pdf }), "PDF, Bilder oder Audio als Notiz …"),
+      el("button", { disabled: !state.ready, onclick: () => { libUi.menu = false; render(); openPlaud(); } }, el("span", { html: ICON.mic }), "Plaud-Rekorder verbinden …"),
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); openDriveDialog("lib"); } }, el("span", { html: DRIVE_ICON }), "Aus Google Drive öffnen …"),
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); startFolderImport(); } }, el("span", { html: DRIVE_ICON }), "Drive-Ordner importieren (mit Unterordnern) …"),
       el("button", { onclick: () => { libUi.menu = false; render(); openSecurity(); } }, el("span", { html: LOCK_ICON }), "Sicherheit & App-Sperre …"),
@@ -3365,6 +3366,7 @@ const toast2 = (t) => (state.view === "edit" ? toast(t, 3000) : toastLib(t));
 /* ================= Dateien: Drag & Drop, Zwischenablage, Google Drive ================= */
 const DRIVE_ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M8.5 3.5h7l6 10.5-3.5 6h-12L2.5 14z"/><path d="M8.5 3.5l6 10.5h7M2.5 14h12l-3.5 6"/></svg>';
 const isPdf = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name || "");
+const isAudio = (f) => (f.type || "").startsWith("audio/") || /\.(mp3|m4a|wav|ogg|oga|opus|webm|aac|flac|amr)$/i.test(f.name || "");
 const isImg = (f) => (f.type || "").startsWith("image/") || /\.(jpe?g|png|webp|gif|heic)$/i.test(f.name || "");
 // Neue Notiz speichern, ohne sie zu öffnen (für mehrere Dateien auf einmal)
 async function storeNewNote(title, pages) {
@@ -3559,7 +3561,7 @@ async function nativeIncoming() {
       const parts = [];
       for (let o = 0; o < list[i].size; o += CH) { const b = atob(Native.sharedRead(i, o, CH)); if (!b.length) throw new Error("read"); const u = new Uint8Array(b.length); for (let k = 0; k < b.length; k++) u[k] = b.charCodeAt(k); parts.push(u); }
       const name = list[i].name, pdf = /\.pdf$/i.test(name);
-      files.push(new File(parts, name, { type: pdf ? "application/pdf" : /\.png$/i.test(name) ? "image/png" : /\.(jpe?g)$/i.test(name) ? "image/jpeg" : /\.webp$/i.test(name) ? "image/webp" : "" }));
+      files.push(new File(parts, name, { type: pdf ? "application/pdf" : /\.png$/i.test(name) ? "image/png" : /\.(jpe?g)$/i.test(name) ? "image/jpeg" : /\.webp$/i.test(name) ? "image/webp" : audioMime({ name, type: "" }) || "" }));
     }
     Native.sharedClear();
     if (state.view === "edit") await closeNote();
@@ -3571,9 +3573,15 @@ async function nativeIncoming() {
 if (Native) window.__imhShared = () => nativeIncoming();
 // mode "lib": jede PDF wird eine eigene Notiz, Bilder zusammen eine Notiz · mode "edit": in die offene Notiz einfügen
 async function importAny(files, mode) {
+  const auds = files.filter((f) => isAudio(f) && !isPdf(f) && !isImg(f));
+  if (auds.length) {
+    files = files.filter((f) => !auds.includes(f));
+    for (const f of auds) { try { if (mode === "edit" && state.note) await audioIntoOpen(f); else await audioNote(f, { title: f.name.replace(/\.[^.]+$/, ""), t0: f.lastModified }); } catch (e) { console.warn("Audio-Import", e); (mode === "edit" ? toast : toastLib)("Audiodatei konnte nicht übernommen werden: " + f.name); } }
+    if (!files.length) return;
+  }
   const pdfs = files.filter(isPdf), imgs = files.filter((f) => !isPdf(f) && isImg(f)), other = files.length - pdfs.length - imgs.length;
   const say = mode === "edit" ? (t, ms) => toast(t, ms) : (t) => { state.notice = t; render(); };
-  if (!pdfs.length && !imgs.length) { say("Nur PDF-Dateien und Bilder können eingefügt werden.", 4000); if (mode !== "edit") setTimeout(() => { state.notice = ""; render(); }, 4000); return; }
+  if (!pdfs.length && !imgs.length) { say("Nur PDF-Dateien, Bilder und Audiodateien können eingefügt werden.", 4000); if (mode !== "edit") setTimeout(() => { state.notice = ""; render(); }, 4000); return; }
   if (mode === "edit" && state.note) {
     for (const f of pdfs) await importFiles([f], "pdf");
     if (imgs.length) await importFiles(imgs, "img");
@@ -4624,6 +4632,7 @@ function openAudioList() {
   }
   sheet.append(el("div", { class: "row" },
     el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }),
+    el("button", { type: "button", class: "btn ghost", text: "Audiodatei importieren", onclick: () => { scrim.remove(); const f = el("input", { type: "file", accept: "audio/*,.mp3,.m4a,.wav,.ogg,.opus,.webm,.aac,.flac" }); f.onchange = () => { if (f.files[0]) audioIntoOpen(f.files[0]).catch(() => toast("Audiodatei konnte nicht übernommen werden.", 4000)); }; f.click(); } }),
     Rec.mr ? null : el("button", { type: "button", class: "btn primary", text: "Neue Aufnahme", onclick: () => { scrim.remove(); Rec.start(); } })));
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
   document.body.append(scrim);
@@ -5558,6 +5567,7 @@ const Transcribe = {
       await this.store(noteId, au.id, { segs, sum, at: Date.now(), m: model });
       this.busy.delete(au.id);
       if (sum && PD.token) pdSendSummaries(noteId, au.id).then((k) => { if (k && state.note?.id === noteId) toast("Zusammenfassung an Pipedrive-Deal übergeben ✓", 3500); }).catch(() => {});
+      setTimeout(() => audioNoteFill(noteId, au.id).catch(() => {}), 300);
       if (state.note?.id === noteId) { toast(segs.length ? "Abschrift fertig ✓" : "In der Aufnahme wurde nichts Gesprochenes erkannt.", 4000); if ($(".scrim .aulist")) { $(".scrim .aulist").closest(".scrim").remove(); openAudioList(); } }
     } catch (e) {
       this.busy.delete(au.id);
@@ -5660,6 +5670,235 @@ function openCloudSheet() {
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
   document.body.append(scrim); draw();
 }
+
+/* ================= Audiodateien importieren & Plaud-Rekorder ================= */
+const AUDIO_EXT = { mp3: "audio/mpeg", m4a: "audio/mp4", mp4: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", webm: "audio/webm", flac: "audio/flac", amr: "audio/amr" };
+function audioMime(f) {
+  const t = String(f.type || "").split(";")[0].toLowerCase();
+  if (t.startsWith("audio/") || t === "video/webm" || t === "video/mp4") return t.replace("video/", "audio/").replace("audio/x-m4a", "audio/mp4").replace("audio/mp3", "audio/mpeg").replace("audio/x-wav", "audio/wav");
+  const m = /\.([a-z0-9]+)$/i.exec(f.name || ""); return m ? AUDIO_EXT[m[1].toLowerCase()] || "" : "";
+}
+const audioExt = (mime) => { const m = String(mime || ""); return m.includes("mpeg") ? ".mp3" : m.includes("mp4") || m.includes("aac") ? ".m4a" : m.includes("wav") ? ".wav" : m.includes("ogg") ? ".ogg" : m.includes("flac") ? ".flac" : ".webm"; };
+// Dateityp an den ersten Bytes erkennen (Plaud-Links verraten ihn nicht immer)
+function sniffAudio(u) {
+  const s = (i, n) => String.fromCharCode(...u.subarray(i, i + n));
+  if (s(0, 3) === "ID3" || (u[0] === 0xff && (u[1] & 0xe0) === 0xe0 && (u[1] & 0x06))) return "audio/mpeg";
+  if (s(0, 4) === "OggS") return "audio/ogg";
+  if (s(0, 4) === "RIFF") return "audio/wav";
+  if (s(4, 4) === "ftyp") return "audio/mp4";
+  if (s(0, 4) === "fLaC") return "audio/flac";
+  if (u[0] === 0x1a && u[1] === 0x45 && u[2] === 0xdf && u[3] === 0xa3) return "audio/webm";
+  if (u[0] === 0xff && (u[1] & 0xf6) === 0xf0) return "audio/aac";
+  return "";
+}
+const audioDur = (blob) => new Promise((res) => {
+  const u = URL.createObjectURL(blob), a = new Audio(); let done = false;
+  const fin = (d) => { if (done) return; done = true; URL.revokeObjectURL(u); res(isFinite(d) && d > 0 ? Math.round(d) : 0); };
+  a.preload = "metadata"; a.onloadedmetadata = () => fin(a.duration); a.onerror = () => fin(0); setTimeout(() => fin(0), 15000); a.src = u;
+});
+async function prepAudio(file, o = {}) {
+  let mime = audioMime(file);
+  if (!mime || mime === "application/octet-stream") mime = sniffAudio(new Uint8Array(await file.slice(0, 16).arrayBuffer())) || "audio/mpeg";
+  const blob = file.type === mime ? file : new Blob([file], { type: mime });
+  const au = { id: "au" + uid(), dur: o.dur || await audioDur(blob), t0: o.t0 || Date.now(), mime, ev: [], ...(o.src ? { src: o.src } : {}) };
+  await LS.putBlob(au.id, blob);
+  return au;
+}
+const autoTranscribe = (noteId, au) => { if (Cloud.on() && navigator.onLine !== false && (au.dur === 0 || au.dur >= 5)) setTimeout(() => Transcribe.run(noteId, au), 1500); };
+// Audiodatei in die geöffnete Notiz: Marke auf der aktuellen Seite, danach Abschrift
+async function audioIntoOpen(file) {
+  const n = state.note; if (!n) return;
+  const au = await prepAudio(file, { t0: file.lastModified });
+  if (state.note !== n) return;
+  n.au = [...(n.au || []), au]; placeAudioChip(au); markDirtyAll();
+  toast(`Audiodatei übernommen (${fmtDur(au.dur)}).` + (Cloud.on() ? " Abschrift und Zusammenfassung werden erstellt …" : ""), 5000);
+  autoTranscribe(n.id, au);
+}
+// Audiodatei als eigene Notiz: Seite mit Abspiel-Marke; nach der Abschrift kommen Titel und Zusammenfassung automatisch dazu
+async function audioNote(file, o = {}) {
+  const au = await prepAudio(file, o);
+  const id = uid(), pid = uid(), now = Date.now(), d = new Date(au.t0);
+  const chip = { t: 2, x: 70, y: 60, w: 420, z: 16, c: "#b23a1e", hw: false, au: au.id, txt: `Aufnahme ${d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })} ${d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} · ${fmtDur(au.dur)}` };
+  const rec = { id, title: String(o.title || "").trim().slice(0, 120) || "Aufnahme " + fmtDate(au.t0), folder: o.folder !== undefined ? o.folder : isFolderId(state.folder) ? state.folder : "",
+    created: now, updated: now, pinned: false, dirty: true, deleted: false, by: Auth.email || "", au: [au], ...(o.autoTitle ? { autoT: 1 } : {}),
+    pages: [{ ...pageMetaOf(newPage({ id: pid, tpl: "lines" })), id: pid, items: [encodeItem(chip)] }] };
+  await Store.put("notes", id, rec); const m = metaOf(rec); await Store.put("meta", id, m); state.notes.set(id, m);
+  Sync.soon(2000); renderLibSoon();
+  autoTranscribe(id, au);
+  return id;
+}
+// nach der Abschrift: Zusammenfassung auf die Seite schreiben (nur bei importierten Notizen, die noch nicht geöffnet sind)
+async function audioNoteFill(noteId, auId) {
+  if (state.note?.id === noteId) return;
+  const rec = await Store.get("notes", noteId).catch(() => null); if (!rec || !rec.pages?.length) return;
+  const a = (rec.au || []).find((x) => x.id === auId); if (!a?.tr?.sum || rec.pages.length !== 1 || rec.au.length !== 1) return;
+  const items = rec.pages[0].items || []; if (items.length !== 1) return; // schon bearbeitet → nichts anfassen
+  items.push(encodeItem({ t: 2, x: 70, y: 115, w: PW - 140, z: 17, c: "#1f2a37", hw: false, txt: trSummaryText(a) }));
+  if (rec.autoT && a.tr.sum.titel) rec.title = String(a.tr.sum.titel).slice(0, 120);
+  delete rec.autoT; rec.updated = Date.now(); rec.dirty = true;
+  await Store.put("notes", noteId, rec); const m = metaOf(rec); await Store.put("meta", noteId, m); state.notes.set(noteId, m);
+  Sync.soon(2000); renderLibSoon();
+}
+
+// Netzwerkabruf über die Android-Hülle (der Browser darf Plaud nicht direkt ansprechen)
+const NHttp = {
+  n: 0, wait: new Map(),
+  on: () => !!(Native && Native.http && Native.version() >= 9),
+  call(method, url, headers, body, toFile) {
+    return new Promise((res, rej) => {
+      const id = "h" + Date.now().toString(36) + (++this.n);
+      const t = setTimeout(() => { this.wait.delete(id); rej({ code: "timeout" }); }, toFile ? 900000 : 60000);
+      this.wait.set(id, (status, out) => { clearTimeout(t); res({ id, status, out }); });
+      Native.http(id, method, url, headers ? JSON.stringify(headers) : "", body || "", !!toFile);
+    });
+  },
+  file(id, size) {
+    const parts = [], CH = 600000;
+    try {
+      for (let o = 0; o < size; o += CH) { const b = atob(Native.httpRead(id, o, CH)); if (!b.length) throw { code: "read" }; const u = new Uint8Array(b.length); for (let k = 0; k < b.length; k++) u[k] = b.charCodeAt(k); parts.push(u); }
+    } finally { Native.httpDone(id); }
+    return new Blob(parts, { type: (parts[0] && sniffAudio(parts[0])) || "audio/mpeg" });
+  },
+};
+if (Native) window.__imhHttp = (id, status, out) => { const f = NHttp.wait.get(id); if (f) { NHttp.wait.delete(id); f(status, out); } };
+
+// Plaud (inoffizielle Schnittstelle der Plaud-Web-App): Anmeldung per E-Mail-Code, neue Aufnahmen werden automatisch zu Notizen
+const Plaud = {
+  busy: false,
+  get cfg() { try { return JSON.parse(localStorage.getItem("imh:plaud") || "null"); } catch { return null; } },
+  save(c) { try { c ? localStorage.setItem("imh:plaud", JSON.stringify(c)) : localStorage.removeItem("imh:plaud"); } catch {} },
+  on() { return NHttp.on() && !!this.cfg?.ut; },
+  base: (x) => (/^https?:\/\//.test(x) ? x : "https://" + x).replace(/\/+$/, ""),
+  async req(api, method, path, token, body) {
+    const url = api + path + (path.includes("?") ? "&" : "?") + "r=" + Math.random().toString(36).slice(2);
+    const r = await NHttp.call(method, url, { "Content-Type": "application/json", Accept: "application/json", "app-platform": "web", "edit-from": "web", ...(token ? { Authorization: "Bearer " + token } : {}) }, body === undefined ? "" : JSON.stringify(body));
+    if (r.status === 0) throw { code: navigator.onLine === false ? "offline" : "net", detail: r.out };
+    if (r.status === 401) throw { code: "plaudtoken" };
+    let j = null; try { j = JSON.parse(r.out); } catch {}
+    if (!j || r.status >= 400) throw { code: "http" + r.status, detail: j?.msg || "" };
+    return j;
+  },
+  async sendCode(email) {
+    let api = "https://api.plaud.ai";
+    for (let i = 0; i < 4; i++) {
+      const j = await this.req(api, "POST", "/auth/otp-send-code", "", { username: email });
+      if (j.status === -302 && j.data?.domains?.api) { api = this.base(j.data.domains.api); continue; }
+      if (j.status === 0 && j.token) return { api, otp: j.token };
+      throw { code: "plaud", detail: j.msg || "" };
+    }
+    throw { code: "plaud", detail: "Region nicht ermittelbar" };
+  },
+  async verify(api, otp, code) {
+    const j = await this.req(api, "POST", "/auth/otp-login", "", { code, token: otp });
+    const t = j.access_token || j.data?.access_token; if (!t) throw { code: "plaud", detail: j.msg || "Code nicht angenommen" };
+    return t;
+  },
+  // Aufnahmen verlangen in der EU einen Arbeitsbereichs-Token (24 h), der aus dem Benutzer-Token entsteht
+  async wt() {
+    const c = this.cfg; if (c.wt && c.wtExp > Date.now() + 60000) return c.wt;
+    try {
+      let ws = c.ws;
+      if (!ws) { const j = await this.req(c.api, "GET", "/team-app/workspaces/list?need_personal_workspace=true", c.ut); const l = j.data?.workspaces || []; ws = (l.find((w) => String(w.workspace_type) === "0") || l[0])?.workspace_id; }
+      if (ws) {
+        const j = await this.req(c.api, "POST", "/user-app/auth/workspace/token/" + encodeURIComponent(ws), c.ut, {});
+        if (j.status === 0 && j.data?.workspace_token) { this.save({ ...this.cfg, ws, wt: j.data.workspace_token, wtExp: Date.now() + 23 * 3600e3 }); return j.data.workspace_token; }
+        this.save({ ...this.cfg, ws: "" });
+      }
+    } catch (e) { if (e.code === "plaudtoken") throw e; this.save({ ...this.cfg, ws: "" }); }
+    return c.ut;
+  },
+  async list() {
+    const t = await this.wt(), c = this.cfg;
+    const j = await this.req(c.api, "GET", "/file/simple/web?skip=0&limit=50&is_trash=0&sort_by=start_time&is_desc=true", t);
+    if (j.status !== undefined && j.status !== 0) throw { code: "plaud", detail: j.msg || "" };
+    return j.data_file_list || j.data?.data_file_list || [];
+  },
+  async audio(id) {
+    const t = await this.wt(), c = this.cfg;
+    const j = await this.req(c.api, "GET", "/file/temp-url/" + encodeURIComponent(id) + "?is_opus=0", t);
+    const url = j.temp_url || j.data?.temp_url; if (!url) throw { code: "plaud", detail: "kein Download-Link" };
+    const r = await NHttp.call("GET", url, null, "", true);
+    if (r.status !== 200 || !(+r.out > 0)) throw { code: "dl" + r.status };
+    return NHttp.file(r.id, +r.out);
+  },
+  async sync(manual) {
+    if (this.busy || !this.on() || !Auth.email || !state.ready || navigator.onLine === false) return 0;
+    this.busy = true; let n = 0;
+    try {
+      const have = new Set(); for (const m of state.notes.values()) for (const s of m.aus || []) have.add(s);
+      const list = await this.list(), since = this.cfg.since || 0;
+      for (const f of list.slice().reverse()) {
+        const id = String(f.id || ""), st = +f.start_time || 0, t0 = st && st < 1e12 ? st * 1000 : st, dur = Math.round((+f.duration || 0) / 1000);
+        if (!id || !dur || (t0 && t0 < since) || f.is_trash) continue;
+        if (have.has("plaud:" + id) || await kvGet("plaud:" + id)) continue;
+        const blob = await this.audio(id);
+        const name = String(f.filename || "").trim(), plain = !name || /^\d{4}-\d\d-\d\d[ _T]\d\d[:\-.]\d\d/.test(name);
+        await audioNote(blob, { title: plain ? "" : name, t0: t0 || Date.now(), dur, src: "plaud:" + id, autoTitle: plain });
+        await kvPut("plaud:" + id, 1); n++;
+      }
+      this.save({ ...this.cfg, last: Date.now(), err: "" });
+      if (n) toastLib(`${n} Plaud-Aufnahme${n > 1 ? "n" : ""} übernommen` + (Cloud.on() ? " – Abschrift und Zusammenfassung laufen." : " – für Abschrift „Handschrift & Abschrift“ einschalten."));
+      else if (manual) toastLib("Plaud: keine neuen Aufnahmen.");
+    } catch (e) {
+      const msg = plaudErr(e); this.save({ ...this.cfg, err: msg, wt: e.code === "plaudtoken" ? "" : this.cfg?.wt });
+      if (manual || e.code === "plaudtoken") toastLib("Plaud: " + msg);
+      console.warn("Plaud", e);
+    }
+    this.busy = false;
+    return n;
+  },
+};
+function plaudErr(e) { return e?.code === "plaudtoken" ? "Anmeldung abgelaufen – bitte im Menü „Plaud-Rekorder verbinden“ neu anmelden." : e?.code === "offline" ? "Keine Internetverbindung." : e?.code === "net" || e?.code === "timeout" ? "Plaud nicht erreichbar." : "Fehler (" + (e?.code || "?") + (e?.detail ? ": " + e.detail : "") + ")."; }
+function openPlaud() {
+  const c = Plaud.cfg, sheet = el("form", { class: "sheet" }, el("h2", { text: "Plaud-Rekorder" }));
+  const scrim = el("div", { class: "scrim" }, sheet), close = () => scrim.remove();
+  const err = el("p", { class: "phint", style: "color:var(--danger)", hidden: true }), fail = (e) => { err.hidden = false; err.textContent = typeof e === "string" ? e : plaudErr(e); };
+  if (!NHttp.on()) {
+    sheet.append(el("p", { class: "phint", text: "Neue Aufnahmen vom Plaud-Rekorder holt die Android-App des Notizbuchs automatisch ab. Dafür wird die neueste Version der App gebraucht (einmal installieren, danach aktualisiert sich der Inhalt selbst)." }),
+      el("p", { class: "phint", text: "Auf jedem Gerät geht außerdem: in der Plaud-App die Aufnahme teilen bzw. als Audiodatei exportieren und hier über „PDF, Bilder oder Audio als Notiz“ oder per Ziehen ins Fenster übernehmen." }),
+      el("div", { class: "row" }, el("a", { class: "btn", href: "https://github.com/IMH-Hannover/IMH-Notizbuch/releases/tag/android-app", target: "_blank", rel: "noopener", text: "Android-App laden" }), el("button", { type: "button", class: "btn primary", text: "OK", onclick: close })));
+    document.body.append(scrim); return;
+  }
+  if (c?.ut) {
+    sheet.append(el("p", { class: "phint", text: `Verbunden mit ${c.email || "Plaud"}. Neue Aufnahmen werden automatisch zu Notizen, sobald die App offen ist (alle 5 Minuten und beim Öffnen), mit Abschrift und Zusammenfassung über Google.` }),
+      el("p", { class: "phint", text: c.last ? "Zuletzt geprüft: " + fmtDate(c.last) + (c.err ? " – " + c.err : " ✓") : "Noch nicht geprüft." }),
+      el("div", { class: "row split" }, el("button", { type: "button", class: "btn ghost", text: "Trennen", onclick: () => { Plaud.save(null); close(); toast("Plaud getrennt.", 2500); } }),
+        el("span", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: close }),
+          el("button", { type: "button", class: "btn primary", text: "Jetzt prüfen", onclick: () => { close(); Plaud.sync(true); } }))));
+    document.body.append(scrim); return;
+  }
+  const mail = el("input", { type: "email", placeholder: "E-Mail-Adresse des Plaud-Kontos", autocomplete: "email" });
+  const code = el("input", { type: "text", inputmode: "numeric", placeholder: "Code aus der E-Mail", autocomplete: "one-time-code" });
+  const back = el("input", { type: "checkbox" });
+  const codeRow = el("label", { hidden: true }, "Code", code);
+  const ok = el("button", { class: "btn primary", text: "Code anfordern" });
+  let step = null;
+  sheet.onsubmit = async (e) => {
+    e.preventDefault(); err.hidden = true; ok.disabled = true;
+    try {
+      if (!step) {
+        const v = mail.value.trim(); if (!v) { mail.focus(); return; }
+        step = await Plaud.sendCode(v); codeRow.hidden = false; ok.textContent = "Verbinden"; setTimeout(() => code.focus(), 50);
+      } else {
+        const ut = await Plaud.verify(step.api, step.otp, code.value.trim());
+        const d = new Date(); d.setHours(0, 0, 0, 0);
+        Plaud.save({ api: step.api, ut, email: mail.value.trim(), since: back.checked ? d.getTime() - 14 * 864e5 : d.getTime() });
+        close(); toast("Plaud verbunden ✓ – neue Aufnahmen werden automatisch übernommen.", 4000);
+        if (!Cloud.on()) Cloud.enable().catch(() => {});
+        Plaud.sync(true);
+      }
+    } catch (e2) { fail(e2); } finally { ok.disabled = false; }
+  };
+  sheet.append(el("p", { class: "phint", text: "Einmalig pro Gerät: Plaud schickt einen Code an die E-Mail-Adresse des Plaud-Kontos. Danach werden neue Aufnahmen automatisch zu Notizen im aktuellen Ordner, mit Abschrift und Zusammenfassung über Google statt über Plaud – ein Plaud-Abo ist nicht nötig. Die Plaud-App auf dem Handy lädt die Aufnahmen vom Rekorder in die Plaud-Cloud." }),
+    el("p", { class: "phint", text: "Wichtig: Das Plaud-Konto muss mit E-Mail-Adresse angelegt sein. Bei Anmeldung „mit Google“ findet der Code-Weg die Aufnahmen nicht." }),
+    el("label", {}, "E-Mail", mail), codeRow,
+    el("label", { class: "mnrow" }, back, el("span", { text: "Auch Aufnahmen der letzten 14 Tage übernehmen" })), err,
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: close }), ok));
+  document.body.append(scrim); setTimeout(() => mail.focus(), 50);
+}
+setTimeout(() => Plaud.sync(), 20000);
+setInterval(() => { if (document.visibilityState === "visible") Plaud.sync(); }, 300000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") setTimeout(() => Plaud.sync(), 4000); });
 
 /* ================= Rückgängig ================= */
 // op = {page, removed:[{idx,item}], added:[item]}
