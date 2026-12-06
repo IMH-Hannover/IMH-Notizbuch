@@ -7135,6 +7135,12 @@ function attachInput(stage) {
     const out = [], segs = Math.max(1, Math.ceil(d / 5)); for (let k = 0; k <= segs; k++) { const t = k / segs; out.push(sx + (ex - sx) * t, sy + (ey - sy) * t, q); }
     L.st.p = out; E.extra = { pg: L.pg, items: [L.st] }; E.requestDraw();
   };
+  // Radierer wandert auf die nächste Seite: dort weiterradieren (je Seite ein Rückgängig-Schritt)
+  const eraseMove = (x, y) => {
+    const h = E.hit(x, y);
+    if (h && h.pg !== live.pg) { const L = live; finishEraseFor(L); live = { ...L, pg: h.pg, before: h.pg.items.slice(), dirty: null, draf: 0, lx: undefined, ly: undefined }; }
+    const q = E.toPage(live.pg, x, y); eraseAt(live, q[0], q[1]); return q;
+  };
   const startPan = (id, x, y) => { G = { type: "pan", id, x, y, t: performance.now(), t0: performance.now(), sx: x, sy: y, moved: false }; vel = { x: 0, y: 0 }; E.holdStart(); };
   const abortLive = () => {
     if (!live) return;
@@ -7267,7 +7273,7 @@ function attachInput(stage) {
       else if (pressing && (!live || live.hoverErase)) {
         const [x, y] = pos(e), h = E.hit(x, y);
         if (!live && h) { live = { kind: "erase", id: e.pointerId, pg: h.pg, before: h.pg.items.slice(), touch: false, bb: 0, hoverErase: true }; barrel.down = true; barrel.contact = true; clearTimeout(barrel.tog); penBusyUntil = Infinity; }
-        if (live) { const [px, py] = E.toPage(live.pg, x, y); eraseAt(live, px, py); eraseCursor(live.pg, px, py); return; }
+        if (live) { const [px, py] = eraseMove(x, y); eraseCursor(live.pg, px, py); return; }
       }
       if (state.penOnly && touches.size && GS && performance.now() - GS.t < 700) palmCancel(true); // Hand lag zuerst auf, Stift kommt nach
       const pressed = Native ? barrel.down : !!(e.buttons & 35); // Seitentaste: je nach Gerät als 1, 2 oder 32 gemeldet – ohne Kontakt ist jede davon die Taste
@@ -7345,7 +7351,7 @@ function attachInput(stage) {
     if (live.kind === "erase" && live.bb && !(e.buttons & 34)) { const L = live; live = null; finishEraseFor(L); return; } // Taste losgelassen: Radieren endet
     if (live.kind === "mmdrag") { const [x, y] = pos(e); mmDragMove(live, x, y); return; }
     if (live.mm && !live.mmMoved) { const [x, y] = pos(e); if (Math.hypot(x - live.x0, y - live.y0) > 5) { live.mmMoved = true; clearTimeout(live.mmHold); } }
-    if (live.kind === "erase") { let px = 0, py = 0; for (const ev of list) { const [x, y] = pos(ev); [px, py] = E.toPage(pg, x, y); eraseAt(live, px, py); } eraseCursor(pg, px, py); return; }
+    if (live.kind === "erase") { let px = 0, py = 0; for (const ev of list) { const [x, y] = pos(ev); [px, py] = eraseMove(x, y); } eraseCursor(live.pg, px, py); return; }
     if (live.kind === "ruler") {
       const [x, y] = pos(e), R = E.ruler, r0 = live.r0;
       if (live.mode === "move") { R.cx = r0.cx + (x - live.x0) / E.z; R.cy = r0.cy + (y - live.y0) / E.z; }
@@ -7640,8 +7646,14 @@ function splitStroke(it, x, y, R) {
   if (!cut) return null;
   return runs.filter((r) => r.length >= 2).map((r) => ({ ...it, p: r.flat() }));
 }
+// Zwischen zwei Stiftpunkten lückenlos radieren: bei schnellen Bewegungen liegen die Punkte weiter auseinander als der Radierer breit ist
 function eraseAt(L, x, y) {
-  const pg = L.pg, R = eraserRadius(), area = state.eraserMode === "area", hlOnly = state.eraserHlOnly;
+  const R = eraserRadius(), lx = L.lx, ly = L.ly; L.lx = x; L.ly = y;
+  if (lx !== undefined) { const d = Math.hypot(x - lx, y - ly), st = Math.max(1, R * 0.7); if (d > st && d < 2000) { const k = Math.ceil(d / st); for (let m = 1; m < k; m++) eraseAtPt(L, lx + (x - lx) * m / k, ly + (y - ly) * m / k, R); } }
+  eraseAtPt(L, x, y, R);
+}
+function eraseAtPt(L, x, y, R) {
+  const pg = L.pg, area = state.eraserMode === "area", hlOnly = state.eraserHlOnly;
   let hit = false;
   if (isMM(pg) && !hlOnly && mmEraseAt(L, x, y, R)) E.requestDraw();
   for (let i = pg.items.length - 1; i >= 0; i--) {
@@ -7664,6 +7676,7 @@ function eraseFlush(L) {
   if (L.draf) { cancelAnimationFrame(L.draf); L.draf = 0; }
   const r = L.dirty; L.dirty = null; if (!r) return;
   if (!E.stage || E.raf || E.snap || !state.note || !state.note.pages.includes(L.pg)) { E.requestDraw(); return; } // ein volles Neuzeichnen steht ohnehin an
+  if (E.ruler || E.sel || E.msel || E.area || MMS.sel || Play.au || state.note.fresh?.size) { E.requestDraw(); return; } // Einblendungen (Lineal, Auswahl …) würde der Teilbereich übermalen
   paintRegion(L.pg, r);
 }
 function paintRegion(pg, r) {
