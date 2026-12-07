@@ -26,6 +26,6 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v2
       - run: >-
           gcloud run deploy notizbuch-connector --source connector --project imh-notizbuch --region europe-west3
-          --service-account notizbuch-connector@imh-notizbuch.iam.gserviceaccount.com --allow-unauthenticated
+          --service-account notizbuch-connector@imh-notizbuch.iam.gserviceaccount.com --no-invoker-iam-check
           --build-service-account projects/imh-notizbuch/serviceAccounts/notizbuch-deploy@imh-notizbuch.iam.gserviceaccount.com
           --memory 512Mi --cpu 1 --max-instances 3 --concurrency 20 --timeout 120 --quiet
