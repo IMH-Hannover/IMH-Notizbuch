@@ -5922,20 +5922,21 @@ const Plaud = {
   base: (x) => (/^https?:\/\//.test(x) ? x : "https://" + x).replace(/\/+$/, ""),
   async req(api, method, path, token, body) {
     const auth = path.startsWith("/auth/"); // Anmeldung genau wie die Plaud-Web-App, ohne Zusätze
-    const url = auth ? api + path : api + path + (path.includes("?") ? "&" : "?") + "r=" + Math.random().toString(36).slice(2);
-    const r = await NHttp.call(method, url, { "Content-Type": "application/json", ...(auth ? {} : { Accept: "application/json", "app-platform": "web", "edit-from": "web" }), ...(token ? { Authorization: "Bearer " + token } : {}) }, body === undefined ? "" : JSON.stringify(body));
+    const url = !path.startsWith("/file/") ? api + path : api + path + (path.includes("?") ? "&" : "?") + "r=" + Math.random().toString(36).slice(2);
+    const r = await NHttp.call(method, url, { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...(auth ? {} : { Accept: "application/json", "app-platform": "web", "edit-from": "web" }), ...(token ? { Authorization: "Bearer " + token } : {}) }, body === undefined ? "" : JSON.stringify(body));
     if (r.status === 0) throw { code: navigator.onLine === false ? "offline" : "net", detail: r.out };
     if (r.status === 401) throw { code: "plaudtoken" };
     let j = null; try { j = JSON.parse(r.out); } catch {}
     if (!j || r.status >= 400) throw { code: "http" + r.status, detail: j?.msg || "" };
     return j;
   },
-  // zuerst der EU-Server (IMH-Konten liegen dort); ein Umweg über den globalen Server kann eine zweite Code-Mail auslösen
-  async sendCode(email, api = this.cfg?.api || localStorage.getItem("imh:plaudapi") || "https://api-euc1.plaud.ai") {
+  // immer beim globalen Server beginnen; der nennt bei Bedarf den zuständigen Regionalserver (-302)
+  async sendCode(email, api = "https://api.plaud.ai") {
+    try { localStorage.removeItem("imh:plaudapi"); } catch {}
     for (let i = 0; i < 4; i++) {
       const j = await this.req(api, "POST", "/auth/otp-send-code", "", { username: email });
       if (j.status === -302 && j.data?.domains?.api) { api = this.base(j.data.domains.api); continue; }
-      if (j.status === 0 && j.token) { try { localStorage.setItem("imh:plaudapi", api); } catch {} return { api, otp: j.token }; }
+      if (j.status === 0 && j.token) return { api, otp: j.token };
       throw { code: "plaud", detail: (j.msg || "") + " [" + api.replace("https://", "") + ", " + j.status + "]" };
     }
     throw { code: "plaud", detail: "Region nicht ermittelbar" };
@@ -5959,13 +5960,42 @@ const Plaud = {
     } catch (e) { if (e.code === "plaudtoken") throw e; this.save({ ...this.cfg, ws: "" }); }
     return c.ut;
   },
+  // Plaud 4.0 (umgestellte Konten): Dateiablage „file-app v4“, wie sie Plauds eigener MCP-Server nutzt
+  async v4(path) {
+    const c = this.cfg, toks = [...new Set([await this.wt(), c.ut])]; let last = null;
+    for (const t of toks) {
+      try {
+        const j = await this.req(c.api, "GET", path, t);
+        const st = j.status ?? j.code; if (st !== undefined && st !== 0) throw { code: "plaud", detail: (j.msg || j.message || "") + " [v4, " + st + "]" };
+        return j.data || {};
+      } catch (e) { last = e; }
+    }
+    throw last;
+  },
   async list() {
+    if (this.cfg.v4) return this.list4();
     const t = await this.wt(), c = this.cfg;
     const j = await this.req(c.api, "GET", "/file/simple/web?skip=0&limit=50&is_trash=0&sort_by=start_time&is_desc=true", t);
-    if (j.status !== undefined && j.status !== 0) throw { code: "plaud", detail: j.msg || "" };
+    if (j.status !== undefined && j.status !== 0) {
+      if (/4\.0|migrat/i.test(j.msg || "")) { this.save({ ...this.cfg, v4: 1 }); return this.list4(); }
+      throw { code: "plaud", detail: j.msg || "" };
+    }
     return j.data_file_list || j.data?.data_file_list || [];
   },
+  async list4() {
+    const d = await this.v4("/file-app/v4/recordings/all?page_size=50&sort_by=created&sort_order=desc");
+    return (d.items || []).filter((x) => x && x.file_id).map((x) => ({ id: x.file_id, filename: x.name || "", start_time: x.created_at_show_ms || 0, duration: x.duration_ms || 0 }));
+  },
   async audio(id) {
+    if (this.cfg.v4) {
+      const d = await this.v4("/file-app/v4/files/detail/" + encodeURIComponent(id));
+      const objs = [...(Array.isArray(d.objects) ? d.objects : []), ...(Array.isArray(d.content_list) ? d.content_list : [])];
+      const pick = (ty) => objs.find((o) => String(o?.object_type || "").toUpperCase() === ty && (o.content_url || o.download_url));
+      const o = pick("AUDIO") || pick("AUDIO_TRANSCODED"); if (!o) throw { code: "plaud", detail: "Audio noch nicht verfügbar" };
+      const r = await NHttp.call("GET", o.content_url || o.download_url, null, "", true);
+      if (r.status !== 200 || !(+r.out > 0)) throw { code: "dl" + r.status };
+      return NHttp.file(r.id, +r.out);
+    }
     const t = await this.wt(), c = this.cfg;
     const j = await this.req(c.api, "GET", "/file/temp-url/" + encodeURIComponent(id) + "?is_opus=0", t);
     const url = j.temp_url || j.data?.temp_url; if (!url) throw { code: "plaud", detail: "kein Download-Link" };

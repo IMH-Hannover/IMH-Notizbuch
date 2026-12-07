@@ -29,9 +29,11 @@ const NATIVE = `(() => {
       if (u.pathname === '/auth/otp-login') return JSON.parse(body).code === '123456' ? J({ status: 0, access_token: 'UT1' }) : J({ status: -1, msg: 'code error' });
       if (u.pathname.startsWith('/team-app/workspaces/list')) return J({ status: 0, data: { workspaces: [{ workspace_id: 'W9', workspace_type: '0' }] } });
       if (u.pathname.startsWith('/user-app/auth/workspace/token/W9')) return J({ status: 0, data: { workspace_token: 'WT1' } });
-      if (u.pathname === '/file/simple/web') { if (h.Authorization !== 'Bearer WT1') return J({ status: 0, data_file_list: [] }); const now = Date.now();
-        return J({ status: 0, data_file_list: [{ id: 'f_neu', filename: '12-06 Beratung Kapitalanlage Halle', start_time: now - 3600e3, duration: 6000 }, { id: 'f_ohne', filename: '2026-12-06 10:15:00', start_time: now - 1800e3, duration: 6000 }, { id: 'f_alt', filename: 'Alt', start_time: now - 40 * 864e5, duration: 6000 }] }); }
-      if (u.pathname.startsWith('/file/temp-url/')) return J({ status: 0, temp_url: 'https://s3.example.com/x.mp3?sig=1', temp_url_opus: 'https://s3.example.com/x.opus' });
+      // Konto ist auf Plaud 4.0 umgestellt: alte Liste verweigert, neue Dateiablage file-app v4
+      if (u.pathname === '/file/simple/web') return J({ status: -1, msg: 'Account migrated to 4.0. Please update and reinitialize.' });
+      if (u.pathname === '/file-app/v4/recordings/all') { if (h.Authorization !== 'Bearer WT1') return J({ status: 0, data: { items: [], next_cursor: '' } }); const now = Date.now();
+        return J({ status: 0, data: { next_cursor: '', items: [{ file_id: 'f_neu', node_id: 'n1', name: '12-06 Beratung Kapitalanlage Halle', created_at_show_ms: now - 3600e3, duration_ms: 6000 }, { file_id: 'f_ohne', name: '2026-12-06 10:15:00', created_at_show_ms: now - 1800e3, duration_ms: 6000 }, { file_id: 'f_alt', name: 'Alt', created_at_show_ms: now - 40 * 864e5, duration_ms: 6000 }, { node_id: 'ordner' }] } }); }
+      if (u.pathname.startsWith('/file-app/v4/files/detail/')) return J({ status: 0, data: { meta: { file_id: u.pathname.split('/').pop() }, objects: [{ object_type: 'TRANSCRIPT', content_url: 'https://s3.example.com/t.json' }, { object_type: 'AUDIO', content_url: 'https://s3.example.com/a.mp3?X-Amz-Expires=600' }] } });
       reply(id, 404, '{}');
     },
     httpRead(id, off, len) { const b = files[id].subarray(off, off + len); let s = ''; for (const c of b) s += String.fromCharCode(c); return btoa(s); },
