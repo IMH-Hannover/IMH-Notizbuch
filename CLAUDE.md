@@ -45,5 +45,5 @@ Syntaxprüfung: größtes `<script>` aus index.html extrahieren und `node --chec
 - Aufgaben-Übersicht `mmTasksSheet` (mehrere Knoten → IMH Chat), Deal am Knoten `pd:{id,t}` (`mmDealPop`), Pfeil-Beschriftung `tx` am `L`-Item (`mmLinkEdit`, Treffer über `MMS.lp`), Präsentieren `mmShow`. Format in `connector/src/format.js` gespiegelt.
 
 ## Offen
-- Connector: Einrichtung in Google Cloud (`connector/einrichten.sh`) und in claude.ai, danach Test mit echter Notiz.
+- Connector läuft (https://notizbuch-connector-500521678983.europe-west3.run.app/mcp, Projektnummer 500521678983, Aufruf ohne Cloud-Run-Rechteprüfung wegen Domain-Richtlinie). In claude.ai bisher nur im Konto buchhaltung@ eingebunden; für alle: Organisationseinstellungen → Connectors.
 - Notiz als PDF aus dem Connector an IMH Chat: nur über die Brücke `/notizbuch` (aktion „senden“) bzw. W.dateiSenden, nichts Paralleles bauen; PDF entsteht bisher nur in der App.
