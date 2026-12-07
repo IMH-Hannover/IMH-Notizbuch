@@ -1,7 +1,7 @@
 // Mindmap-Seitentyp: Stift (Tablet) und Maus/Tastatur (PC). Aufruf aus einem Arbeitsordner außerhalb des Repos.
 const { chromium } = require('playwright'); const { handle, GIS } = require('./drivemock'); const fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..');
-const EXPOSE = 'Object.assign(window,{state,MMS,mmFinishLink,mmIdeas,mmToText,mmFocus,mmMake,Cloud,undo,mmLayout,mmItems,mmItem,mmRect,mmAdd,mmUpdate,encodeItem,decodeItem,merge3,createNote,formPages,E,undo,fullText,Ocr,paintPage,mmOutline,Cloud,metaOf});';
+const EXPOSE = 'Object.assign(window,{state,MMS,mmShow,mmTasksSheet,mmLinkAt,replaceItems,mmFinishLink,mmIdeas,mmToText,mmFocus,mmMake,Cloud,undo,mmLayout,mmItems,mmItem,mmRect,mmAdd,mmUpdate,encodeItem,decodeItem,merge3,createNote,formPages,E,undo,fullText,Ocr,paintPage,mmOutline,Cloud,metaOf});';
 async function serve(route) {
   const u = new URL(route.request().url()); let f = path.join(ROOT, decodeURIComponent(u.pathname)); if (u.pathname.endsWith('/')) f += 'index.html';
   if (!fs.existsSync(f)) return route.fulfill({ status: 404, body: '' });
@@ -35,6 +35,12 @@ const scr = (p, id) => p.evaluate((id) => { const pg = state.note.pages[0], r = 
     if (t.includes('Schlage 3 bis 5')) return r.fulfill(gem({ punkte: ['Zinsbindung prüfen', 'Eigenkapital klären', 'KfW-Förderung'] }));
     if (t.includes('Erstelle aus')) return r.fulfill(gem({ titel: 'Objekt Linden', aeste: [{ t: 'Lage', unter: [{ t: 'ÖPNV gut' }] }, { t: 'Zustand', unter: [{ t: 'Dach neu', unter: ['2019'] }] }, { t: 'Preis', unter: [{ t: '480 T€' }] }] }));
     return r.fulfill(gem('{}')); });
+  const chat = [];
+  await ctx.route('https://imh-chat.web.app/notizbuch', (r) => { const b = JSON.parse(r.request().postData()); chat.push(b);
+    if (b.aktion === 'start') return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ich: 'u1', listen: [], personen: [{ email: 'jan@imh-hannover.de', name: 'Jan Jansen' }] }) });
+    if (b.aktion === 'anlegen') return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ angelegt: true, id: 'A' + chat.length, zustaendig: 'Ich Selbst (ich)' }) });
+    if (b.aktion === 'erledigt') return r.fulfill({ contentType: 'application/json', body: '{"geaendert":true}' });
+    r.fulfill({ status: 400, contentType: 'application/json', body: '{}' }); });
   const p = await ctx.newPage(); p.errs = []; p.on('pageerror', (e) => p.errs.push(e.message));
   await p.goto('http://localhost:8765/?x=' + Date.now()); await p.waitForTimeout(800); await p.click('.welcome .gbtn'); await p.waitForTimeout(6000);
   await p.evaluate(() => document.querySelectorAll('.scrim').forEach((x) => x.remove()));
@@ -98,9 +104,34 @@ const scr = (p, id) => p.evaluate((id) => { const pg = state.note.pages[0], r = 
   const mr = await scr(p, lk.m);
   const crossed = await p.evaluate((mr) => { const c = document.querySelector('#stage canvas'), g = c.getContext('2d'), dpr = c.width / c.getBoundingClientRect().width;
     const d = g.getImageData(Math.round(mr.x * dpr) - 2, Math.round(mr.y0 * dpr) + 6, 4, Math.round((mr.y1 - mr.y0) * dpr) - 12).data; let grey = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 0x77) < 12 && Math.abs(d[i + 1] - 0x71) < 12 && Math.abs(d[i + 2] - 0x6a) < 12) grey++; return grey; }, mr);
+  // Pfeil beschriften: antippen → Beschriftung
+  const lmid = await p.evaluate(() => { const pg = state.note.pages[0], it = mmItems(pg).links[0], m = MMS.lp.get(pg).find((x) => x.it === it).pts; const [x, y] = E.toScreen(pg, m[24], m[25]); return { x, y }; });
+  await ptr(p, 'touch', [[lmid.x, lmid.y]]); await p.waitForTimeout(200);
+  ok('Pfeil antippen öffnet Beschriftung', await p.locator('.scrim h2:has-text("Pfeil")').count() === 1);
+  await p.fill('.scrim input', 'hängt ab von'); await p.click('.scrim button:has-text("Fertig")'); await p.waitForTimeout(200);
+  const lt = await p.evaluate(() => { const pg = state.note.pages[0], it = mmItems(pg).links[0]; return { tx: it.tx, enc: encodeItem(it), back: decodeItem(encodeItem(it)).tx }; });
+  ok('Beschriftung gespeichert und kodiert', lt.tx === 'hängt ab von' && lt.back === 'hängt ab von', lt.enc);
   await p.screenshot({ path: 'mindmap-handy-pfeil.png' });
+  // Aufgaben: Übersicht, zwei Knoten auf einmal an IMH Chat
+  await p.evaluate(() => { const pg = state.note.pages[0], r = 'r' + pg.id, a = mmAdd(pg, r, { sd: -1 }); mmUpdate(pg, a.id, { tx: 'To-dos' }); ['Bank anrufen', 'Exposé schicken'].forEach((t) => { const k = mmAdd(pg, a.id); mmUpdate(pg, k.id, { tx: t }); }); MMS.sel = null; });
+  await p.evaluate(() => mmTasksSheet(state.note.pages[0])); await p.waitForTimeout(400);
+  const btn = await p.textContent('.mmtsheet .btn.primary');
+  await p.screenshot({ path: 'mindmap-handy-aufgaben.png' });
+  await p.click('.mmtsheet .btn.primary'); await p.waitForTimeout(500);
+  const tk = await p.evaluate(() => [...mmItems(state.note.pages[0]).nodes.values()].filter((n) => n.task).map((n) => n.tx));
+  ok('Aufgaben-Übersicht: To-dos vorausgewählt, gesammelt an IMH Chat', btn === '2 an IMH Chat' && tk.length === 2 && chat.filter((c) => c.aktion === 'anlegen').length === 2 && chat.find((c) => c.aktion === 'anlegen').notizen.includes('Mindmap: To-dos'), btn + ' ' + JSON.stringify(tk));
+  await p.click('.mmtsheet label.mnrow input'); await p.waitForTimeout(100);
+  ok('Aufgaben hervorheben', await p.evaluate(() => MMS.hlTasks));
+  await p.click('.mmtsheet .btn:has-text("Schließen")');
+  // Präsentieren
+  await p.evaluate(() => mmShow(state.note.pages[0])); await p.waitForTimeout(400);
+  const s1 = await p.textContent('.mmscnt'); await p.screenshot({ path: 'mindmap-handy-praesentation-1.png' });
+  await p.keyboard.press('ArrowRight'); await p.waitForTimeout(400); const s2 = await p.textContent('.mmscnt');
+  await p.screenshot({ path: 'mindmap-handy-praesentation-2.png' });
+  await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+  ok('Präsentieren: Übersicht + je Hauptast eine Folie', /^1 \/ \d+$/.test(s1) && s2.startsWith('2 /') && +s1.split('/ ')[1] === await p.evaluate(() => mmLayout(state.note.pages[0]).nodes.get('r' + state.note.pages[0].id).kids.length + 1) && await p.locator('.mmshow').count() === 0, s1 + ' → ' + s2);
   ok('Pfeil läuft nicht durch den mittleren Knoten', lk.n === 1 && crossed === 0, 'graue Pixel: ' + crossed);
-  await p.click('.mmbar .mmb[aria-label="Neue Seite"]'); await p.waitForTimeout(400);
+  await p.click('.mmbar .mmb[aria-label=Mehr]'); await p.waitForTimeout(150); await p.click('.mmmore .mmb[aria-label="Neue Seite"]'); await p.waitForTimeout(400);
   const pgs = await p.evaluate(() => state.note.pages.map((x) => x.tpl));
   ok('„Neue Seite“ legt Notizseite unter der Mindmap an', pgs.length === 2 && pgs[0] === 'mindmap' && pgs[1] !== 'mindmap', JSON.stringify(pgs));
   await p.screenshot({ path: 'mindmap-handy-seite2.png' });

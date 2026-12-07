@@ -20,8 +20,8 @@ function decodeItem(s) {
   try {
     const k = s[0];
     if (k === "T") { const o = JSON.parse(s.slice(1)); return { t: 2, x: +o.x || 0, y: +o.y || 0, w: +o.w || 300, z: +o.z || 22, txt: String(o.txt || ""), hw: !!o.hw, box: o.box ? { d: o.box === 2 } : null, task: o.task && typeof o.task.id === "string" ? { id: o.task.id, l: String(o.task.l || ""), due: o.task.due || "", done: !!o.task.done } : null }; }
-    if (k === "N") { const o = JSON.parse(s.slice(1)); return typeof o.id === "string" ? { t: 4, id: o.id, pa: typeof o.pa === "string" ? o.pa : "", o: +o.o || 0, u: +o.u || 0, sd: o.sd, l: o.l, s: o.s | 0, n: typeof o.n === "string" ? o.n : "", tx: typeof o.tx === "string" ? o.tx : "", hwN: Array.isArray(o.k) ? o.k.length : 0, task: o.task || null, f: !!o.f } : null; }
-    if (k === "L") { const o = JSON.parse(s.slice(1)); return { t: 5, a: o.a, b: o.b }; }
+    if (k === "N") { const o = JSON.parse(s.slice(1)); return typeof o.id === "string" ? { t: 4, id: o.id, pa: typeof o.pa === "string" ? o.pa : "", o: +o.o || 0, u: +o.u || 0, sd: o.sd, l: o.l, s: o.s | 0, n: typeof o.n === "string" ? o.n : "", tx: typeof o.tx === "string" ? o.tx : "", r: typeof o.r === "string" ? o.r : "", pd: o.pd && +o.pd.id > 0 ? { id: +o.pd.id, t: String(o.pd.t || "") } : null, hwN: Array.isArray(o.k) ? o.k.length : 0, task: o.task || null, f: !!o.f } : null; }
+    if (k === "L") { const o = JSON.parse(s.slice(1)); return { t: 5, a: o.a, b: o.b, tx: typeof o.tx === "string" ? o.tx : "" }; }
     if (k === "M") return { t: 3 };
     if (k === "q" || k === "k" || k === "p" || k === "h" || k === "P" || k === "H" || /^[0-9]/.test(k)) return { t: k === "k" || k === "h" || k === "H" ? 1 : 0, ymax: strichUnten(s) };
   } catch { /* defekt: überspringen */ }
@@ -192,10 +192,13 @@ function mindmapText(page) {
   if (!root) return "(leere Mindmap)";
   const kids = new Map();
   for (const x of nodes.values()) { if (x === root) continue; const pa = nodes.has(x.pa) && x.pa !== x.id ? x.pa : root.id; if (!kids.has(pa)) kids.set(pa, []); kids.get(pa).push(x); }
-  const zeile = (x) => (x.tx || (x.hwN ? "(handschriftlich)" : "(leer)")) + (x.s ? " " + MM_SYM[x.s] : "") + (x.task ? (x.task.done ? " [Aufgabe erledigt]" : " [Aufgabe]") : "") + (x.n ? " — Notiz: " + x.n.replace(/\s+/g, " ") : "");
+  const zeile = (x) => (x.tx || x.r || (x.hwN ? "(handschriftlich)" : "(leer)")) + (x.s ? " " + MM_SYM[x.s] : "") + (x.task ? (x.task.done ? " [Aufgabe erledigt]" : " [Aufgabe]") : "") + (x.pd ? " [Pipedrive-Deal " + x.pd.id + (x.pd.t ? " „" + x.pd.t + "“" : "") + "]" : "") + (x.n ? " — Notiz: " + x.n.replace(/\s+/g, " ") : "");
   const out = [], seen = new Set();
   const walk = (x, d) => { if (seen.has(x.id)) return; seen.add(x.id); out.push("  ".repeat(d) + (d ? "- " : "") + zeile(x)); for (const k of (kids.get(x.id) || []).sort((a, b) => a.o - b.o || (a.id < b.id ? -1 : 1))) walk(k, d + 1); };
   walk(root, 0);
+  const name = (id) => { const x = nodes.get(id); return x ? x.tx || x.r || "(handschriftlich)" : "?"; };
+  const links = (page.items || []).map((s) => (typeof s === "string" && s[0] === "L" ? decodeItem(s) : null)).filter((l) => l && nodes.has(l.a) && nodes.has(l.b));
+  if (links.length) out.push("", "Querverbindungen:", ...links.map((l) => "- " + name(l.a) + " → " + name(l.b) + (l.tx ? " (" + l.tx + ")" : "")));
   return out.join("\n");
 }
 

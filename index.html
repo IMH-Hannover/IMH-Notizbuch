@@ -647,6 +647,18 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)!
 .mmb.has span{color:var(--gold)}
 .mmb.del span{color:var(--danger)}
 .mmmore{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.mmmore .mmb{display:flex;flex-direction:column;height:60px;min-height:0;padding:4px 6px;gap:3px;margin:0;width:auto}.mmbar.narrow .mmb{min-width:58px}
+.mmtl{max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:2px;margin:4px 0 8px}
+.mmtrow,.sheet label.mmtrow{display:grid;grid-template-columns:auto 1fr auto;align-items:center;justify-items:start;text-align:left;gap:2px 10px;padding:7px 4px;margin:0;border-bottom:1px solid var(--line);font-weight:600;color:var(--fg);text-transform:none;letter-spacing:0}
+.mmtrow input[type=checkbox]{width:20px;height:20px;margin:0}
+.mmtrow small{grid-column:2/4;font-weight:500;color:var(--muted);font-size:.74rem;margin-top:-4px}.mmtrow .btn{padding:4px 10px;min-height:0}
+.mmtchk{width:24px;height:24px;border-radius:7px;border:2px solid var(--accent);background:transparent;color:#fff;font-weight:800;padding:0}.mmtchk.on{background:#2e7d4f;border-color:#2e7d4f}
+.mmdq{width:100%;margin:4px 0;box-sizing:border-box}
+.mmshow{position:fixed;inset:0;z-index:60;background:#1d1f24;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;touch-action:none}
+.mmscv{display:block;margin-top:0;border-radius:0}.mmscv.in{animation:mmsin .35s ease}
+@keyframes mmsin{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}
+.mmsbar{position:absolute;bottom:14px;display:flex;align-items:center;gap:14px;color:#fbfaf7;font:600 .95rem var(--f-body)}
+.mmsnav{width:46px;height:46px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:1.6rem;line-height:1}.mmsnav:disabled{opacity:.3}.mmsnav.x{font-size:1.1rem;margin-left:12px}
+.mmscap{position:absolute;bottom:76px;max-width:min(680px,90vw);background:rgba(255,255,255,.94);color:#25221e;border-radius:12px;padding:10px 14px;font:500 .95rem/1.4 var(--f-body);box-shadow:var(--shadow)}
 .mmsep{width:1px;background:var(--line);margin:6px 4px;flex:none}
 .stage.hasmm .chip{bottom:calc(82px + env(safe-area-inset-bottom,0px))}
 .mmpop{min-width:0;padding:10px 12px;gap:8px}
@@ -6168,30 +6180,31 @@ function commitText() {
 const MM_PAL = ["#243a5e", "#a8844f", "#3f7d5a", "#b4553f", "#6b4f8a", "#2f7f8f", "#8a6d1f", "#9c3d6b"];
 const MM_SYM = [null, ["✓", "#3f7d5a"], ["!", "#b4553f"], ["?", "#a8844f"], ["★", "#c99a2e"]];
 const MM_INK = "#1d1f24";
-const MMS = { sel: null, freeze: null, drag: null, link: null, focus: null, cache: new WeakMap(), imgs: new Map(), barKey: "" };
+const MMS = { sel: null, freeze: null, drag: null, link: null, focus: null, hlTasks: false, lp: new WeakMap(), cache: new WeakMap(), imgs: new Map(), barKey: "" };
 const isMM = (pg) => !!pg && pg.tpl === "mindmap";
 const mmRootId = (pg) => "r" + pg.id;
 const mmFs = (lv) => lv === 0 ? 30 : lv === 1 ? 25 : 22;
 const mmFont = (lv, px) => `${lv ? 600 : 700} ${px}px Manrope, system-ui, sans-serif`;
 const mmMC = document.createElement("canvas").getContext("2d");
 function mmEnc(it) {
-  if (it.t === 5) return "L" + JSON.stringify({ a: it.a, b: it.b });
+  if (it.t === 5) return "L" + JSON.stringify({ a: it.a, b: it.b, ...(it.tx ? { tx: it.tx } : {}) });
   const o = { id: it.id, pa: it.pa || "", o: Math.round((it.o || 0) * 1e4) / 1e4, u: it.u || 0 };
   if (it.sd) o.sd = it.sd; if (it.l) o.l = it.l; if (it.xy) o.xy = it.xy.map((v) => Math.round(v * 10) / 10);
-  if (it.c) o.c = it.c; if (it.s) o.s = it.s; if (it.n) o.n = it.n; if (it.im) o.im = it.im; if (it.f) o.f = 1; if (it.tx) o.tx = it.tx; if (it.r) o.r = it.r;
+  if (it.c) o.c = it.c; if (it.s) o.s = it.s; if (it.n) o.n = it.n; if (it.im) o.im = it.im; if (it.f) o.f = 1; if (it.tx) o.tx = it.tx; if (it.r) o.r = it.r; if (it.pd) o.pd = { id: it.pd.id, t: it.pd.t || "" };
   if (it.task) o.task = { id: it.task.id, l: it.task.l, ...(it.task.due ? { due: it.task.due } : {}), ...(it.task.done ? { done: 1 } : {}) };
   if (it.ink && it.ink.length) o.k = it.ink.map(encodeItem);
   return "N" + JSON.stringify(o);
 }
 function mmDec(s) {
   const o = JSON.parse(s.slice(1));
-  if (s[0] === "L") return typeof o.a === "string" && typeof o.b === "string" ? { t: 5, a: o.a, b: o.b, p: [] } : null;
+  if (s[0] === "L") return typeof o.a === "string" && typeof o.b === "string" ? { t: 5, a: o.a, b: o.b, p: [], ...(typeof o.tx === "string" && o.tx ? { tx: o.tx.slice(0, 80) } : {}) } : null;
   if (typeof o.id !== "string") return null;
   const it = { t: 4, id: o.id, pa: typeof o.pa === "string" ? o.pa : "", o: +o.o || 0, u: +o.u || 0, p: [], ink: (Array.isArray(o.k) ? o.k : []).map((x) => typeof x === "string" ? decodeItem(x) : null).filter((x) => x && x.t === 0) };
   if (o.sd === 1 || o.sd === -1) it.sd = o.sd; if (o.l === "r" || o.l === "t" || o.l === "f") it.l = o.l;
   if (Array.isArray(o.xy) && o.xy.length === 2) it.xy = [+o.xy[0] || 0, +o.xy[1] || 0];
   if (isHex(o.c)) it.c = o.c; if (o.s > 0 && o.s < MM_SYM.length) it.s = o.s | 0; if (typeof o.n === "string" && o.n) it.n = o.n;
   if (isBgId(o.im)) it.im = o.im; if (o.f) it.f = 1; if (typeof o.tx === "string" && o.tx) it.tx = o.tx; if (typeof o.r === "string" && o.r) it.r = o.r;
+  if (o.pd && +o.pd.id > 0) it.pd = { id: +o.pd.id, t: String(o.pd.t || "").slice(0, 120) };
   if (o.task && typeof o.task.id === "string") it.task = { id: o.task.id, l: String(o.task.l || "chat"), due: o.task.due ? String(o.task.due) : "", done: !!o.task.done };
   return it;
 }
@@ -6321,7 +6334,8 @@ function drawMindmap(ctx, pg, s, o = {}) {
   const bez = (P, t) => { const u = 1 - t; return P.length === 3 ? [u * u * P[0][0] + 2 * u * t * P[1][0] + t * t * P[2][0], u * u * P[0][1] + 2 * u * t * P[1][1] + t * t * P[2][1]]
     : [u * u * u * P[0][0] + 3 * u * u * t * P[1][0] + 3 * u * t * t * P[2][0] + t * t * t * P[3][0], u * u * u * P[0][1] + 3 * u * u * t * P[1][1] + 3 * u * t * t * P[2][1] + t * t * t * P[3][1]]; };
   const hits = (P, A, B) => { let c = 0; for (let i = 1; i < 24; i++) { const [x, y] = bez(P, i / 24); for (const [id, r] of others) if (id !== A.id && id !== B.id && x > r[0] + 2 && x < r[2] - 2 && y > r[1] + 2 && y < r[3] - 2) c++; } return c; };
-  for (const { A, B } of L.links) { // Querpfeile: direkt, sonst außen um andere Knoten herum
+  const lps = []; if (screen) MMS.lp.set(pg, lps);
+  for (const { it, A, B } of L.links) { // Querpfeile: direkt, sonst außen um andere Knoten herum
     const [ax, ay] = ctr(A), [bx, by] = ctr(B), ra = rectPx(A), rb = rectPx(B);
     const sx = clamp(bx, ra[0], ra[2]), sy = ay < by ? ra[3] : ra[1], ex = clamp(ax, rb[0], rb[2]), ey = ay < by ? rb[1] : rb[3];
     let P = [[sx, sy], [(sx + ex) / 2 + (ey - sy) * 0.18, (sy + ey) / 2 - (ex - sx) * 0.18], [ex, ey]];
@@ -6341,13 +6355,17 @@ function drawMindmap(ctx, pg, s, o = {}) {
       cands.sort((u, v) => (u.out - v.out) || (u.h - v.h) || (u.len - v.len)); P = cands[0].P;
     }
     const [ex2, ey2] = P[P.length - 1], [mx, my] = P[P.length - 2];
+    if (screen) { const pts = []; for (let i = 0; i <= 24; i++) { const [x, y] = bez(P, i / 24); pts.push(x / s, y / s); } lps.push({ it, pts }); }
     ctx.save(); ctx.strokeStyle = "#77716a"; ctx.lineWidth = Math.max(0.8, 2 * S); ctx.setLineDash([6 * S, 5 * S]);
     ctx.beginPath(); ctx.moveTo(P[0][0], P[0][1]); P.length === 3 ? ctx.quadraticCurveTo(P[1][0], P[1][1], ex2, ey2) : ctx.bezierCurveTo(P[1][0], P[1][1], P[2][0], P[2][1], ex2, ey2); ctx.stroke(); ctx.setLineDash([]);
     const a = Math.atan2(ey2 - my, ex2 - mx), L2 = 11 * S; ctx.fillStyle = "#77716a"; ctx.beginPath(); ctx.moveTo(ex2, ey2); ctx.lineTo(ex2 - L2 * Math.cos(a - 0.4), ey2 - L2 * Math.sin(a - 0.4)); ctx.lineTo(ex2 - L2 * Math.cos(a + 0.4), ey2 - L2 * Math.sin(a + 0.4)); ctx.closePath(); ctx.fill(); ctx.restore();
+    if (it.tx) { const [lx, ly] = bez(P, 0.5), fs = 12 * S; ctx.save(); ctx.font = `600 ${fs}px Manrope, system-ui, sans-serif`; const w = ctx.measureText(it.tx).width + 14 * S, h = fs + 9 * S;
+      ctx.fillStyle = "#fffdf9"; ctx.strokeStyle = "#77716a"; ctx.lineWidth = Math.max(0.6, 1 * S); mmRound(ctx, lx - w / 2, ly - h / 2, lx + w / 2, ly + h / 2, h / 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#4b463f"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(it.tx, lx, ly + 0.5 * S); ctx.restore(); }
   }
   for (const N of L.list) {
     const n = cur.get(N.id) || N.n, [x0, y0, x1, y1] = rectPx(N), [dx, dy] = off(N), H = y1 - y0;
-    const col = N.col, lv = N.lv;
+    const col = N.col, lv = N.lv, dim = screen && MMS.hlTasks && !n.task && lv > 0; if (dim) { ctx.save(); ctx.globalAlpha = 0.28; }
     mmRound(ctx, x0, y0, x1, y1, Math.min(H / 2, 30 * S));
     ctx.fillStyle = lv === 0 ? "#ffffff" : lv === 1 ? mixWhite(col, 0.83) : "#fffdf9"; ctx.fill();
     ctx.strokeStyle = col; ctx.lineWidth = Math.max(0.8, (lv === 0 ? 3 : lv === 1 ? 2.2 : 1.5) * S); ctx.stroke();
@@ -6373,6 +6391,10 @@ function drawMindmap(ctx, pg, s, o = {}) {
     if (n.f && N.kids.length) { const cnt = mmSubtree(L, N.id).size - 1, r = 12 * S, fx = N.lv === 0 ? x1 + r + 4 * S : N.dir > 0 ? x1 + r + 4 * S : x0 - r - 4 * S, fy = (y0 + y1) / 2;
       ctx.fillStyle = "#fff"; ctx.strokeStyle = col; ctx.lineWidth = Math.max(0.8, 1.6 * S); ctx.beginPath(); ctx.arc(fx, fy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = col; ctx.font = `700 ${11 * S}px Manrope, system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("+" + cnt, fx, fy + 0.5 * S); ctx.textAlign = "left"; }
+    if (n.pd) { const r = 9 * S, px2 = x1 - r * 0.9, py2 = y1 - r * 0.5; // Pipedrive-Deal
+      ctx.fillStyle = "#1a7a4c"; ctx.beginPath(); ctx.arc(px2, py2, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.font = `800 ${11 * S}px Manrope, system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("P", px2, py2 + 0.5 * S); ctx.textAlign = "left"; }
+    if (dim) ctx.restore();
   }
   ctx.restore();
   if (screen && !MMS.freeze) mmFitSoon(pg, L);
@@ -6540,7 +6562,7 @@ function mmHandles() {
   const dir = N.dir || 1;
   out.push(n?.f && N.kids.length ? { k: "unfold", x: dir > 0 ? x1 + g : x0 - g, y: cy, t: "+" + (mmSubtree(L, N.id).size - 1) } : { k: "child", x: dir > 0 ? x1 + g : x0 - g, y: cy });
   out.push({ k: "sibB", x: cx, y: y1 + g }, { k: "sibA", x: cx, y: y0 - g });
-  return out;
+  return out.filter((h) => { const [px, py] = E.toPage(S.pg, h.x, h.y), M = mmNodeAt(S.pg, px, py, 14 / E.z); return !M || M.id === S.id; }); // nicht auf einen Nachbarknoten legen
 }
 function mmHandleAt(x, y) { for (const h of mmHandles()) if (Math.hypot(x - h.x, y - h.y) < 22) return h; return null; }
 function mmHandle(h, ptype) {
@@ -6575,6 +6597,7 @@ function mmTapAt(x, y, ptype) {
   const h = E.hit(x, y); if (!h || !isMM(h.pg)) return false;
   const N = mmNodeAt(h.pg, h.x, h.y, 6 / E.z);
   if (N) { mmTap(h.pg, N.id, ptype, x, y); return true; }
+  if (!MMS.link) { const lk = mmLinkAt(h.pg, h.x, h.y); if (lk) { mmLinkEdit(h.pg, lk); return true; } }
   if (MMS.sel || MMS.link) { mmSelect(null, null); return true; }
   return false;
 }
@@ -6640,6 +6663,8 @@ function mmKeyDown(e) {
 }
 // ---------- Bedienleiste unten
 const MMI = {
+  deal: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20V5h5.5a4.5 4.5 0 010 9H8"/></svg>',
+  show: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M10 8l4 2-4 2z" fill="currentColor"/><path d="M12 16v4M8 20h8"/></svg>',
   ideas: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18.5 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>',
   totext: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 9c2-3 3 3 5 0s3 3 5 0"/><path d="M14 13l3 3-3 3"/><path d="M5 19h12"/></svg>',
   focus: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><circle cx="12" cy="12" r="3"/></svg>',
@@ -6658,12 +6683,12 @@ function mmBarSync() {
   const S = MMS.sel && n.pages.includes(MMS.sel.pg) ? MMS.sel : null, cur = n.pages[E.currentPageIndex()];
   const pg = S ? S.pg : isMM(cur) ? cur : n.pages.find((p) => isMM(p) && p.y < E.oy + E.H / E.z - 80 / E.z && p.y + p.h > E.oy + 80 / E.z); // nur, wenn die Mindmap spürbar im Bild ist
   const node = S ? mmItem(S.pg, S.id) : null;
-  const key = pg ? [pg.id, S?.id || "", node ? encodeCached(node).length : 0, !!MMS.link, stage.clientWidth < 640, MMS.focus?.id || ""].join("|") : "";
+  const key = pg ? [pg.id, S?.id || "", node ? encodeCached(node).length : 0, !!MMS.link, stage.clientWidth < 1300, MMS.focus?.id || "", MMS.hlTasks].join("|") : "";
   if (key === MMS.barKey && (!!pg) === !!stage.querySelector(".mmbar")) return;
   MMS.barKey = key;
   stage.querySelector(".mmbar")?.remove(); stage.classList.toggle("hasmm", !!pg);
   if (!pg) return;
-  const on = !!node, isRoot = on && S.id === mmRootId(pg), narrow = stage.clientWidth < 640;
+  const on = !!node, isRoot = on && S.id === mmRootId(pg), narrow = stage.clientWidth < 1300;
   const b = (ic, label, fn, dis, cls) => el("button", { type: "button", class: "mmb" + (cls ? " " + cls : ""), disabled: !!dis, title: label, "aria-label": label, onclick: (e) => fn(e.currentTarget.closest(".mmmore") ? moreBtn : e.currentTarget) }, el("span", { html: ic }), el("small", { text: label }));
   let moreBtn = null;
   const B = {
@@ -6683,16 +6708,20 @@ function mmBarSync() {
     totext: () => b(MMI.totext, "In Text", (t) => mmTextPop(t), !on),
     focus: () => MMS.focus ? b(MMI.focus, "Ganze Map", () => mmFocus(null), false, "act") : b(MMI.focus, "Fokus", () => mmFocus(S.pg, S.id), !on || isRoot),
     make: () => b(MMI.ideas, "Aus Text/Foto", () => mmMakeDialog(pg)),
+    deal: () => b(MMI.deal, "Deal", (t) => mmDealPop(t), !on, node?.pd ? "has" : ""),
+    tasks: () => b(ICON.task, "Aufgaben", () => mmTasksSheet(pg), false, MMS.hlTasks ? "has" : ""),
+    show: () => b(MMI.show, "Präsentieren", () => mmShow(pg)),
     page: () => b(ICON.page, "Neue Seite", () => { mmSelect(null, null); const i = n.pages.indexOf(pg); if (i >= 0 && E.currentPageIndex() !== i) E.scrollToPage(i); insertPages([blankLike(pg)]); }), // Notizseite unter der Mindmap
   };
   const sep = () => el("span", { class: "mmsep" });
   let kids;
-  if (!narrow) kids = [B.text(), B.color(), B.sym(), B.img(), B.note(), B.link(), B.task(), B.fold(), B.lupe(), B.del(), sep(), B.ideas(), B.totext(), B.focus(), sep(), B.layout(), B.outline(), B.make(), B.page()];
-  else if (!on) kids = [...(MMS.focus ? [B.focus()] : []), B.layout(), B.outline(), B.make(), B.page()];
-  else kids = [B.text(), B.color(), B.ideas(), MMS.focus ? B.focus() : B.del(), moreBtn = b(MMI.more, "Mehr", (t) => { // Handy: Rest im Menü (im Fokus steht „Ganze Map“ vorn)
-    const m = mmPop(t, el("div", { class: "mmmore" }, B.task(), B.sym(), B.img(), B.note(), B.link(), B.fold(), B.lupe(), B.totext(), MMS.focus ? B.del() : B.focus(), B.layout(), B.outline(), B.make(), B.page()));
+  const more = (...list) => moreBtn = b(MMI.more, "Mehr", (t) => { // Handy: Rest im Menü
+    const m = mmPop(t, el("div", { class: "mmmore" }, ...list.map((f) => f())));
     m.addEventListener("click", (e) => { if (e.target.closest(".mmb")) { if (m.id === "mmpop") m.id = ""; setTimeout(() => m.remove(), 0); } }, true); // vor der Aktion freigeben, damit ein Folgemenü nicht mit entfernt wird
-  })];
+  });
+  if (!narrow) kids = [B.text(), B.color(), B.sym(), B.img(), B.note(), B.link(), B.task(), B.deal(), B.fold(), B.lupe(), B.del(), sep(), B.ideas(), B.totext(), B.focus(), sep(), B.tasks(), B.show(), B.layout(), B.outline(), B.make(), B.page()];
+  else if (!on) kids = [...(MMS.focus ? [B.focus()] : []), B.show(), B.tasks(), B.make(), more(B.layout, B.outline, B.page)];
+  else kids = [B.text(), B.color(), B.ideas(), MMS.focus ? B.focus() : B.del(), more(B.task, B.deal, B.sym, B.img, B.note, B.link, B.fold, B.lupe, B.totext, MMS.focus ? B.del : B.focus, B.tasks, B.show, B.layout, B.outline, B.make, B.page)];
   const bar = el("div", { class: "mmbar" + (narrow ? " narrow" : ""), role: "toolbar", "aria-label": "Mindmap" }, ...kids);
   stage.append(bar);
 }
@@ -6947,6 +6976,123 @@ async function mmMake(pg, text, file, alive = () => true) {
     toast("Mindmap erstellt ✓ – Rückgängig nimmt sie wieder heraus.", 3500); return true;
   } catch (e) { toast("KI nicht erreichbar: " + Cloud.why(e), 7000); return false; }
 }
+// ---------- Querpfeil antippen: beschriften, umdrehen, löschen
+function mmLinkAt(pg, x, y) {
+  const lps = MMS.lp.get(pg); if (!lps) return null; const tol = 12 / E.z; let best = null, bd = tol;
+  for (const { it, pts } of lps) { if (!pg.items.includes(it)) continue; for (let i = 0; i < pts.length; i += 2) { const d = Math.hypot(pts[i] - x, pts[i + 1] - y); if (d < bd) { bd = d; best = it; } } }
+  return best;
+}
+function mmLinkEdit(pg, it) {
+  mmSelect(null, null);
+  const inp = el("input", { value: it.tx || "", placeholder: "z. B. hängt ab von, führt zu …", maxlength: "80", autocomplete: "off", enterkeyhint: "done" });
+  const put = (nn) => { scrim.remove(); if (!pg.items.includes(it)) return; replaceItems(pg, [it], nn ? [nn] : []); E.requestDraw(); };
+  const save = () => { const v = inp.value.trim(); if (v === (it.tx || "")) { scrim.remove(); return; } const nn = { ...it }; if (v) nn.tx = v; else delete nn.tx; put(nn); };
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } });
+  const sheet = el("div", { class: "sheet" }, el("h2", { text: "Pfeil" }), el("label", {}, "Beschriftung", inp),
+    el("div", { class: "row split" }, el("span", { class: "row" },
+      el("button", { type: "button", class: "btn ghost danger", text: "Löschen", onclick: () => { put(null); toast("Pfeil entfernt", 1800); } }),
+      el("button", { type: "button", class: "btn ghost", text: "Umdrehen", onclick: () => put({ ...it, a: it.b, b: it.a }) })),
+      el("span", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), el("button", { type: "button", class: "btn primary", text: "Fertig", onclick: save }))));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet); document.body.append(scrim); setTimeout(() => inp.focus(), 50);
+}
+// ---------- Aufgaben der Mindmap: Übersicht, hervorheben, mehrere auf einmal an IMH Chat
+async function mmTasksSheet(pg) {
+  if (!Auth.email) { toast("Für Aufgaben in IMH Chat bitte zuerst in der Übersicht mit Google anmelden.", 5000); return; }
+  mmCloseText(true); mmUnfreeze();
+  const L = mmLayout(pg), all = []; const walk = (N, d, path) => { all.push({ N, d, path }); N.kids.forEach((K) => walk(K, d + 1, d ? [...path, N] : path)); };
+  const R = L.nodes.get(L.root); if (!R) return; walk(R, 0, []);
+  const label = (id) => mmLabel(mmItem(pg, id)) || (mmItem(pg, id)?.ink.length ? "(Handschrift)" : "");
+  const box = el("div", { class: "mmtl" }), err = el("p", { class: "phint", style: "color:var(--danger)", hidden: true });
+  const hl = el("input", { type: "checkbox", checked: MMS.hlTasks, onchange: () => { MMS.hlTasks = hl.checked; E.requestDraw(); } });
+  const due = el("input", { type: "date" }), who = el("select", { disabled: true }, el("option", { value: "", text: "Ich" }));
+  const go = el("button", { type: "button", class: "btn primary", text: "An IMH Chat", disabled: true });
+  const checks = [];
+  const render = () => {
+    box.replaceChildren(); checks.length = 0;
+    const done = all.filter((a) => mmItem(pg, a.N.id)?.task), open = all.filter((a) => a.d > 0 && !mmItem(pg, a.N.id)?.task && label(a.N.id));
+    if (done.length) box.append(el("div", { class: "psub", text: "Schon in IMH Chat" }), ...done.map(({ N }) => { const T = mmItem(pg, N.id).task;
+      return el("div", { class: "mmtrow" }, el("button", { type: "button", class: "mmtchk" + (T.done ? " on" : ""), title: T.done ? "Wieder öffnen" : "Erledigt", text: T.done ? "✓" : "", onclick: async (e) => {
+        e.currentTarget.disabled = true; try { await ChatTasks.setDone(T, !T.done); mmUpdate(pg, N.id, { task: { ...T, done: !T.done } }); render(); } catch (e2) { err.hidden = false; err.textContent = ChatTasks.why(e2); e.currentTarget.disabled = false; } } }),
+        el("span", { text: label(N.id) + (T.due ? " · " + new Date(T.due).toLocaleDateString("de-DE") : "") }), chatLink(T.id, "Öffnen")); }));
+    if (open.length) box.append(el("div", { class: "psub", text: "Als Aufgabe anlegen" }), ...open.map(({ N, path }) => { const n = mmItem(pg, N.id);
+      const c = el("input", { type: "checkbox", checked: n.s === 2 || /to-?do|aufgabe|nächste schritte/i.test(path.map((P) => label(P.id)).join(" ")) });
+      c.onchange = upd; checks.push({ c, id: N.id, path });
+      return el("label", { class: "mmtrow" }, c, el("span", { text: label(N.id) }), path.length ? el("small", { text: path.map((P) => label(P.id)).join(" › ") }) : null); }));
+    if (!done.length && !open.length) box.append(el("p", { class: "phint", text: "Noch keine Knoten mit Text. Handschrift vorher mit „In Text“ umwandeln oder Text tippen." }));
+    upd();
+  };
+  function upd() { const k = checks.filter((x) => x.c.checked).length; go.disabled = !k; go.textContent = k ? `${k} an IMH Chat` : "An IMH Chat"; }
+  go.onclick = async () => {
+    const sel = checks.filter((x) => x.c.checked); if (!sel.length) return; go.disabled = true; err.hidden = true;
+    const olds = [], news = []; let i = 0;
+    try {
+      for (const x of sel) {
+        go.textContent = `Lege an … ${++i}/${sel.length}`;
+        const n = mmItem(pg, x.id); if (!n) continue;
+        const r = await ChatTasks.call("anlegen", { titel: label(x.id), notizen: noteRef() + (x.path.length ? "\nMindmap: " + x.path.map((P) => label(P.id)).join(" › ") : "") + (n.n ? "\n" + n.n : ""), frist: due.value || "", zustaendig: who.value || "", liste: "" });
+        if (r?.id) { olds.push(n); news.push({ ...n, task: { id: r.id, l: "chat", due: due.value || "", done: false }, u: Date.now() }); }
+      }
+    } catch (e) { err.hidden = false; err.textContent = ChatTasks.why(e); }
+    if (news.length) { replaceItems(pg, olds, news); E.requestDraw(); toast(`${news.length} ${news.length === 1 ? "Aufgabe" : "Aufgaben"} in IMH Chat angelegt ✓`, 3000); }
+    render();
+  };
+  const sheet = el("div", { class: "sheet mmtsheet" }, el("h2", { text: "Aufgaben der Mindmap" }), box,
+    el("div", { class: "row", style: "justify-content:stretch" }, el("label", { style: "flex:1" }, "Frist", due), el("label", { style: "flex:1" }, "Zuständig", who)), err,
+    el("label", { class: "mnrow" }, hl, el("span", { text: "Aufgaben auf der Karte hervorheben" })),
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }), go));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet); document.body.append(scrim);
+  render();
+  ChatTasks.start().then((I) => { who.replaceChildren(el("option", { value: "", text: "Ich" }), ...(I.personen || []).filter((q) => q.email && !q.ich).map((q) => el("option", { value: q.email, text: q.name || q.email }))); who.disabled = false; }).catch(() => {});
+}
+// ---------- Pipedrive-Deal an einen Knoten
+function mmDealPop(anchor) {
+  const S = MMS.sel; if (!S) return; const n = mmItem(S.pg, S.id), note = state.note; if (!n || !note) return;
+  const set = (d) => { $("#mmpop")?.remove(); mmUpdate(S.pg, S.id, { pd: d ? { id: d.id, t: d.title || d.t || "" } : undefined }); if (d) toast(`Deal „${d.title || d.t}“ verknüpft ✓`, 2000); };
+  const row = (d) => el("button", { type: "button", class: "mmopt", onclick: () => set(d) }, el("b", { text: d.title }), el("span", { text: d.org || "" }));
+  const res = el("div", {}), q = el("input", { type: "search", placeholder: "Deal suchen …", autocomplete: "off", class: "mmdq" });
+  let timer = 0; q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(async () => { const t = q.value.trim(); if (t.length < 2) return;
+    try { const r = await PD.api(`/deals/search?term=${encodeURIComponent(t)}&limit=8`); const items = (r.data?.items || []).map((x) => x.item).map((d) => ({ id: d.id, title: d.title, org: d.organization?.name || "" }));
+      res.replaceChildren(...(items.length ? items.map(row) : [el("p", { class: "phint", text: "Kein Deal gefunden." })])); } catch (e) { res.replaceChildren(el("p", { class: "phint", text: pdErr(e) })); } }, 300); });
+  const kids = [el("div", { class: "psub", text: "Pipedrive-Deal" })];
+  if (n.pd) kids.push(el("a", { class: "mmopt", href: PD.dealUrl(n.pd.id), target: "_blank", rel: "noopener", onclick: () => $("#mmpop")?.remove() }, el("b", { text: "In Pipedrive öffnen" }), el("span", { text: n.pd.t || "Deal " + n.pd.id })),
+    el("button", { type: "button", class: "mmopt", onclick: () => set(null) }, el("b", { text: "Verknüpfung lösen" }), el("span", { text: "Der Deal selbst bleibt unverändert" })));
+  if ((note.pd || []).length) kids.push(el("div", { class: "psub", text: "Deals dieser Notiz" }), ...note.pd.filter((d) => d.id !== n.pd?.id).map(row));
+  if (PD.token) kids.push(q, res); else kids.push(el("button", { type: "button", class: "mmopt", onclick: () => { $("#mmpop")?.remove(); openPdToken(); } }, el("b", { text: "Pipedrive verbinden" }), el("span", { text: "Persönlichen API-Schlüssel hinterlegen" })));
+  mmPop(anchor, ...kids); if (PD.token && !n.pd && !(note.pd || []).length) setTimeout(() => q.focus(), 30);
+}
+// ---------- Präsentieren: erst die ganze Karte, dann jeder Hauptast als Folie
+async function mmShow(pg) {
+  mmCloseText(true); mmUnfreeze(); mmSelect(null, null);
+  const L0 = mmLayout(pg), R = L0.nodes.get(L0.root); if (!R) return;
+  const order = [...R.kids.filter((K) => (K.dir || 1) > 0), ...R.kids.filter((K) => (K.dir || 1) < 0)].filter((K) => !K.hidden).map((K) => K.id);
+  const slides = [null, ...order]; let i = 0;
+  await mmPreload(pg).catch(() => {});
+  const cv = el("canvas", { class: "mmscv" }), cnt = el("span", { class: "mmscnt" }), cap = el("div", { class: "mmscap" });
+  const prev = el("button", { type: "button", class: "mmsnav", "aria-label": "Zurück", text: "‹", onclick: (e) => { e.stopPropagation(); go(i - 1); } });
+  const next = el("button", { type: "button", class: "mmsnav", "aria-label": "Weiter", text: "›", onclick: (e) => { e.stopPropagation(); go(i + 1); } });
+  const close = () => { MMS.focus = keep; MMS.cache.delete(pg); document.removeEventListener("keydown", key, true); ov.remove(); try { if (document.fullscreenElement) document.exitFullscreen(); } catch {} E.requestDraw(); };
+  const ov = el("div", { class: "mmshow" }, cv, cap, el("div", { class: "mmsbar" }, prev, cnt, next, el("button", { type: "button", class: "mmsnav x", "aria-label": "Beenden", text: "✕", onclick: close })));
+  const keep = MMS.focus;
+  const paint = () => {
+    const id = slides[i]; MMS.focus = id ? { pg, id } : null;
+    const L = mmLayout(pg); let b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const N of L.list) { const r = mmRect(pg, N.id); if (!r) continue; b = [Math.min(b[0], r[0]), Math.min(b[1], r[1]), Math.max(b[2], r[2]), Math.max(b[3], r[3])]; }
+    const dpr = Math.min(3, devicePixelRatio || 1), W = ov.clientWidth, H = ov.clientHeight - 70; cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + "px"; cv.style.height = H + "px";
+    const pad = 40, bw = b[2] - b[0] + 60, bh = b[3] - b[1] + 60, sc = Math.min((W - 2 * pad) / bw, (H - 2 * pad) / bh, 4) * dpr;
+    const ctx = cv.getContext("2d"); ctx.fillStyle = pg.paper || "#fffdf9"; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.save(); ctx.translate(cv.width / 2 - ((b[0] + b[2]) / 2) * sc, cv.height / 2 - ((b[1] + b[3]) / 2) * sc); drawMindmap(ctx, pg, sc, {}); ctx.restore();
+    cnt.textContent = `${i + 1} / ${slides.length}`; prev.disabled = i === 0; next.disabled = i === slides.length - 1;
+    const n = id && mmItem(pg, id); cap.textContent = n?.n || ""; cap.hidden = !n?.n;
+    cv.classList.remove("in"); void cv.offsetWidth; cv.classList.add("in");
+  };
+  const go = (j) => { if (j < 0 || j >= slides.length) return; i = j; paint(); };
+  const key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } else if (["ArrowRight", "ArrowDown", " ", "PageDown", "Enter"].includes(e.key)) { e.preventDefault(); e.stopPropagation(); go(i + 1); } else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); e.stopPropagation(); go(i - 1); } };
+  let sx = null; ov.addEventListener("pointerdown", (e) => { sx = e.clientX; }); ov.addEventListener("pointerup", (e) => { if (sx == null) return; const d = e.clientX - sx; sx = null; if (Math.abs(d) > 50) go(i + (d < 0 ? 1 : -1)); });
+  document.addEventListener("keydown", key, true); document.body.append(ov);
+  try { await ov.requestFullscreen?.(); } catch {}
+  addEventListener("resize", function rs() { if (!ov.isConnected) { removeEventListener("resize", rs); return; } paint(); });
+  paint();
+}
 // ---------- Lupe: Knoten vergrößert beschreiben (Schrift wird klein in den Knoten übernommen)
 function mmLupe(pg, id) {
   const stage = $("#stage"); if (!stage || !mmItem(pg, id)) return;
@@ -7009,7 +7155,7 @@ E.attach = function (stage) {
   attachInput(stage);
   E.resize();
 };
-E.detach = function () { E.area = null; E.msel = null; E.selPreviewBox = null; MMS.sel = null; MMS.focus = null; MMS.freeze = null; MMS.drag = null; MMS.link = null; MMS.barKey = ""; mmTextEl = null; E.liveInk = null; E.placing = null; E.ro?.disconnect(); E.ro = null; cancelAnimationFrame(E.raf); E.raf = 0; E.stage = null; textEd = null; E.sel = null; E.snap = null; E.clearThumbs(); };
+E.detach = function () { E.area = null; E.msel = null; E.selPreviewBox = null; MMS.sel = null; MMS.focus = null; MMS.hlTasks = false; MMS.freeze = null; MMS.drag = null; MMS.link = null; MMS.barKey = ""; mmTextEl = null; E.liveInk = null; E.placing = null; E.ro?.disconnect(); E.ro = null; cancelAnimationFrame(E.raf); E.raf = 0; E.stage = null; textEd = null; E.sel = null; E.snap = null; E.clearThumbs(); };
 E.fitZoom = () => Math.min((E.W - 24) / PW, 1.25);
 E.minZ = () => E.fitZoom() * 0.75; // etwas weiter als Seitenbreite herauszoomen: mehr Überblick
 E.maxZ = () => Math.max(E.fitZoom() * 10, 5);
@@ -7354,6 +7500,7 @@ function attachInput(stage) {
       const N = mmNodeAt(h.pg, h.x, h.y, 4 / E.z);
       if (MMS.link) { if (N) mmFinishLink(h.pg, N.id); else mmSelect(null, null); return; }
       if (state.tool === "text" && N) { mmEditText(h.pg, N.id); return; }
+      if (!N && e.pointerType !== "pen" && state.tool === "text") { const lk = mmLinkAt(h.pg, h.x, h.y); if (lk) { mmLinkEdit(h.pg, lk); return; } }
       if (e.pointerType === "pen" && state.tool === "pen") {
         let id = N ? N.id : null;
         if (!id) { const c = MMS.freeze && MMS.freeze.pg === h.pg ? MMS.freeze.id : MMS.sel && MMS.sel.pg === h.pg ? MMS.sel.id : null, r = c && mmRect(h.pg, c);
@@ -7684,6 +7831,7 @@ function attachInput(stage) {
       let ext = 0; for (let i = 0; i < st.p.length; i += 3) ext = Math.max(ext, Math.hypot(st.p[i] - st.p[0], st.p[i + 1] - st.p[1]));
       const tap = ext * E.z < 8;
       if (L.mm) { if (tap && !L.mm.wasSel) mmSelect(L.pg, L.mm.id); else mmWrite(L.pg, L.mm.id, st); E.requestDraw(); return; }
+      if (tap && !MMS.link) { const lk = mmLinkAt(L.pg, st.p[0], st.p[1]); if (lk) { E.requestDraw(); mmLinkEdit(L.pg, lk); return; } } // Querpfeil antippen
       if (tap && (MMS.sel || MMS.link)) { mmSelect(null, null); E.requestDraw(); return; } // Tipp neben die Knoten: Auswahl aufheben
     }
     if (L.mm) { E.requestDraw(); return; }

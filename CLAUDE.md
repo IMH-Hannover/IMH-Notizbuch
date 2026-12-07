@@ -42,6 +42,7 @@ Syntaxprüfung: größtes `<script>` aus index.html extrahieren und `node --chec
 - Knoten `t:4` (auf Platte `"N"+JSON`, Handschrift im Knoten unter `k`), Querpfeil `t:5` (`"L"+JSON`). Anordnung wird aus dem Baum berechnet (`mmLayout`), Modus im Wurzelknoten (`l`: r/t/f).
 - Knoten unveränderlich behandeln (`mmUpdate` → `replaceItems`), sonst greifen Rückgängig und Zusammenführen nicht. Tests: `tests/run_mindmap.js` (Tablet/PC), `tests/run_mindmap_handy.js` (Handy, KI nachgebaut).
 - KI über `Vx` (Gemini): `mmIdeas` (Äste erweitern), `mmMake` (Mindmap aus Text/Foto). `mmToText` Handschrift → `tx`. Fokus `MMS.focus` (nur Ast, in `mmLayout`).
+- Aufgaben-Übersicht `mmTasksSheet` (mehrere Knoten → IMH Chat), Deal am Knoten `pd:{id,t}` (`mmDealPop`), Pfeil-Beschriftung `tx` am `L`-Item (`mmLinkEdit`, Treffer über `MMS.lp`), Präsentieren `mmShow`. Format in `connector/src/format.js` gespiegelt.
 
 ## Offen
 - Connector: Einrichtung in Google Cloud (`connector/einrichten.sh`) und in claude.ai, danach Test mit echter Notiz.

@@ -21,7 +21,7 @@ jobs:
         working-directory: connector
       - uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: projects/20846939388/locations/global/workloadIdentityPools/github/providers/github
+          workload_identity_provider: projects/500521678983/locations/global/workloadIdentityPools/github/providers/github
           service_account: notizbuch-deploy@imh-notizbuch.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v2
       - run: >-
