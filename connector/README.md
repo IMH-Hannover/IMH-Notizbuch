@@ -15,6 +15,8 @@ Remote-MCP-Server auf Cloud Run (Projekt `imh-notizbuch`, europe-west3). Claude 
 | `notiz_ergaenzen` | Hängt Text unter den vorhandenen Inhalt oder fügt eine Mindmap-Seite an. |
 | `mindmap_aus_zusammenfassung` | Macht aus einer Gesprächszusammenfassung eine Mindmap-Seite. Die App hat dafür den gleichen Knopf „Als Mindmap“. |
 | `aufgaben_aus_notiz` | Legt Aufgaben in IMH Chat an (Brücke `/notizbuch`) und setzt Aufgaben-Plaketten in die Notiz. |
+| `notiz_an_chat_senden` | Schickt die PDF-Kopie der Notiz (Drive, appProperty `imhNote`) über die Brücke an einen Chat/eine Person; ist sie veraltet, legt es einen Auftrag `pdfSenden` an, den die App ausführt. |
+| `pdf_importieren` | PDF/Bild aus Drive (oder base64 → Ordner „Eingang“) als Auftrag `importe` an die App; die App macht daraus eine beschreibbare Notiz. |
 
 ## Schreiben, ohne zu überschreiben
 1. Die Datei wird frisch gelesen.

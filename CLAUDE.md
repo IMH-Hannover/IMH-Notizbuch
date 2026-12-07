@@ -47,4 +47,4 @@ Syntaxprüfung: größtes `<script>` aus index.html extrahieren und `node --chec
 
 ## Offen
 - Connector läuft (https://notizbuch-connector-500521678983.europe-west3.run.app/mcp, Projektnummer 500521678983, Aufruf ohne Cloud-Run-Rechteprüfung wegen Domain-Richtlinie). In claude.ai bisher nur im Konto buchhaltung@ eingebunden; für alle: Organisationseinstellungen → Connectors.
-- Notiz als PDF aus dem Connector an IMH Chat: nur über die Brücke `/notizbuch` (aktion „senden“) bzw. W.dateiSenden, nichts Paralleles bauen; PDF entsteht bisher nur in der App.
+- Connector ↔ PDF: `notiz_an_chat_senden` (PDF-Kopie aus Drive über die Brücke `/notizbuch` „senden“, sonst Auftrag `pdfSenden`) und `pdf_importieren` (Auftrag `importe`). Aufträge = `_auftrag_*.json` im Ordner „IMH Notizbuch“, ausgeführt von `Auftrag` in index.html (`JOB_VERSION` 4). Test: `tests/run_auftrag_claude.js`.

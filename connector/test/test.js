@@ -29,6 +29,8 @@ const chatAufrufe = [];
 async function apiFetch(url, opts) {
   if (String(url).startsWith("https://imh-chat.web.app/notizbuch")) {
     const b = JSON.parse(opts.body); chatAufrufe.push({ auth: opts.headers.Authorization, ...b });
+    if (b.aktion === "chats") return new Response(JSON.stringify({ chats: [{ id: "c1", name: "Team Bau", art: "gruppe" }, { id: "c2", name: "Buchhaltung", art: "gruppe" }], personen: [{ name: "Vlad Test", email: "vlad@imh-hannover.de" }, { name: "Jan", email: "jan@imh-hannover.de", ich: true }] }), { status: 200 });
+    if (b.aktion === "senden") return new Response(JSON.stringify({ ok: true, chat: b.chat === "c1" ? "Team Bau" : "Vlad Test", chatId: b.chat || "d9" }), { status: 200 });
     return new Response(JSON.stringify({ id: "A" + chatAufrufe.length, zustaendig: b.zustaendig || "Jan (ich)" }), { status: 200 });
   }
   return driveFetch(url, opts);
@@ -113,7 +115,7 @@ function vorbereiten() {
   const tool = async (name, args) => { const r = await rpc("tools/call", { name, arguments: args }); const t = r.content.find((c) => c.type === "text")?.text || ""; return { r, t, j: (() => { try { return JSON.parse(t); } catch { return null; } })(), err: !!r.isError }; };
   await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
   const liste = await rpc("tools/list", {});
-  ok("8 Werkzeuge", liste.tools.length === 8, liste.tools.map((t) => t.name).join(","));
+  ok("10 Werkzeuge", liste.tools.length === 10, liste.tools.map((t) => t.name).join(","));
 
   let x = await tool("notizen_auflisten", {});
   ok("Auflisten: beide Notizbücher und Ordner", x.j?.anzahl === 2 && x.j.notizbuecher.includes("Team Bau") && x.j.ordner["Persönlich"].includes("Kunden / Müller"), x.t);
@@ -181,6 +183,37 @@ function vorbereiten() {
   const chips = letzte.pages.flatMap((p) => p.items).filter((s) => s.includes('"task":{"id":"A')).map((s) => JSON.parse(s.slice(1)));
   ok("Aufgaben in IMH Chat angelegt (Google-Token, Link zur Notiz)", x.j?.angelegt.length === 2 && chatAufrufe[0].auth === "Bearer tok" && chatAufrufe[0].aktion === "anlegen" && /#n=n1aaaaaaaaaaaa/.test(chatAufrufe[0].notizen) && chatAufrufe[0].frist === "2026-12-11", x.t);
   ok("Aufgaben-Plaketten in der Notiz", chips.length === 2 && chips[0].task.l === "chat" && chips[0].task.due === "2026-12-11" && /fällig 11\.12\./.test(chips[0].txt), JSON.stringify(chips));
+
+  // ---- Notiz als PDF an IMH Chat
+  const pdfOrd = M.mk({ name: "PDF", mimeType: "application/vnd.google-apps.folder", parents: [D.root.id] });
+  const kopie = M.mk({ name: "Besprechung Müller.pdf", parents: [pdfOrd.id], mimeType: "application/pdf", appProperties: { imhNote: "n1aaaaaaaaaaaa", u: String(letzte.updated) } }, Buffer.from("%PDF-1.4 test"));
+  chatAufrufe.length = 0;
+  x = await tool("notiz_an_chat_senden", { notiz: "Besprechung Müller", chat: "team bau", text: "Zur Info" });
+  const snd = chatAufrufe.find((c) => c.aktion === "senden");
+  ok("Notiz-PDF sofort an Chat gesendet", x.j?.gesendet === true && snd?.chat === "c1" && Buffer.from(snd.base64, "base64").toString() === "%PDF-1.4 test" && snd.name === "Besprechung Müller.pdf" && snd.text === "Zur Info", x.t);
+  kopie.appProperties.u = "1"; kopie.modifiedTime = new Date(0).toISOString(); chatAufrufe.length = 0;
+  x = await tool("notiz_an_chat_senden", { notiz: "n1aaaaaaaaaaaa", person: "Vlad" });
+  const job = [...M.files.values()].find((f) => /^_auftrag_claude_/.test(f.name) && f.content.toString().includes("pdfSenden"));
+  const jj = job && JSON.parse(job.content.toString());
+  ok("Veraltete Kopie: Auftrag an die App (aktuelles PDF)", x.j?.geplant && !chatAufrufe.some((c) => c.aktion === "senden") && jj?.min === 4 && jj.pdfSenden[0].person === "vlad@imh-hannover.de" && jj.pdfSenden[0].notiz === "n1aaaaaaaaaaaa" && job.parents.includes(D.root.id), x.t);
+  x = await tool("notiz_an_chat_senden", { notiz: "n1aaaaaaaaaaaa", person: "Vlad", sofort: true });
+  ok("sofort: ältere Kopie geht gleich raus", x.j?.gesendet === true && /geändert/.test(x.j.hinweis), x.t);
+  x = await tool("notiz_an_chat_senden", { notiz: "n1aaaaaaaaaaaa", chat: "Gibtsnicht" });
+  ok("Unbekannter Chat: klare Meldung", x.err && /nicht gefunden/.test(x.t), x.t);
+
+  // ---- PDF ins Notizbuch
+  const anh = M.mk({ name: "Angebot Dach.pdf", parents: ["root"], mimeType: "application/pdf" }, Buffer.from("%PDF-1.4 a"));
+  x = await tool("pdf_importieren", { drive: "https://drive.google.com/file/d/" + anh.id + "padding00000000/view", ordner: "Müller" });
+  ok("Ungültiger Link abgelehnt", x.err, x.t);
+  x = await tool("pdf_importieren", { drive: anh.id + "", ordner: "Müller" });
+  const imp = [...M.files.values()].filter((f) => /^_auftrag_claude_/.test(f.name) && f.content.toString().includes("importe")).map((f) => JSON.parse(f.content.toString()));
+  ok("PDF aus Drive: Import-Auftrag mit Ordnerpfad", x.j?.geplant && imp[0]?.importe[0].datei === anh.id && imp[0].importe[0].pfad.join("/") === "Kunden/Müller" && imp[0].importe[0].titel === "Angebot Dach", x.t);
+  x = await tool("pdf_importieren", { base64: Buffer.from("%PDF-1.4 b").toString("base64"), name: "Scan.pdf", ordner: "Neu / Eingang", ordner_anlegen: true });
+  const ein = [...M.files.values()].find((f) => f.name === "Scan.pdf"), eo = ein && M.files.get(ein.parents[0]);
+  ok("PDF als base64: in „Eingang“ abgelegt und Auftrag", x.j?.geplant && eo?.name === "Eingang" && /Neu \/ Eingang/.test(x.j.ordner), x.t);
+  const bild = M.mk({ name: "Tabelle", parents: ["root"], mimeType: "application/vnd.google-apps.spreadsheet" });
+  x = await tool("pdf_importieren", { drive: bild.id });
+  ok("Kein PDF/Bild: abgelehnt", x.err && /kein PDF/.test(x.t), x.t);
 
   srv.close();
   console.log(fehler ? `\n${fehler} Fehler` : "\nAlles OK");

@@ -3488,7 +3488,7 @@ async function startFolderImport() {
 }
 /* ---------- Aufträge: von Claude in Drive abgelegte Arbeitsaufträge (Ordner anlegen, Notizen einsortieren, PDFs importieren) ---------- */
 // Datei „_auftrag_<name>.json“ im Ordner „IMH Notizbuch“. Wird auf genau einem Gerät ausgeführt (Sperre über Drive) und danach als erledigt markiert.
-const JOB_VERSION = 3; // höher setzen, wenn Aufträge neue Felder bekommen (Auftrag mit „min“ wartet dann auf die neue App)
+const JOB_VERSION = 4; // höher setzen, wenn Aufträge neue Felder bekommen (Auftrag mit „min“ wartet dann auf die neue App)
 const Auftrag = {
   busy: false,
   async check() {
@@ -3587,8 +3587,21 @@ const Auftrag = {
           await kvPut("imp:" + x.datei, id); ok++; Sync.soon(3000);
         } catch (e) { bad.push(x.titel); }
       }
-      const msg = `${job.titel || "Auftrag"} erledigt: ${ok} Notiz${ok === 1 ? "" : "en"} importiert, ${moved} einsortiert.` + (bad.length ? ` Nicht lesbar (${bad.length}): ${bad.slice(0, 4).join(", ")}${bad.length > 4 ? " …" : ""}` : "");
-      await Drive.patchMeta(f.id, { name: / \(erledigt\)\.json$/.test(f.name) ? f.name : f.name.replace(/\.json$/, "") + " (erledigt).json", appProperties: { st: bad.length && !ok ? "fehler" : "fertig", dev: Devices.id(), t: String(Date.now()), ergebnis: msg.slice(0, 120) } });
+      // 4. Notizen als PDF an IMH Chat senden (Auftrag vom Claude-Connector, wenn in Drive noch keine aktuelle PDF-Kopie lag)
+      let sent = 0; const sendBad = [];
+      for (let i = 0; i < (job.pdfSenden || []).length; i++) {
+        const x = job.pdfSenden[i], k = "snd:" + f.id + ":" + i; if (await kvGet(k)) { sent++; continue; }
+        say(`${job.titel || "Auftrag"}: PDF wird erstellt …`);
+        try {
+          const r = await notePdfFile(x.notiz, () => {}); if (!r) throw { msg: "Notiz nicht gefunden" };
+          if (r.blob.size > 20 * 1048576) throw { msg: "PDF größer als 20 MB" };
+          await ChatTasks.call("senden", { ...(x.chat ? { chat: x.chat } : { person: x.person }), name: r.name, base64: await blobB64(r.blob), text: x.text || "" });
+          await kvPut(k, 1); sent++;
+        } catch (e) { if (e?.code === "auth" || e?.code === "offline") throw e; sendBad.push((x.titel || "Notiz") + (e?.msg ? " (" + e.msg + ")" : "")); }
+      }
+      const msg = (job.pdfSenden?.length && !(job.importe || []).length ? `${job.titel || "Auftrag"} erledigt: ${sent} PDF an IMH Chat gesendet.` : `${job.titel || "Auftrag"} erledigt: ${ok} Notiz${ok === 1 ? "" : "en"} importiert, ${moved} einsortiert.` + (sent ? ` ${sent} PDF an IMH Chat gesendet.` : ""))
+        + (bad.length ? ` Nicht lesbar (${bad.length}): ${bad.slice(0, 4).join(", ")}${bad.length > 4 ? " …" : ""}` : "") + (sendBad.length ? ` Nicht gesendet: ${sendBad.slice(0, 3).join(", ")}` : "");
+      await Drive.patchMeta(f.id, { name: / \(erledigt\)\.json$/.test(f.name) ? f.name : f.name.replace(/\.json$/, "") + " (erledigt).json", appProperties: { st: (bad.length && !ok) || (sendBad.length && !sent) ? "fehler" : "fertig", dev: Devices.id(), t: String(Date.now()), ergebnis: msg.slice(0, 120) } });
       say(msg); setTimeout(() => { if (state.notice === msg) { state.notice = ""; if (state.view === "lib") render(); } }, 20000);
       Sync.soon(1500);
     } catch (e) { const v = (+f.appProperties?.v || 0) + (e?.code === "auth" || e?.code === "offline" ? 0 : 1); await this.beat(f, { st: v >= 3 ? "fehler" : "offen", v: String(v), fehler: String(e?.code || e?.message || "Fehler").slice(0, 60) }); return "fail"; } // nach 3 Fehlversuchen liegen lassen
