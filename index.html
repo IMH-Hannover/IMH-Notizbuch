@@ -5921,27 +5921,28 @@ const Plaud = {
   on() { return NHttp.on() && !!this.cfg?.ut; },
   base: (x) => (/^https?:\/\//.test(x) ? x : "https://" + x).replace(/\/+$/, ""),
   async req(api, method, path, token, body) {
-    const url = api + path + (path.includes("?") ? "&" : "?") + "r=" + Math.random().toString(36).slice(2);
-    const r = await NHttp.call(method, url, { "Content-Type": "application/json", Accept: "application/json", "app-platform": "web", "edit-from": "web", ...(token ? { Authorization: "Bearer " + token } : {}) }, body === undefined ? "" : JSON.stringify(body));
+    const auth = path.startsWith("/auth/"); // Anmeldung genau wie die Plaud-Web-App, ohne Zusätze
+    const url = auth ? api + path : api + path + (path.includes("?") ? "&" : "?") + "r=" + Math.random().toString(36).slice(2);
+    const r = await NHttp.call(method, url, { "Content-Type": "application/json", ...(auth ? {} : { Accept: "application/json", "app-platform": "web", "edit-from": "web" }), ...(token ? { Authorization: "Bearer " + token } : {}) }, body === undefined ? "" : JSON.stringify(body));
     if (r.status === 0) throw { code: navigator.onLine === false ? "offline" : "net", detail: r.out };
     if (r.status === 401) throw { code: "plaudtoken" };
     let j = null; try { j = JSON.parse(r.out); } catch {}
     if (!j || r.status >= 400) throw { code: "http" + r.status, detail: j?.msg || "" };
     return j;
   },
-  async sendCode(email) {
-    let api = "https://api.plaud.ai";
+  // zuerst der EU-Server (IMH-Konten liegen dort); ein Umweg über den globalen Server kann eine zweite Code-Mail auslösen
+  async sendCode(email, api = this.cfg?.api || localStorage.getItem("imh:plaudapi") || "https://api-euc1.plaud.ai") {
     for (let i = 0; i < 4; i++) {
       const j = await this.req(api, "POST", "/auth/otp-send-code", "", { username: email });
       if (j.status === -302 && j.data?.domains?.api) { api = this.base(j.data.domains.api); continue; }
-      if (j.status === 0 && j.token) return { api, otp: j.token };
-      throw { code: "plaud", detail: j.msg || "" };
+      if (j.status === 0 && j.token) { try { localStorage.setItem("imh:plaudapi", api); } catch {} return { api, otp: j.token }; }
+      throw { code: "plaud", detail: (j.msg || "") + " [" + api.replace("https://", "") + ", " + j.status + "]" };
     }
     throw { code: "plaud", detail: "Region nicht ermittelbar" };
   },
   async verify(api, otp, code) {
     const j = await this.req(api, "POST", "/auth/otp-login", "", { code, token: otp });
-    const t = j.access_token || j.data?.access_token; if (!t) throw { code: "plaud", detail: j.msg || "Code nicht angenommen" };
+    const t = j.access_token || j.data?.access_token; if (!t) throw { code: "plaud", detail: (j.msg || "Code nicht angenommen") + " [" + api.replace("https://", "") + ", " + j.status + "]" };
     return t;
   },
   // Aufnahmen verlangen in der EU einen Arbeitsbereichs-Token (24 h), der aus dem Benutzer-Token entsteht
@@ -6021,7 +6022,12 @@ function openPlaud() {
   const mail = el("input", { type: "email", placeholder: "E-Mail-Adresse des Plaud-Kontos", autocomplete: "email" });
   const code = el("input", { type: "text", inputmode: "numeric", placeholder: "Code aus der E-Mail", autocomplete: "one-time-code" });
   const back = el("input", { type: "checkbox" });
-  const codeRow = el("label", { hidden: true }, "Code", code);
+  const resend = el("button", { type: "button", class: "btn ghost", text: "Neuen Code senden", onclick: async () => {
+    err.hidden = true; resend.disabled = true;
+    try { step = await Plaud.sendCode(mail.value.trim(), step?.api); code.value = ""; toast("Neuer Code ist unterwegs – nur den aus der neuesten Mail verwenden.", 4000); code.focus(); } catch (e2) { fail(e2); } finally { resend.disabled = false; }
+  } });
+  const codeRow = el("div", { hidden: true }, el("label", {}, "Code (aus der neuesten Plaud-Mail)", code), el("div", { class: "row" }, resend));
+  mail.oninput = () => { if (step) { step = null; codeRow.hidden = true; ok.textContent = "Code anfordern"; } };
   const ok = el("button", { class: "btn primary", text: "Code anfordern" });
   let step = null;
   sheet.onsubmit = async (e) => {
@@ -6031,7 +6037,7 @@ function openPlaud() {
         const v = mail.value.trim(); if (!v) { mail.focus(); return; }
         step = await Plaud.sendCode(v); codeRow.hidden = false; ok.textContent = "Verbinden"; setTimeout(() => code.focus(), 50);
       } else {
-        const ut = await Plaud.verify(step.api, step.otp, code.value.trim());
+        const ut = await Plaud.verify(step.api, step.otp, code.value.replace(/\s/g, ""));
         const d = new Date(); d.setHours(0, 0, 0, 0);
         Plaud.save({ api: step.api, ut, email: mail.value.trim(), since: back.checked ? d.getTime() - 14 * 864e5 : d.getTime() });
         close(); toast("Plaud verbunden ✓ – neue Aufnahmen werden automatisch übernommen.", 4000);
