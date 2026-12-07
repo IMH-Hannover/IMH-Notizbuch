@@ -1345,7 +1345,8 @@ function layoutText(it) {
   L = { lines, w: maxW, h: lines.length * it.z * 1.3 };
   layoutCache.set(it, L); return L;
 }
-document.fonts?.ready?.then(() => { layoutCache = new WeakMap(); E.requestDraw?.(); });
+let fontV = 0; // zählt hoch, wenn Schriften nachgeladen sind – macht den Tinten-Puffer voller Seiten ungültig
+document.fonts?.ready?.then(() => { layoutCache = new WeakMap(); fontV++; E.requestDraw?.(); });
 
 /* ================= Zeichnen ================= */
 const bboxCache = new WeakMap();
@@ -1510,7 +1511,7 @@ function paintPage(ctx, pg, s, o = {}) {
 
 // Tinten-Puffer: nur für sehr volle Seiten, damit Zoomen auch dort flüssig bleibt
 const inkIds = new WeakMap(); let inkSeq = 0;
-const inkKey = (pg) => { let h = 7; for (const it of pg.items) { let id = inkIds.get(it); if (!id) inkIds.set(it, id = ++inkSeq); h = (Math.imul(h, 31) + id) | 0; } return pg.items.length + ":" + h; };
+const inkKey = (pg) => { let h = 7; for (const it of pg.items) { let id = inkIds.get(it); if (!id) inkIds.set(it, id = ++inkSeq); h = (Math.imul(h, 31) + id) | 0; } return pg.items.length + ":" + h + ":" + (pg.sc || 0) + ":" + fontV; }; // Maßstab ändert Messwerte
 function inkWeight(pg) {
   const k = pg.items.length + ":" + (pg.items[pg.items.length - 1] ? encodeCached(pg.items[pg.items.length - 1]).length : 0);
   if (pg._iw && pg._iw.k === k) return pg._iw.v;
@@ -1599,6 +1600,8 @@ const Store = (() => {
   };
 })();
 const LS = { putBlob: (k, v) => Store.put("blobs", k, v), getBlob: (k) => Store.get("blobs", k).catch(() => null), delBlob: (k) => Store.del("blobs", k).catch(() => {}) };
+// fetch mit Zeitlimit: reißt die Verbindung still ab, endet der Aufruf als Netzfehler, statt ewig zu hängen (auch das Lesen der Antwort)
+const fetchT = (url, opts = {}, ms = 60000) => { const ctl = new AbortController(); setTimeout(() => ctl.abort(), ms); return fetch(url, { ...opts, signal: ctl.signal }).catch((e) => { throw e?.name === "AbortError" ? new TypeError("Zeitüberschreitung") : e; }); };
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej({ code: "timeout" }), ms))]);
 const retry = (fn) => fn();
 const kvGet = (k) => Store.get("kv", k).catch(() => undefined), kvPut = (k, v) => Store.put("kv", k, v).catch(() => {});
@@ -1628,6 +1631,7 @@ async function initApp() {
   } catch (e) { state.loadErr = "Die lokale Ablage dieses Geräts ist nicht verfügbar (privates Fenster?)."; }
   state.ready = true; render();
   if (Native) nativeIncoming();
+  setTimeout(() => Rec.recover().catch(() => {}), 1200);
   if (!Native && Auth.email) Auth.load().catch(() => {}); // Anmeldefenster von Google vorladen, damit das Erneuern beim ersten Klick sofort geht
   // einmalig: Kennzeichen „Sprachaufnahme“ für vorhandene Notizen nachtragen
   (async () => { let ch = false; for (const m of [...state.notes.values()]) { if (m.au !== undefined) continue; const r = await Store.get("notes", m.id).catch(() => null); if (!r) continue; const nm = metaOf(r); await Store.put("meta", m.id, nm); if (state.notes.has(m.id)) state.notes.set(m.id, nm); if (nm.au) ch = true; } if (ch && state.view === "lib") renderLibSoon(); })().catch(() => {});
@@ -1645,16 +1649,25 @@ async function initApp() {
 
 /* ---------- Ordner & Notiz-Metadaten ---------- */
 async function saveFolder(f) {
+  const old = state.folders.get(f.id), sp0 = old ? spaceOfFolder(old.id) : null;
   const rec = { ...f, updated: Date.now(), dirty: true, deleted: !!f.deleted };
   await Store.put("folders", rec.id, rec);
   if (rec.deleted) state.folders.delete(rec.id); else state.folders.set(rec.id, rec);
+  if (old && !rec.deleted && spaceOfFolder(rec.id) !== sp0) { // in ein anderes Notizbuch verschoben: enthaltene Notizen dorthin mitnehmen
+    const under = (fid) => { let c = fid, g = 0; while (c && g++ < 60) { if (c === rec.id) return true; c = state.folders.get(c)?.parent || ""; } return false; };
+    for (const m of [...state.notes.values()]) if (m.folder && under(m.folder)) await updateNoteMeta(m.id, {});
+  }
   Sync.soon(); return rec;
 }
 async function updateNoteMeta(id, patch) {
-  const rec = await Store.get("notes", id); if (!rec) return;
-  Object.assign(rec, patch, { updated: Date.now(), dirty: true });
-  await Store.put("notes", id, rec); const m = metaOf(rec); await Store.put("meta", id, m);
-  if (rec.deleted) state.notes.delete(id); else state.notes.set(id, m);
+  let rec = null;
+  await withRecLock(id, async () => { // nicht mit dem Abgleich verschränken (sonst überschreibt er die Änderung)
+    rec = await Store.get("notes", id); if (!rec) return;
+    Object.assign(rec, patch, { updated: Date.now(), dirty: true });
+    await Store.put("notes", id, rec); const m = metaOf(rec); await Store.put("meta", id, m);
+    if (rec.deleted) state.notes.delete(id); else state.notes.set(id, m);
+  });
+  if (!rec) return;
   if (state.note && state.note.id === id) { if (patch.title) state.note.title = patch.title; if (patch.folder != null) state.note.folder = patch.folder; }
   Sync.soon();
 }
@@ -1776,7 +1789,9 @@ const DRIVE = "https://www.googleapis.com/drive/v3", UPLOAD = "https://www.googl
 const Drive = {
   async fetch(url, opts = {}) {
     const t = await Auth.token();
-    const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: "Bearer " + t } });
+    let r;
+    try { r = await fetchT(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: "Bearer " + t } }, url.startsWith(UPLOAD) || url.includes("alt=media") ? 300000 : 60000); }
+    catch (e) { throw { code: "offline", detail: String(e?.message || e) }; }
     if (r.status === 401) { Auth.tok = null; throw { code: "auth" }; }
     if (!r.ok) throw { code: "http" + r.status, detail: (await r.text().catch(() => "")).slice(0, 300) };
     return r;
@@ -1878,6 +1893,26 @@ const Sync = {
       if (!cur || cur.name !== s.name) { this.changed = true; const rec = { id: fid, name: s.name, parent: "", color: cur ? cur.color : 5, isSpace: true, space: s.id, updated: 0, dirty: false }; await Store.put("folders", fid, rec); state.folders.set(fid, rec); }
     }
     for (const f of [...state.folders.values()]) if (f.isSpace && !ids.has(f.id)) { await Store.del("folders", f.id); state.folders.delete(f.id); this.changed = true; }
+    // Zugriff auf ein geteiltes Notizbuch entzogen oder Notizbuch gelöscht: dessen Notizen und Unterordner hier entfernen –
+    // erst, wenn es bei zwei Läufen im Abstand von mindestens 10 Minuten fehlt (kein Löschen wegen eines einzelnen Aussetzers)
+    const known = new Set(spaces.map((s) => s.id)), gone = (await kvGet("spacesGone")) || {}, now = Date.now();
+    for (const k of Object.keys(gone)) if (known.has(k)) delete gone[k];
+    for (const o of old.values()) if (!known.has(o.id) && !gone[o.id]) gone[o.id] = now;
+    for (const [sid, t0] of Object.entries(gone)) {
+      if (now - t0 < 600000) continue;
+      for (const m of await Store.all("meta")) {
+        if (state.note && state.note.id === m.id) continue;
+        const r = await Store.get("notes", m.id); if (!r || (r.drive?.space || "") !== sid) continue;
+        if (r.dirty) { r.drive = null; r.folder = ""; await Store.put("notes", m.id, r); const nm = metaOf(r); await Store.put("meta", m.id, nm); state.notes.set(m.id, nm); continue; } // Ungespeichertes bleibt – als eigene Notiz
+        await Store.del("notes", m.id); await Store.del("meta", m.id); await LS.delBlob("thumb:" + m.id); state.notes.delete(m.id);
+      }
+      const sf = spaceFolderId(sid), all = await Store.all("folders"), byId = new Map(all.map((x) => [x.id, x]));
+      const inSp = (x) => { let c = x.parent, g = 0; while (c && g++ < 60) { if (c === sf) return true; c = byId.get(c)?.parent || ""; } return false; };
+      for (const x of all) if (inSp(x)) { await Store.del("folders", x.id); state.folders.delete(x.id); }
+      await Store.del("kv", "lib:" + sid).catch(() => {});
+      delete gone[sid]; this.changed = true;
+    }
+    await kvPut("spacesGone", gone);
     return spaces;
   },
   async run() {
@@ -1924,7 +1959,8 @@ const Sync = {
       if (++done % 5 === 0) { this.prog = `(${done} Notizen geladen)`; this.refreshUi(); }
       if (local && local.drive && local.drive.id && local.drive.id !== f.id) continue; // liegt bereits in einem anderen Notizbuch
       if (openBusy(nid)) { this.waitOpen = true; continue; } // geöffnete Notiz wird gerade bearbeitet (Strich, Radieren, Verschieben, Text): später übernehmen
-      const rr = await (await Drive.download(f.id)).json();
+      let rr; try { rr = await (await Drive.download(f.id)).json(); }
+      catch (e) { if (e && (e.code === "auth" || e.code === "offline")) throw e; continue; } // eine kaputte Datei hält den übrigen Abgleich nicht auf
       if (!rr || !rr.id || !Array.isArray(rr.pages)) continue;
       if (state.note && state.note.id === nid && state.note.ver !== state.note.savedVer) await saveNote(state.note);
       await withRecLock(nid, async () => {
@@ -1978,8 +2014,12 @@ const Sync = {
         if (cv && String(cv.version) !== String(rec.drive.version)) { this.again = true; continue; }
       }
       const body = JSON.stringify({ v: 3, id: rec.id, title: rec.title, folder: rec.folder || "", created: rec.created, updated: rec.updated, pinned: !!rec.pinned, ...(rec.pd?.length ? { pd: rec.pd } : {}), ...(rec.au?.length ? { au: rec.au } : {}), ...(rec.trashed ? { trashed: rec.trashed } : {}), ...(rec.cust ? { cust: true } : {}), ...(rec.by ? { by: rec.by } : {}), ...(rec.src ? { src: rec.src } : {}), pages: rec.pages });
-      const res = rec.drive && rec.drive.id ? await Drive.update(rec.drive.id, body, "application/json", { description: rec.title })
-        : await Drive.create({ name: "notiz_" + rec.id + ".json", appProperties: { noteId: rec.id }, description: rec.title, parents: [ids.root], mimeType: "application/json" }, body, "application/json");
+      let res = null;
+      if (rec.drive && rec.drive.id) {
+        try { res = await Drive.update(rec.drive.id, body, "application/json", { description: rec.title }); }
+        catch (e) { if (e.code === "http404") rec.drive = null; else if (e.code === "http403") continue; else throw e; } // Datei in Drive endgültig gelöscht: neu anlegen · kein Schreibrecht: diese Notiz überspringen
+      }
+      if (!res) res = await Drive.create({ name: "notiz_" + rec.id + ".json", appProperties: { noteId: rec.id }, description: rec.title, parents: [ids.root], mimeType: "application/json" }, body, "application/json");
       const drive = { ...(rec.drive || {}), id: res.id, version: res.version, space: sp, base: { pages: rec.pages.map((p) => p.id), items: Object.fromEntries(rec.pages.map((p) => [p.id, p.items])) } };
       await this.pushPreviews(ids, { ...rec, drive });
       await withRecLock(m.id, async () => {
@@ -2019,7 +2059,7 @@ const Sync = {
     const hOf = (r) => hashStr(JSON.stringify([r.title, r.pages]));
     const fk = "aktef:" + spId; let folder = await kvGet(fk); if (!folder) { folder = await Drive.folder("Kundenakte PDF", spId); await kvPut(fk, folder); }
     const have = new Map((await Drive.list(`'${folder}' in parents and trashed=false`, "id,name,appProperties")).map((f) => [f.appProperties?.imhNote, f]));
-    const pdfMemo = new Map(), getPdf = async (r) => { if (!pdfMemo.has(r.id)) pdfMemo.set(r.id, (await notePdfFile(r.id, () => {}))?.blob || null); return pdfMemo.get(r.id); };
+    const pdfMemo = new Map(), getPdf = async (r) => { if (!pdfMemo.has(r.id)) pdfMemo.set(r.id, (await notePdfFile(r.id, () => {}).catch(() => null))?.blob || null); return pdfMemo.get(r.id); };
     let made = 0, more = false;
     for (const r of recs) {
       const h = hOf(r), ex = have.get(r.id); have.delete(r.id);
@@ -2104,7 +2144,7 @@ const Sync = {
         if (made >= 3 || state.view !== "lib") { this.again = made >= 3; break; }
         const ex = (await list()).get(m.id), u = String(m.updated);
         if (ex && ex.appProperties?.u === u) { map[m.id] = { u: m.updated, fid: ex.id }; continue; } // anderes Gerät war schneller
-        const r = await notePdfFile(m.id, () => {}); if (!r) continue; made++;
+        const r = await notePdfFile(m.id, () => {}).catch(() => null); if (!r) continue; made++; // Bild fehlt noch: beim nächsten Lauf
         const meta = { name: `${(m.title || "Notiz").replace(/[\\/:*?"<>|#]/g, "-").slice(0, 100)}.pdf`, description: m.folder && state.folders.has(m.folder) ? "Ordner: " + folderPath(m.folder).map((id) => state.folders.get(id)?.name || "").filter(Boolean).join(" / ") : "", appProperties: { imhNote: m.id, u } };
         let f = null;
         if (ex) { try { f = await Drive.update(ex.id, r.blob, "application/pdf", meta); } catch (e) { if (e.code !== "http404" && e.code !== "http403") throw e; } }
@@ -2150,17 +2190,20 @@ const Sync = {
     const f = files[0];
     let remoteFolders = [];
     if (f && String(f.version) !== String(lib.version)) { try { remoteFolders = (await (await Drive.download(f.id)).json()).folders || []; } catch {} }
-    const inSpace = (x) => !x.isSpace && spaceOfFolder(x.id) === sp;
     const all = await Store.all("folders");
     const byId = new Map(all.map((x) => [x.id, x]));
+    // Zugehörigkeit über alle Ordner bestimmen – auch gelöschte, sonst landet die Löschmarke im falschen Notizbuch und der Ordner kehrt zurück
+    const spaceOf = (id) => { let c = id, g = 0; while (c && g++ < 60) { const x = byId.get(c); if (!x) break; if (x.isSpace) return x.space; c = x.parent || ""; } return ""; };
+    const inSpace = (x) => !x.isSpace && spaceOf(x.id) === sp;
     for (const r of remoteFolders) {
       if (r.isSpace) continue;
       if (sp && !r.parent) r.parent = spaceFolderId(sp);
       const l = byId.get(r.id);
-      if (!l || (!l.dirty && (r.updated || 0) !== (l.updated || 0)) || (l.dirty && (r.updated || 0) > (l.updated || 0))) {
+      if (!l || (r.updated || 0) > (l.updated || 0)) { // nur ein neuerer Stand aus Drive gewinnt
         const rec = { ...r, dirty: false }; byId.set(r.id, rec); await Store.put("folders", r.id, rec); this.changed = true;
       }
     }
+    for (const x of await Store.all("folders")) { const b = byId.get(x.id); if (!b || (x.updated || 0) > (b.updated || 0)) byId.set(x.id, x); } // währenddessen angelegte/geänderte Ordner nicht verlieren
     state.folders = new Map([...byId.values()].filter((x) => !x.deleted).map((x) => [x.id, x]));
     const mine = [...byId.values()].filter(inSpace);
     const folderPath = (id) => { const parts = []; let c = id, g = 0; while (c && byId.has(c) && g++ < 50) { parts.unshift(byId.get(c).name); c = byId.get(c).parent || ""; } return parts.join(" / "); };
@@ -2177,7 +2220,7 @@ const Sync = {
     if (h !== lib.hash || anyDirty || !f) {
       const res = f ? await Drive.update(f.id, body, "application/json") : await Drive.create({ name: "_bibliothek.json", parents: [ids.root], mimeType: "application/json" }, body, "application/json");
       lib = { id: res.id, version: res.version, hash: h };
-      for (const x of mine) if (x.dirty) { x.dirty = false; await Store.put("folders", x.id, x); }
+      for (const x of mine) if (x.dirty) { const cur = await Store.get("folders", x.id); if (cur && (cur.updated || 0) === (x.updated || 0)) { cur.dirty = false; await Store.put("folders", x.id, cur); } } // inzwischen erneut geändert: bleibt zum Hochladen markiert
     } else if (f) lib.version = f.version;
     await kvPut(libKey, lib);
   },
@@ -2814,6 +2857,7 @@ async function notePdfPages(id, say) {
       const W = 1400, s = W / PW, H = Math.round(pg.h * s);
       const c = document.createElement("canvas"); c.width = W; c.height = H;
       let img = null; if (pg.bg) img = await loadImgOnce(pg.bg);
+      if (pg.bg && !img) throw { code: "bg", msg: `Seite ${i + 1}: Das Hintergrundbild (PDF/Foto) ist noch nicht auf diesem Gerät. Bitte mit Internetverbindung erneut versuchen.` }; // nie mit grauer Seite exportieren
       if (isMM(pg)) await mmPreload(pg);
       paintPage(c.getContext("2d"), pg, s, { img, gridColor: "#d4deea", gridWidth: 1.4 });
       const jpeg = new Uint8Array(await (await canvasBlob(c, "image/jpeg", 0.86)).arrayBuffer());
@@ -2851,7 +2895,7 @@ function sendToChat(getFile, say) { // getFile: () => Promise<File>
   const note = el("input", { placeholder: "Nachricht dazu (optional)", autocomplete: "off" });
   const list = el("div", { class: "chlist", role: "listbox" }, el("p", { class: "chhint", text: "Chats werden geladen …" }));
   const stat = el("p", { class: "chstat" });
-  const upd = () => { stat.textContent = fileErr ? "PDF konnte nicht erstellt werden." : file ? `${file.name} · ${(file.size / 1048576).toFixed(1).replace(".", ",")} MB` : "PDF wird erstellt …"; };
+  const upd = () => { stat.textContent = fileErr ? (fileErr.msg || "PDF konnte nicht erstellt werden.") : file ? `${file.name} · ${(file.size / 1048576).toFixed(1).replace(".", ",")} MB` : "PDF wird erstellt …"; };
   const close = () => scrim.remove();
   const send = async (target, label) => {
     if (busy) return; busy = true; sheet.classList.add("busy");
@@ -2863,7 +2907,7 @@ function sendToChat(getFile, say) { // getFile: () => Promise<File>
       const r = await ChatTasks.call("senden", { ...target, name: f.name, base64: await blobB64(f), text: note.value.trim() });
       try { localStorage.setItem("imh:lastchat", r.chatId || ""); } catch {}
       close(); say(`PDF an „${r.chat || label}“ gesendet.`, 4000);
-    } catch (e) { busy = false; sheet.classList.remove("busy"); stat.textContent = fileErr ? "PDF konnte nicht erstellt werden." : ChatTasks.why(e); }
+    } catch (e) { busy = false; sheet.classList.remove("busy"); stat.textContent = fileErr ? (fileErr.msg || "PDF konnte nicht erstellt werden.") : ChatTasks.why(e); }
   };
   const row = (name, sub, target) => el("button", { type: "button", class: "chrow", role: "option", onclick: () => send(target, name) },
     el("span", { class: "chav", text: (name.match(/\p{L}/u) || ["#"])[0].toUpperCase() }), el("span", { class: "chtx" }, el("b", { text: name }), sub ? el("small", { text: sub }) : null));
@@ -3050,7 +3094,7 @@ async function exportSealedPdf(id) {
         } })));
     const scrim = el("div", { class: "scrim" }, sheet); document.body.append(scrim);
     return { bytes, tsa, fileHash, drive, issuers };
-  } catch (e) { say("Versiegeltes PDF konnte nicht erstellt werden.", 5000); }
+  } catch (e) { say(e?.msg || "Versiegeltes PDF konnte nicht erstellt werden.", 7000); }
 }
 function exportNotePdf(id) { pdfShareSheet(id); }
 async function exportNotePdfOther(id) {
@@ -3067,7 +3111,7 @@ async function exportNotePdfOther(id) {
       say("PDF wurde heruntergeladen.", 3000);
     }
     if (state.view === "edit") hideToast();
-  } catch (e) { say("PDF konnte nicht erstellt werden.", 5000); }
+  } catch (e) { say(e?.msg || "PDF konnte nicht erstellt werden.", 7000); }
 }
 
 /* ================= Import: Bilder & PDF ================= */
@@ -3299,8 +3343,11 @@ const Devices = {
     const last = +localStorage.getItem("imh:devcheck") || 0; if (Date.now() - last < 30 * 60000) return;
     const { f, d } = await this.read(ids); const me = this.id(), e = d.devices[me];
     if (e && e.wipe) { d.devices[me] = { ...e, wipe: false, wiped: Date.now() }; await this.write(ids, f, d).catch(() => {}); await wipeDevice("Dieses Gerät wurde aus der Ferne gesperrt. Alle Notizdaten wurden hier gelöscht – in Google Drive sind sie weiterhin vorhanden."); return; }
-    d.devices[me] = { ...(e || {}), name: this.name(), seen: Date.now(), ua: navigator.userAgent.slice(0, 120) };
-    await this.write(ids, f, d); localStorage.setItem("imh:devcheck", String(Date.now()));
+    // unmittelbar vor dem Schreiben frisch lesen und nur den eigenen Eintrag ändern – sonst ginge eine gerade angeforderte Löschung verloren
+    const cur = await this.read(ids), dd = cur.d.devices ? cur.d : { ...cur.d, devices: {} }, ce = dd.devices[me];
+    if (ce && ce.wipe) { this.last = 0; localStorage.removeItem("imh:devcheck"); return this.check(ids); }
+    dd.devices[me] = { ...(ce || e || {}), name: this.name(), seen: Date.now(), ua: navigator.userAgent.slice(0, 120) };
+    await this.write(ids, cur.f, dd); localStorage.setItem("imh:devcheck", String(Date.now()));
   },
 };
 async function wipeDevice(msg) {
@@ -3334,8 +3381,9 @@ function openSecurity() {
         dev.lastChild.textContent = "Geht ein Gerät verloren: „Daten löschen“ tippen. Sobald es online ist, werden dort alle Notizen gelöscht und das Konto abgemeldet. In Google Drive bleibt alles erhalten.";
         for (const [id, x] of rows) {
           let armed = false;
-          const b = id === me ? el("span", { class: "tkp", text: "dieses Gerät" }) : x.wiped ? el("button", { type: "button", class: "btn ghost small", text: "Daten gelöscht – entfernen", onclick: async () => { delete d.devices[id]; await Devices.write(ids, f, d); draw(); } }) : x.wipe ? el("span", { class: "tkp", style: "color:var(--danger)", text: "Löschung angefordert" })
-            : el("button", { type: "button", class: "btn ghost small danger", text: "Daten löschen", onclick: async () => { if (!armed) { armed = true; b.textContent = "Wirklich?"; return; } b.disabled = true; d.devices[id].wipe = true; d.devices[id].wipeAt = Date.now(); await Devices.write(ids, f, d); draw(); } });
+          const b = id === me ? el("span", { class: "tkp", text: "dieses Gerät" }) : x.wiped ? el("button", { type: "button", class: "btn ghost small", text: "Daten gelöscht – entfernen", onclick: async () => { delete d.devices[id]; try { await Devices.write(ids, f, d); } catch (e) { toast("Nicht gespeichert – bitte Internetverbindung prüfen.", 4000); } draw(); } }) : x.wipe ? el("span", { class: "tkp", style: "color:var(--danger)", text: "Löschung angefordert" })
+            : el("button", { type: "button", class: "btn ghost small danger", text: "Daten löschen", onclick: async () => { if (!armed) { armed = true; b.textContent = "Wirklich?"; return; } b.disabled = true; d.devices[id].wipe = true; d.devices[id].wipeAt = Date.now();
+              try { await Devices.write(ids, f, d); } catch (e) { d.devices[id].wipe = false; b.disabled = false; armed = false; b.textContent = "Daten löschen"; toast("Löschung konnte nicht angefordert werden – bitte Internetverbindung prüfen und erneut versuchen.", 6000); return; } draw(); } });
           dev.append(el("div", { class: "devrow" }, el("span", { class: "aut" }, el("b", { text: x.name || "Gerät" }), el("small", { text: "zuletzt aktiv: " + (x.seen ? new Date(x.seen).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) : "–") })), b));
         }
         if (!rows.length) dev.append(el("p", { class: "phint", text: "Noch keine Geräte erfasst – erscheint nach der nächsten Synchronisierung." }));
@@ -3434,11 +3482,12 @@ const Auftrag = {
   async check() {
     if (this.busy || runFolderImport.busy || !Auth.email || !state.ready || navigator.onLine === false) return;
     const ids = await Sync.ensureFolders();
-    const jobs = (await Drive.list(`'${ids.root}' in parents and trashed=false and (name contains '_auftrag_' or name contains '_aufgabe_' or name contains '_job_')`, "id,name,appProperties,modifiedTime")).filter((f) => f.appProperties?.st !== "fertig" && /\.json$/.test(f.name));
+    const jobs = (await Drive.list(`'${ids.root}' in parents and trashed=false and (name contains '_auftrag_' or name contains '_aufgabe_' or name contains '_job_')`, "id,name,appProperties,modifiedTime")).filter((f) => !["fertig", "fehler"].includes(f.appProperties?.st) && /\.json$/.test(f.name)); // gescheiterte Aufträge nicht endlos wiederholen
     for (const f of jobs) {
       const ap = f.appProperties || {}, me = Devices.id();
       if (ap.st === "laeuft" && ap.dev !== me && Date.now() - (+ap.t || 0) < 8 * 60000) continue; // läuft gerade auf einem anderen Gerät
-      if (await this.run(f, ids, jobs) === false) continue; // wartet auf einen anderen Auftrag
+      const r = await this.run(f, ids, jobs);
+      if (r === false || r === "fail") continue; // wartet auf einen anderen Auftrag bzw. gescheitert: mit dem nächsten weitermachen
       return;
     }
   },
@@ -3527,10 +3576,10 @@ const Auftrag = {
         } catch (e) { bad.push(x.titel); }
       }
       const msg = `${job.titel || "Auftrag"} erledigt: ${ok} Notiz${ok === 1 ? "" : "en"} importiert, ${moved} einsortiert.` + (bad.length ? ` Nicht lesbar (${bad.length}): ${bad.slice(0, 4).join(", ")}${bad.length > 4 ? " …" : ""}` : "");
-      await Drive.patchMeta(f.id, { name: f.name.replace(/\.json$/, "") + " (erledigt).json", appProperties: { st: bad.length && !ok ? "fehler" : "fertig", dev: Devices.id(), t: String(Date.now()), ergebnis: msg.slice(0, 120) } });
+      await Drive.patchMeta(f.id, { name: / \(erledigt\)\.json$/.test(f.name) ? f.name : f.name.replace(/\.json$/, "") + " (erledigt).json", appProperties: { st: bad.length && !ok ? "fehler" : "fertig", dev: Devices.id(), t: String(Date.now()), ergebnis: msg.slice(0, 120) } });
       say(msg); setTimeout(() => { if (state.notice === msg) { state.notice = ""; if (state.view === "lib") render(); } }, 20000);
       Sync.soon(1500);
-    } catch (e) { await this.beat(f, { st: "offen", fehler: String(e?.code || e?.message || "Fehler").slice(0, 60) }); }
+    } catch (e) { const v = (+f.appProperties?.v || 0) + (e?.code === "auth" || e?.code === "offline" ? 0 : 1); await this.beat(f, { st: v >= 3 ? "fehler" : "offen", v: String(v), fehler: String(e?.code || e?.message || "Fehler").slice(0, 60) }); return "fail"; } // nach 3 Fehlversuchen liegen lassen
     finally { this.busy = false; }
   },
 };
@@ -3851,8 +3900,8 @@ function syncToolbar() {
   if (sizes) {
     if (state.tool === "text") {
       sizes.replaceChildren(...TXT.map((z, i) => el("button", { class: "tool" + (state.textSize === i ? " on" : ""), title: ["Klein", "Normal", "Groß"][i], "aria-label": "Schrift " + ["klein", "normal", "groß"][i],
-        onclick: () => { state.textSize = i; savePrefs(); syncToolbar(); } }, el("span", { class: "tlabel", text: "A", style: `font-size:${11 + i * 5}px` }))),
-        el("button", { class: "tool wide" + (state.textHw ? " on" : ""), title: "Schreibschrift", "aria-label": "Schreibschrift", onclick: () => { state.textHw = !state.textHw; savePrefs(); syncToolbar(); } }, el("span", { class: "hwlabel", text: "Schreibschrift" })));
+        onclick: () => { state.textSize = i; savePrefs(); syncToolbar(); textEdApply({ z: TXT[i] }); } }, el("span", { class: "tlabel", text: "A", style: `font-size:${11 + i * 5}px` }))),
+        el("button", { class: "tool wide" + (state.textHw ? " on" : ""), title: "Schreibschrift", "aria-label": "Schreibschrift", onclick: () => { state.textHw = !state.textHw; savePrefs(); syncToolbar(); textEdApply({ hw: state.textHw }); } }, el("span", { class: "hwlabel", text: "Schreibschrift" })));
     } else if (state.tool === "pen" || state.tool === "hl" || state.tool === "shape") {
       const w = hl ? state.hlSize : state.penSize;
       const px = hl ? clamp(w / 3, 4, 18) : clamp(w * 1.6, 2, 20);
@@ -3865,9 +3914,11 @@ function syncToolbar() {
   const u = $("#t-undo"), r = $("#t-redo"); if (u) u.disabled = !n.undo.length; if (r) r.disabled = !n.redo.length;
   const po = $("#pen-only"); if (po) po.checked = state.penOnly;
 }
+// Farbe/Größe/Schreibschrift aus der Werkzeugleiste auch auf das gerade offene Textfeld anwenden
+function textEdApply(p) { if (!textEd) return; Object.assign(textEd, p); textEd.ta.classList.toggle("hw", !!textEd.hw); positionTextEditor(); try { textEd.ta.focus({ preventScroll: true }); } catch {} }
 function setColor(c) {
   if (state.tool === "hl") state.hlColor = c;
-  else { state.penColor = c; if (state.tool === "eraser" || state.tool === "select") setTool("pen"); }
+  else { state.penColor = c; if (state.tool === "eraser" || state.tool === "select") setTool("pen"); textEdApply({ c }); }
   savePrefs(); syncToolbar();
 }
 function setTool(t) {
@@ -4436,7 +4487,7 @@ const ChatTasks = {
     if (navigator.onLine === false) throw { code: "offline" };
     const t = await Auth.token();
     let r;
-    try { r = await fetch(CHAT_ORIGIN + "/notizbuch", { method: "POST", headers: { Authorization: "Bearer " + t, "Content-Type": "application/json" }, body: JSON.stringify({ aktion, ...data }) }); }
+    try { r = await fetchT(CHAT_ORIGIN + "/notizbuch", { method: "POST", headers: { Authorization: "Bearer " + t, "Content-Type": "application/json" }, body: JSON.stringify({ aktion, ...data }) }, 120000); }
     catch { throw { code: "net" }; }
     const j = await r.json().catch(() => ({}));
     if (r.status === 401) { Auth.tok = null; throw { code: "auth", msg: j.fehler }; }
@@ -4525,11 +4576,16 @@ const Rec = {
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
     catch { toast("Kein Zugriff aufs Mikrofon – bitte in den Browser-Einstellungen für diese Seite erlauben.", 6000); return; }
     const mime = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find((m) => MediaRecorder.isTypeSupported?.(m)) || "";
-    this.mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : {});
-    this.chunks = []; this.mr.ondataavailable = (e) => { if (e.data && e.data.size) this.chunks.push(e.data); };
-    this.mr.start(5000);
-    this.id = "au" + uid(); this.t0 = Date.now(); this.acc = 0; this.startAt = Date.now(); this.paused = false; this.ev = []; this.note = state.note;
-    try { this.wake = await navigator.wakeLock?.request("screen"); } catch {}
+    const mr = this.mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : {});
+    const id = this.id = "au" + uid(), chunks = this.chunks = []; let ci = 0;
+    this.t0 = Date.now(); this.acc = 0; this.startAt = Date.now(); this.paused = false; this.ev = []; this.note = state.note;
+    // jedes Stück (alle 5 s) sofort auf dem Gerät ablegen: beendet Android die App, lässt sich die Aufnahme beim nächsten Start wiederherstellen
+    mr.ondataavailable = (e) => {
+      if (!e.data || !e.data.size) return; chunks.push(e.data); const i = ci++;
+      LS.putBlob(id + ":" + i, e.data).then(() => { if (this.id === id && this.mr === mr) return kvPut("recPending", { id, noteId: this.note?.id || "", t0: this.t0, mime: mr.mimeType || mime || "audio/webm", n: i + 1, dur: Math.round(this.elapsed()), ev: this.ev }); }).catch(() => {});
+    };
+    mr.start(5000);
+    try { const w = this.wake = await navigator.wakeLock?.request("screen"); w?.addEventListener?.("release", () => { if (this.wake === w) this.wake = null; }); } catch {}
     Play.close(); this.bar(); this.timer = setInterval(() => { const t = $("#rectime"); if (t) t.textContent = fmtDur(this.elapsed()); }, 500);
     $("#t-rec")?.classList.add("rec");
   },
@@ -4545,8 +4601,8 @@ const Rec = {
     mr.stream.getTracks().forEach((t) => t.stop());
     try { await this.wake?.release(); } catch {} this.wake = null;
     $("#recbar")?.remove(); $("#t-rec")?.classList.remove("rec");
-    const blob = new Blob(this.chunks, { type: mr.mimeType || "audio/webm" }); this.chunks = [];
-    const n = this.note; this.note = null; if (!n || !blob.size) return;
+    const blob = new Blob(this.chunks, { type: mr.mimeType || "audio/webm" }), parts = this.chunks.length, rid = this.id; this.chunks = [];
+    const n = this.note; this.note = null; if (!n || !blob.size) { Rec.dropPending(rid, parts); return; }
     try { await LS.putBlob(this.id, blob); }
     catch { // Gerätespeicher voll o. Ä.: Aufnahme nicht stillschweigend verlieren
       try { const a = el("a", { href: URL.createObjectURL(blob), download: "Aufnahme " + new Date(this.t0).toLocaleString("de-DE").replace(/[:/]/g, "-") + (/mp4/.test(blob.type) ? ".m4a" : ".webm") }); document.body.append(a); a.click(); a.remove(); } catch {}
@@ -4554,8 +4610,37 @@ const Rec = {
     }
     const rec = { id: this.id, dur, t0: this.t0, mime: blob.type, ev: this.ev };
     n.au = [...(n.au || []), rec];
-    if (state.note === n) { placeAudioChip(rec); markDirtyAll(); toast(`Aufnahme gespeichert (${fmtDur(dur)}).` + (Cloud.on() && dur >= 5 ? " Abschrift und Zusammenfassung werden erstellt …" : " Die rote Marke auf der Seite spielt sie ab."), 6000); }
+    const done = () => saveNote(n).then(() => Rec.dropPending(rid, parts)).catch(() => {}); // Zwischenstücke erst nach dem Speichern der Notiz entfernen
+    if (state.note === n) { placeAudioChip(rec); markDirtyAll(); done(); toast(`Aufnahme gespeichert (${fmtDur(dur)}).` + (Cloud.on() && dur >= 5 ? " Abschrift und Zusammenfassung werden erstellt …" : " Die rote Marke auf der Seite spielt sie ab."), 6000); }
+    else done();
     if (Cloud.on() && dur >= 5 && navigator.onLine !== false) setTimeout(() => Transcribe.run(n.id, rec), 1500); // automatisch abschreiben
+  },
+  async dropPending(id, parts) {
+    const P = await kvGet("recPending"); if (P && P.id === id) await Store.del("kv", "recPending").catch(() => {});
+    for (let i = 0; i < Math.max(parts || 0, P?.id === id ? P.n : 0); i++) await LS.delBlob(id + ":" + i);
+  },
+  // Beim Start: Aufnahme, die durch Beenden der App unterbrochen wurde, aus den Zwischenstücken zusammensetzen und der Notiz anhängen
+  async recover() {
+    const P = await kvGet("recPending"); if (!P || !P.id || !P.n || this.mr) return;
+    const parts = []; for (let i = 0; i < P.n; i++) { const b = await LS.getBlob(P.id + ":" + i); if (b) parts.push(b); }
+    if (!parts.length) { await this.dropPending(P.id, P.n); return; }
+    const blob = new Blob(parts, { type: P.mime || "audio/webm" });
+    let ok = false;
+    await withRecLock(P.noteId, async () => {
+      const r = await Store.get("notes", P.noteId); if (!r || r.deleted) return;
+      if (!(r.au || []).some((a) => a.id === P.id)) {
+        await LS.putBlob(P.id, blob);
+        const entry = { id: P.id, dur: P.dur || 0, t0: P.t0, mime: blob.type, ev: P.ev || [] };
+        r.au = [...(r.au || []), entry]; r.dirty = true; r.updated = Date.now();
+        const on = state.note; if (on && on.id === r.id && !(on.au || []).some((a) => a.id === P.id)) on.au = [...(on.au || []), entry]; // Notiz ist schon offen: auch dort eintragen, sonst überschreibt das nächste Speichern
+        await Store.put("notes", r.id, r); const m = metaOf(r); await Store.put("meta", r.id, m); state.notes.set(r.id, m);
+      }
+      ok = true;
+    });
+    if (!ok) return; // Notiz (noch) nicht vorhanden: Stücke behalten
+    await this.dropPending(P.id, P.n);
+    toastLib(`Eine unterbrochene Aufnahme (${fmtDur(P.dur || 0)}) wurde wiederhergestellt und der Notiz „${state.notes.get(P.noteId)?.title || "Notiz"}“ angehängt.`);
+    if (state.view === "lib") renderLibSoon(); Sync.soon(2000);
   },
   mark(pg, it) {
     if (!this.mr || this.paused || state.note !== this.note) return;
@@ -4750,7 +4835,7 @@ const PD = {
     const t = this.token; if (!t) throw { code: "pdtoken" };
     if (navigator.onLine === false) throw { code: "offline" };
     let r;
-    try { r = await fetch(`https://${PD_DOMAIN}.pipedrive.com/api/v1${path}${path.includes("?") ? "&" : "?"}api_token=${encodeURIComponent(t)}`, opts); }
+    try { r = await fetch(`https://${PD_DOMAIN}.pipedrive.com/api/v1${path}${path.includes("?") ? "&" : "?"}api_token=${encodeURIComponent(t)}`, opts, 180000); }
     catch { throw { code: "net" }; }
     const j = await r.json().catch(() => ({}));
     if (r.status === 401) throw { code: "pdtoken" };
@@ -4779,7 +4864,7 @@ async function pdSendSummaries(noteId, only) {
   } finally { pdBusy.delete(noteId); }
   return sent;
 }
-function pdErr(e) { return e?.code === "pdtoken" ? "Pipedrive-Schlüssel fehlt oder ist ungültig." : e?.code === "offline" ? "Keine Internetverbindung." : e?.code === "net" ? "Pipedrive nicht erreichbar." : "Pipedrive-Fehler (" + (e?.code || "?") + (e?.detail ? ": " + e.detail : "") + ")."; }
+function pdErr(e) { return e?.msg ? e.msg : e?.code === "pdtoken" ? "Pipedrive-Schlüssel fehlt oder ist ungültig." : e?.code === "offline" ? "Keine Internetverbindung." : e?.code === "net" ? "Pipedrive nicht erreichbar." : "Pipedrive-Fehler (" + (e?.code || "?") + (e?.detail ? ": " + e.detail : "") + ")."; }
 function openPdToken(after) {
   const inp = el("input", { type: "password", placeholder: "API-Schlüssel aus Pipedrive", autocomplete: "off", value: PD.token });
   const err = el("p", { class: "phint", style: "color:var(--danger)", hidden: true });
@@ -4856,9 +4941,12 @@ async function openPdAttach() {
 /* ---------- Änderungen von Kollegen ---------- */
 const seenOf = (rec) => { const a = []; for (const p of rec.pages || []) for (const x of p.items || []) a.push(hashStr(x)); return a; };
 async function markSeen(id) {
-  const rec = await Store.get("notes", id).catch(() => null); if (!rec) return;
-  rec.seen = seenOf(rec); const had = !!rec.chg; delete rec.chg;
-  await Store.put("notes", id, rec); const m = metaOf(rec); await Store.put("meta", id, m); if (state.notes.has(id)) state.notes.set(id, m);
+  let had = false;
+  await withRecLock(id, async () => {
+    const rec = await Store.get("notes", id).catch(() => null); if (!rec) return;
+    rec.seen = seenOf(rec); had = !!rec.chg; delete rec.chg;
+    await Store.put("notes", id, rec); const m = metaOf(rec); await Store.put("meta", id, m); if (state.notes.has(id)) state.notes.set(id, m);
+  });
   if (had && state.view === "lib") renderLibSoon();
 }
 function freshItems() {
@@ -5365,7 +5453,7 @@ const Cloud = {
   async post(url, body) {
     if (navigator.onLine === false) throw { code: "offline" };
     const t = await Auth.token();
-    const r = await fetch(url, { method: "POST", headers: { Authorization: "Bearer " + t, "Content-Type": "application/json", "x-goog-user-project": GCP_PROJECT }, body: JSON.stringify(body) });
+    const r = await fetchT(url, { method: "POST", headers: { Authorization: "Bearer " + t, "Content-Type": "application/json", "x-goog-user-project": GCP_PROJECT }, body: JSON.stringify(body) }, 300000);
     if (r.status === 401) { Auth.tok = null; throw { code: "auth" }; }
     if (!r.ok) {
       const d = (await r.text().catch(() => "")).slice(0, 600);
@@ -5376,7 +5464,7 @@ const Cloud = {
   },
   async get(url) {
     const t = await Auth.token();
-    const r = await fetch(url, { headers: { Authorization: "Bearer " + t, "x-goog-user-project": GCP_PROJECT } });
+    const r = await fetchT(url, { headers: { Authorization: "Bearer " + t, "x-goog-user-project": GCP_PROJECT } });
     if (!r.ok) throw { code: "http" + r.status, detail: (await r.text().catch(() => "")).slice(0, 300) };
     return r.json();
   },
@@ -6784,9 +6872,15 @@ function mmIdeasPop(anchor) {
   mmPop(anchor, el("div", { class: "psub", text: "Mit KI erweitern" }), ...MM_IDEAS.map(opt));
 }
 async function mmIdeas(pg, id, kind) {
+  if (mmIdeas.busy) { toast("Gemini denkt noch nach …", 2500); return; } mmIdeas.busy = true;
+  try { await mmIdeas1(pg, id, kind); } finally { mmIdeas.busy = false; }
+}
+const mmPgOpen = (pg) => !!state.note?.pages.includes(pg); // Notiz/Seite nach dem Warten noch offen?
+async function mmIdeas1(pg, id, kind) {
   if (!(await mmCloudOk())) return;
   mmCloseText(true); mmUnfreeze();
   try { await mmRecognize(pg, id); } catch {}
+  if (!mmPgOpen(pg)) return;
   const L = mmLayout(pg), N = L.nodes.get(id); if (!N) return;
   const path = []; for (let M = N; M; M = M.par) path.unshift(mmLabel(mmItem(pg, M.id)) || "(Handschrift)");
   const have = N.kids.map((K) => mmLabel(mmItem(pg, K.id))).filter(Boolean);
@@ -6799,8 +6893,9 @@ async function mmIdeas(pg, id, kind) {
       "Schlage 3 bis 5 " + what + " als neue Unterknoten zum ausgewählten Knoten vor. Deutsch, ohne Gendern, je höchstens 6 Wörter, keine Wiederholung vorhandener Knoten, nichts Allgemeines." }] }],
       generationConfig: { temperature: 0.7, maxOutputTokens: 1024, responseMimeType: "application/json", responseSchema: { type: "OBJECT", properties: { punkte: { type: "ARRAY", items: { type: "STRING" } } }, required: ["punkte"] } } });
     const list = ((Vx.json(txt) || {}).punkte || []).map((x) => String(x).replace(/\s+/g, " ").trim().slice(0, 120)).filter(Boolean).slice(0, 6);
+    if (!mmPgOpen(pg)) { hideToast(); return; } // Notiz inzwischen geschlossen: nichts in eine fremde Notiz schreiben
     if (!list.length) { toast("Keine Vorschläge erhalten.", 3000); return; }
-    const L2 = mmLayout(pg), P = L2.nodes.get(id); if (!P) return;
+    const L2 = mmLayout(pg), P = L2.nodes.get(id); if (!P) { hideToast(); return; }
     let o = P.kids.length ? Math.max(...P.kids.map((K) => K.n.o || 0)) : 0; const t0 = Date.now(), olds = [], news = [];
     let side = P.lv === 0 ? mmSideFor(L2) : 0;
     list.forEach((tx, i) => { const nn = { t: 4, id: uid() + i.toString(36), pa: id, o: ++o, u: t0, tx, p: [], ink: [] }; if (P.lv === 0) { nn.sd = side; side = -side; } if (kind === "fragen") nn.s = 3; news.push(nn); });
@@ -6823,19 +6918,20 @@ function mmMakeDialog(pg) {
   const go = el("button", { type: "button", class: "btn primary", text: "Mindmap erstellen", onclick: async () => {
     const t = ta.value.trim(); if (!t && !file) { toast("Bitte Text einfügen oder ein Foto wählen.", 2500); return; }
     go.disabled = true; go.textContent = "Wird erstellt …";
-    const ok = await mmMake(pg, t, file); if (ok) scrim.remove(); else { go.disabled = false; go.textContent = "Mindmap erstellen"; }
+    const ok = await mmMake(pg, t, file, () => scrim.isConnected); if (ok) scrim.remove(); else { go.disabled = false; go.textContent = "Mindmap erstellen"; }
   } });
   const sheet = el("div", { class: "sheet" }, el("h2", { text: "Mindmap aus Text oder Foto" }), ta, fi, info,
     el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Foto wählen", onclick: () => fi.click() }), el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), go));
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet); document.body.append(scrim); ta.focus();
 }
 const MM_TREE = { type: "OBJECT", properties: { titel: { type: "STRING" }, aeste: { type: "ARRAY", items: { type: "OBJECT", properties: { t: { type: "STRING" }, unter: { type: "ARRAY", items: { type: "OBJECT", properties: { t: { type: "STRING" }, unter: { type: "ARRAY", items: { type: "STRING" } } }, required: ["t"] } } }, required: ["t"] } } }, required: ["titel", "aeste"] };
-async function mmMake(pg, text, file) {
+async function mmMake(pg, text, file, alive = () => true) {
   if (!(await mmCloudOk())) return false;
   try {
     const parts = []; if (file) parts.push(await mmImgPart(file));
     parts.push({ text: "Erstelle aus " + (file ? "dem Foto" + (text ? " und dem Text" : "") : "dem Text") + " eine Mindmap auf Deutsch (ohne Gendern): titel = zentrales Thema (kurz), aeste = 3 bis 8 Hauptäste, darunter Unterpunkte (höchstens zwei Ebenen). Kurze Stichworte statt Sätze, Zahlen, Beträge und Termine behalten, nichts erfinden." + (file ? " Handschrift auf dem Foto lesen; vorhandene Struktur (Äste, Pfeile, Gruppen) übernehmen." : "") + (text ? "\n\nText:\n" + text.slice(0, 60000) : "") });
     const { txt } = await Vx.gen({ contents: [{ role: "user", parts }], generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: "application/json", responseSchema: MM_TREE } });
+    if (!alive() || !mmPgOpen(pg)) return false; // Dialog abgebrochen oder Notiz geschlossen: nichts einfügen
     const j = Vx.json(txt); if (!j || !(j.aeste || []).length) { toast("Daraus ließ sich keine Mindmap bauen.", 4000); return false; }
     const L = mmLayout(pg), rid = L.root, R = mmItem(pg, rid), empty = R && !R.tx && !R.ink.length && !L.nodes.get(rid).kids.length;
     const S = MMS.sel && MMS.sel.pg === pg ? MMS.sel.id : null, base = empty ? rid : S || rid, t0 = Date.now(), olds = [], news = [];
@@ -7250,8 +7346,7 @@ function attachInput(stage) {
       if ((e.buttons & 34) || e.button === 2 || e.button === 5) barrel.down = true;
       if (barrel.down) { clearTimeout(barrel.tog); barrel.contact = true; }
     }
-    const penMouse = e.pointerType === "mouse" && performance.now() - lastPen < 4000; // Stift mit gedrückter Taste meldet sich als Maus
-    if (penMouse) lastPen = performance.now();
+    const penMouse = !Native && e.pointerType === "mouse" && performance.now() - lastPen < 500; // Stift mit gedrückter Taste meldet sich als Maus – nur direkt nach Stift-Ereignissen (schwebender Stift meldet sich laufend), eine echte Maus radiert nicht
     const erasing = penMouse || state.tool === "eraser" || (e.buttons & 32) || (e.buttons & 2) || e.button === 2 || e.button === 5 || (e.pointerType === "pen" && barrel.down);
     if (erasing) { live = { kind: "erase", id: e.pointerId, pg: h.pg, before: h.pg.items.slice(), touch, bb: e.pointerType === "pen" && state.tool !== "eraser" ? (e.buttons & 34) : 0, byBarrel: !!Native && e.pointerType === "pen" && barrel.down && state.tool !== "eraser" }; eraseAt(live, h.x, h.y); eraseCursor(h.pg, h.x, h.y); return; }
     let mmw = null; // Stift schreibt in einen Mindmap-Knoten
@@ -7786,6 +7881,8 @@ window.addEventListener("beforeunload", (e) => {
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden" && state.note) { commitText(); clearTimeout(state.note.saveTimer); saveNote(state.note); }
+  if (Rec.mr) { if (document.visibilityState === "hidden") { try { Rec.mr.requestData(); } catch {} } // laufende Aufnahme sofort sichern
+    else if (!Rec.paused && !Rec.wake) navigator.wakeLock?.request("screen").then((w) => { Rec.wake = w; w.addEventListener?.("release", () => { if (Rec.wake === w) Rec.wake = null; }); }).catch(() => {}); } // Bildschirmsperre nach App-Wechsel erneut verhindern
 });
 
 /* ================= Render ================= */
