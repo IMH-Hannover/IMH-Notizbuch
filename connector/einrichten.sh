@@ -50,7 +50,7 @@ TXT
   secret CONNECTOR_GOOGLE_CLIENT_ID "$CID"; secret CONNECTOR_GOOGLE_CLIENT_SECRET "$CSEC"
 fi
 echo "== 6/6 Fertig"
-[ "$NR" = "20846939388" ] || echo "ACHTUNG: Projektnummer ist $NR – in .github/workflows/connector.yml die 20846939388 ersetzen (Claude Bescheid geben)."
+[ "$NR" = "500521678983" ] || echo "ACHTUNG: Projektnummer ist $NR – in .github/workflows/connector.yml die 500521678983 ersetzen (Claude Bescheid geben)."
 cat <<TXT
 
   Connector-Adresse für Claude:  $URL/mcp
