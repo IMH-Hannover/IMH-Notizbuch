@@ -65,7 +65,11 @@ const scr = (p, id) => p.evaluate((id) => { const pg = state.note.pages[0], r = 
   await p.click('.mmmore .mmb[aria-label=Anordnung]'); await p.waitForTimeout(200);
   await p.click('.mmopt:has-text("Frei")'); await p.waitForTimeout(200);
   let C = await scr(p, c1), R0 = await scr(p, RID);
-  await ptr(p, 'touch', [[C.x, C.y], [C.x + 5, C.y + 20], [C.x + 10, C.y + 60], [C.x + 10, C.y + 120]]); await p.waitForTimeout(150);
+  await p.evaluate(({ pts }) => new Promise((res) => { // Finger aufsetzen, kurz halten, dann ziehen (wie echt)
+    const st = document.getElementById('stage'), r = st.getBoundingClientRect(), ev = (k, [x, y]) => new PointerEvent(k, { bubbles: true, cancelable: true, pointerId: 91, pointerType: 'touch', isPrimary: true, clientX: r.left + x, clientY: r.top + y, buttons: k === 'pointerup' ? 0 : 1, width: 1, height: 1 });
+    (document.elementFromPoint(r.left + pts[0][0], r.top + pts[0][1]) || st).dispatchEvent(ev('pointerdown', pts[0]));
+    setTimeout(() => { for (const q of pts.slice(1)) st.dispatchEvent(ev('pointermove', q)); st.dispatchEvent(ev('pointerup', pts[pts.length - 1])); res(); }, 250);
+  }), { pts: [[C.x, C.y], [C.x + 5, C.y + 20], [C.x + 10, C.y + 60], [C.x + 10, C.y + 120]] }); await p.waitForTimeout(150);
   const C2 = await scr(p, c1), R2 = await scr(p, RID), dy = (C2.y - R2.y) - (C.y - R0.y);
   ok('Finger zieht Knoten frei (Anordnung Frei)', Math.abs(dy - 120) < 8, Math.round(dy) + ' px');
   await p.screenshot({ path: 'mindmap-handy-frei.png' });

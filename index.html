@@ -1621,7 +1621,7 @@ const kvGet = (k) => Store.get("kv", k).catch(() => undefined), kvPut = (k, v) =
 function fullText(r) {
   const out = [];
   for (const p of r.pages || []) for (const x of p.items || []) if (typeof x === "string" && x[0] === "T") { try { const t = JSON.parse(x.slice(1)).txt; if (t) out.push(t); } catch {} }
-  else if (typeof x === "string" && x[0] === "N") { try { const o = JSON.parse(x.slice(1)); out.push(o.tx || "", o.r || "", o.n || ""); } catch {} }
+  else if (typeof x === "string" && x[0] === "N") { try { const o = JSON.parse(x.slice(1)); out.push(o.tx || "", o.r || "", o.n || "", o.sm || ""); } catch {} }
   for (const d of r.pd || []) out.push(d.title, d.org || "");
   for (const a of r.au || []) if (a.tr) { const m = a.tr.sum || {}; out.push(m.titel || "", m.kurz || "", ...(m.punkte || []), ...(m.todos || []).map((t) => t.was || "")); }
   const f = (r.pages || []).map((p) => p.tpl).find((t) => t && t.startsWith("f_")); if (f) { const k = f.split("_")[1]; if (FORMS[k]) out.push(FORMS[k].name); }
@@ -6190,7 +6190,7 @@ function mmEnc(it) {
   if (it.t === 5) return "L" + JSON.stringify({ a: it.a, b: it.b, ...(it.tx ? { tx: it.tx } : {}) });
   const o = { id: it.id, pa: it.pa || "", o: Math.round((it.o || 0) * 1e4) / 1e4, u: it.u || 0 };
   if (it.sd) o.sd = it.sd; if (it.l) o.l = it.l; if (it.xy) o.xy = it.xy.map((v) => Math.round(v * 10) / 10);
-  if (it.c) o.c = it.c; if (it.s) o.s = it.s; if (it.n) o.n = it.n; if (it.im) o.im = it.im; if (it.f) o.f = 1; if (it.tx) o.tx = it.tx; if (it.r) o.r = it.r; if (it.pd) o.pd = { id: it.pd.id, t: it.pd.t || "" };
+  if (it.c) o.c = it.c; if (it.s) o.s = it.s; if (it.n) o.n = it.n; if (it.im) o.im = it.im; if (it.f) o.f = 1; if (it.tx) o.tx = it.tx; if (it.r) o.r = it.r; if (it.pd) o.pd = { id: it.pd.id, t: it.pd.t || "" }; if (it.bd) o.bd = 1; if (it.sm) o.sm = it.sm;
   if (it.task) o.task = { id: it.task.id, l: it.task.l, ...(it.task.due ? { due: it.task.due } : {}), ...(it.task.done ? { done: 1 } : {}) };
   if (it.ink && it.ink.length) o.k = it.ink.map(encodeItem);
   return "N" + JSON.stringify(o);
@@ -6204,6 +6204,7 @@ function mmDec(s) {
   if (Array.isArray(o.xy) && o.xy.length === 2) it.xy = [+o.xy[0] || 0, +o.xy[1] || 0];
   if (isHex(o.c)) it.c = o.c; if (o.s > 0 && o.s < MM_SYM.length) it.s = o.s | 0; if (typeof o.n === "string" && o.n) it.n = o.n;
   if (isBgId(o.im)) it.im = o.im; if (o.f) it.f = 1; if (typeof o.tx === "string" && o.tx) it.tx = o.tx; if (typeof o.r === "string" && o.r) it.r = o.r;
+  if (o.bd) it.bd = 1; if (typeof o.sm === "string" && o.sm) it.sm = o.sm.slice(0, 120);
   if (o.pd && +o.pd.id > 0) it.pd = { id: +o.pd.id, t: String(o.pd.t || "").slice(0, 120) };
   if (o.task && typeof o.task.id === "string") it.task = { id: o.task.id, l: String(o.task.l || "chat"), due: o.task.due ? String(o.task.due) : "", done: !!o.task.done };
   return it;
@@ -6251,7 +6252,8 @@ function mmLayout(pg) {
   for (const n of [...nodes.values()].sort(byO)) if (!seen.has(n.id)) R.kids.push(build(n, 1, R, n.c || MM_PAL[R.kids.length % MM_PAL.length])); // Ring nach gleichzeitigem Umhängen: an die Mitte
   const GX = 52, GX0 = 80, GY = 14;
   const hide = (N) => { N.hidden = true; N.kids.forEach(hide); };
-  const meas = (N) => { if (N.n.f || !N.kids.length) { N.kids.forEach(hide); N.sh = N.H; return N.sh; } let s = GY * (N.kids.length - 1); for (const k of N.kids) s += meas(k); N.sh = Math.max(N.H, s); return N.sh; };
+  const BP = 14; // Rahmen: Innenabstand um den Ast
+  const meas = (N) => { const pad = N.n.bd ? 2 * BP + 10 : 0; if (N.n.f || !N.kids.length) { N.kids.forEach(hide); N.sh = N.H + pad; return N.sh; } let s = GY * (N.kids.length - 1); for (const k of N.kids) s += meas(k); N.sh = Math.max(N.H, s) + pad; return N.sh; };
   const place = (N, x, y, dir) => {
     N.x = x; N.y = y; N.dir = dir; if (N.n.f) return;
     let cy = y - (N.kids.reduce((a, k) => a + k.sh, 0) + GY * (N.kids.length - 1)) / 2;
@@ -6278,6 +6280,17 @@ function mmLayout(pg) {
   }
   let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
   for (const N of L.nodes.values()) { if (N.hidden) continue; L.list.push(N); bx0 = Math.min(bx0, N.x - N.W / 2 - 30); bx1 = Math.max(bx1, N.x + N.W / 2 + 30); by0 = Math.min(by0, N.y - N.H / 2 - 26); by1 = Math.max(by1, N.y + N.H / 2 + 16); }
+  // Rahmen (bd) um einen Ast und Fazit-Klammer (sm) hinter seinen Unterknoten – in Karteneinheiten
+  const ext = (N, self) => { let b = self ? [N.x - N.W / 2, N.y - N.H / 2, N.x + N.W / 2, N.y + N.H / 2] : null; const add = (M) => { if (M.hidden) return; const r = [M.x - M.W / 2, M.y - M.H / 2, M.x + M.W / 2, M.y + M.H / 2]; b = b ? [Math.min(b[0], r[0]), Math.min(b[1], r[1]), Math.max(b[2], r[2]), Math.max(b[3], r[3])] : r; if (!M.n.f) M.kids.forEach(add); }; if (!N.n.f) N.kids.forEach(add); return b; };
+  for (const N of L.list) {
+    if (N.n.sm) { const b = ext(N, false) || ext(N, true), d = N.dir || 1; mmMC.font = mmFont(2, 20); const lw = Math.min(360, mmMC.measureText(N.n.sm).width + 30), lh = 40;
+      const bx = d > 0 ? b[2] + 14 : b[0] - 14, lx = bx + d * (24 + lw / 2); N.smB = { bx, y0: b[1], y1: b[3], lx, ly: (b[1] + b[3]) / 2, lw, lh, d };
+      bx0 = Math.min(bx0, lx - lw / 2 - 20); bx1 = Math.max(bx1, lx + lw / 2 + 20); }
+  }
+  for (const N of L.list) {
+    if (N.n.bd) { const b = ext(N, true); for (const M of [N, ...[...mmSubtree(L, N.id)].map((id) => L.nodes.get(id))]) if (M && !M.hidden && M.smB) { b[0] = Math.min(b[0], M.smB.lx - M.smB.lw / 2); b[2] = Math.max(b[2], M.smB.lx + M.smB.lw / 2); }
+      N.bdB = [b[0] - BP, b[1] - BP, b[2] + BP, b[3] + BP]; bx0 = Math.min(bx0, N.bdB[0] - 20); bx1 = Math.max(bx1, N.bdB[2] + 20); by0 = Math.min(by0, N.bdB[1] - 16); by1 = Math.max(by1, N.bdB[3] + 16); }
+  }
   const M = 40, k = Math.min(1, (PW - 2 * M) / (bx1 - bx0));
   L.k = k; L.h = (by1 - by0) * k + 2 * M + 20;
   L.ox = PW / 2 - (bx0 + bx1) / 2 * k; L.oy = M + 10 - by0 * k + Math.max(0, (pg.h - L.h) / 2);
@@ -6323,6 +6336,17 @@ function drawMindmap(ctx, pg, s, o = {}) {
   const rectPx = (N) => { const r = mmRect(pg, N.id), [dx, dy] = off(N); return [(r[0] + dx) * s, (r[1] + dy) * s, (r[2] + dx) * s, (r[3] + dy) * s]; };
   const ctr = (N) => { const r = rectPx(N); return [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2, (r[2] - r[0]) / 2]; };
   ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (const N of L.list) { // Rahmen um Äste (unter allem)
+    if (!N.bdB) continue; const [a, b2, c, d] = N.bdB, x0 = (L.ox + a * k) * s, y0 = (L.oy + b2 * k) * s, x1 = (L.ox + c * k) * s, y1 = (L.oy + d * k) * s;
+    ctx.save(); mmRound(ctx, x0, y0, x1, y1, 22 * S); ctx.fillStyle = N.col; ctx.globalAlpha = 0.07; ctx.fill(); ctx.globalAlpha = 0.55; ctx.strokeStyle = N.col; ctx.lineWidth = Math.max(0.8, 1.8 * S); ctx.setLineDash([10 * S, 6 * S]); ctx.stroke(); ctx.restore();
+  }
+  for (const N of L.list) { // Fazit-Klammer mit Text
+    const B = N.smB; if (!B) continue; const X = (v) => (L.ox + v * k) * s, Y = (v) => (L.oy + v * k) * s, bx = X(B.bx), y0 = Y(B.y0), y1 = Y(B.y1), ym = (y0 + y1) / 2, w = 9 * S * B.d;
+    ctx.save(); ctx.strokeStyle = N.col; ctx.lineWidth = Math.max(0.8, 2 * S);
+    ctx.beginPath(); ctx.moveTo(bx, y0); ctx.quadraticCurveTo(bx + w, y0, bx + w, y0 + 10 * S); ctx.lineTo(bx + w, ym - 8 * S); ctx.quadraticCurveTo(bx + w, ym, bx + 2 * w, ym); ctx.quadraticCurveTo(bx + w, ym, bx + w, ym + 8 * S); ctx.lineTo(bx + w, y1 - 10 * S); ctx.quadraticCurveTo(bx + w, y1, bx, y1); ctx.stroke();
+    const lx = X(B.lx), lw = B.lw * k * s, lh = B.lh * k * s; mmRound(ctx, lx - lw / 2, ym - lh / 2, lx + lw / 2, ym + lh / 2, lh / 2); ctx.fillStyle = mixWhite(N.col, 0.9); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = MM_INK; ctx.font = mmFont(2, 20 * S); ctx.textAlign = "center"; ctx.textBaseline = "middle"; let t = N.n.sm; while (t.length > 3 && ctx.measureText(t).width > lw - 24 * S) t = t.slice(0, -2); if (t !== N.n.sm) t += "…"; ctx.fillText(t, lx, ym + 0.5 * S); ctx.restore();
+  }
   for (const N of L.list) { // Äste: zur Mitte hin dicker
     if (!N.par || N.par.hidden) continue;
     const [px, py, pw] = ctr(N.par), [cx, cy, cw] = ctr(N), dir = Math.sign(cx - px) || N.dir || 1;
@@ -6457,6 +6481,7 @@ function mmAdd(pg, parentId, opt = {}) {
   const L = mmLayout(pg), P = L.nodes.get(parentId); if (!P) return null;
   const nn = { t: 4, id: uid(), pa: parentId, o: opt.o ?? (P.kids.length ? Math.max(...P.kids.map((K) => K.n.o || 0)) + 1 : 1), u: Date.now(), p: [], ink: [] };
   if (P.lv === 0) nn.sd = opt.sd || mmSideFor(L);
+  if (opt.xy) nn.xy = opt.xy;
   const olds = [], news = [nn];
   if (P.n.f) { const up = { ...P.n, u: Date.now() }; delete up.f; olds.push(P.n); news.unshift(up); }
   replaceItems(pg, olds, news);
@@ -6484,6 +6509,41 @@ function mmAddInk(pg, id, st) {
   const nn = { ...n, ink: [...n.ink, st], u: Date.now() }; delete nn.r;
   replaceItems(pg, [n], [nn]);
 }
+// Formen von Hand: Kreis auf freier Fläche → neuer Knoten; Linie von Knoten zu Knoten → Querpfeil; Linie aus einem Knoten ins Freie → neuer Ast
+function mmGesture(pg, st, fromId) {
+  const P = st.p, n = P.length / 3; if (n < 4) return false;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, len = 0;
+  for (let i = 0; i < P.length; i += 3) { x0 = Math.min(x0, P[i]); y0 = Math.min(y0, P[i + 1]); x1 = Math.max(x1, P[i]); y1 = Math.max(y1, P[i + 1]); if (i) len += Math.hypot(P[i] - P[i - 3], P[i + 1] - P[i - 2]); }
+  const sx = P[0], sy = P[1], ex = P[P.length - 3], ey = P[P.length - 2], chord = Math.hypot(ex - sx, ey - sy), big = Math.max(x1 - x0, y1 - y0), z = E.z;
+  const L = mmLayout(pg);
+  const hint = (t) => toast(t + " – Rückgängig macht es ungeschehen.", 2600);
+  if (fromId) { // Strich beginnt in einem Knoten
+    if (chord * z < 60 || chord / len < 0.85) return false;
+    const B = mmNodeAt(pg, ex, ey, 6 / z);
+    if (B && B.id === fromId) return false;
+    if (B) {
+      if (mmItems(pg).links.some((l) => (l.a === fromId && l.b === B.id) || (l.a === B.id && l.b === fromId))) toast("Diese Knoten sind schon verbunden.", 2000);
+      else { replaceItems(pg, [], [{ t: 5, a: fromId, b: B.id, p: [] }]); hint("Querpfeil"); }
+      MMS.sel = { pg, id: fromId }; return true;
+    }
+    const r = mmRect(pg, fromId); if (r && ex >= r[0] - 40 / z && ex <= r[2] + 40 / z && ey >= r[1] - 40 / z && ey <= r[3] + 40 / z) return false; // nur knapp hinaus: Schrift
+    const A = L.nodes.get(fromId); if (!A) return false;
+    mmGestureNode(pg, L, A, ex, ey); hint("Neuer Ast"); return true;
+  }
+  // geschlossene Schleife auf freier Fläche
+  if (big * z < 44 || Math.hypot(ex - sx, ey - sy) > 0.35 * big || len < 2.4 * big || Math.min(x1 - x0, y1 - y0) < 0.35 * big) return false;
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  if (mmNodeAt(pg, cx, cy, 4 / z) || !L.root) return false;
+  let A = MMS.sel && MMS.sel.pg === pg ? L.nodes.get(MMS.sel.id) : null;
+  if (!A || A.hidden) { let best = Infinity; for (const N of L.list) { if (N.hidden) continue; const r = mmRect(pg, N.id); if (!r) continue; const d = Math.hypot((r[0] + r[2]) / 2 - cx, (r[1] + r[3]) / 2 - cy); if (d < best) { best = d; A = N; } } }
+  if (!A) return false;
+  mmGestureNode(pg, L, A, cx, cy); hint("Neuer Knoten"); return true;
+}
+function mmGestureNode(pg, L, A, px, py) {
+  const k = L.k, lx = (px - L.ox) / k, ly = (py - L.oy) / k;
+  const nn = mmAdd(pg, A.id, { ...(A.lv === 0 ? { sd: lx >= A.x ? 1 : -1 } : {}), ...(L.mode === "f" && !L.focus ? { xy: [lx - A.x, ly - A.y] } : {}) }); if (!nn) return;
+  E.requestDraw();
+}
 // Strich (in Seitenkoordinaten) in den Knoten übernehmen
 function mmWrite(pg, id, st) {
   const F = MMS.freeze && MMS.freeze.pg === pg && MMS.freeze.id === id ? MMS.freeze : mmFreeze(pg, id); if (!F) return;
@@ -6508,6 +6568,7 @@ function mmEraseAt(L, x, y, R) {
 // ---------- Ziehen: ganzer Ast wandert; auf einem anderen Knoten loslassen = umhängen
 function mmDragMove(Lv, x, y) {
   if (!Lv.moved && Math.hypot(x - Lv.x0, y - Lv.y0) < 7) return;
+  if (!Lv.moved && Lv.t0 && performance.now() - Lv.t0 < 180) return; // Finger: erst kurz abwarten, ob ein zweiter zum Zoomen dazukommt (sonst springt die Blase)
   if (!Lv.moved) { Lv.moved = true; mmUnfreeze(); if (Lv.node === mmLayout(Lv.pg).root || (MMS.focus && MMS.focus.id === Lv.node)) { Lv.root = true; } } // Mitte (auch im Fokus) wird nicht umgehängt
   if (Lv.root) return;
   const L = mmLayout(Lv.pg), sub = mmSubtree(L, Lv.node), [px, py] = E.toPage(Lv.pg, x, y);
@@ -6663,6 +6724,8 @@ function mmKeyDown(e) {
 }
 // ---------- Bedienleiste unten
 const MMI = {
+  frame: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-dasharray="3 2.4" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="5"/></svg>',
+  fazit: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4c2 0 2 1 2 3v3c0 1 1 2 2 2-1 0-2 1-2 2v3c0 2 0 3-2 3"/><path d="M13 12h7M17 9l3 3-3 3"/></svg>',
   deal: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20V5h5.5a4.5 4.5 0 010 9H8"/></svg>',
   show: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M10 8l4 2-4 2z" fill="currentColor"/><path d="M12 16v4M8 20h8"/></svg>',
   ideas: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18.5 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>',
@@ -6711,6 +6774,8 @@ function mmBarSync() {
     deal: () => b(MMI.deal, "Deal", (t) => mmDealPop(t), !on, node?.pd ? "has" : ""),
     tasks: () => b(ICON.task, "Aufgaben", () => mmTasksSheet(pg), false, MMS.hlTasks ? "has" : ""),
     show: () => b(MMI.show, "Präsentieren", () => mmShow(pg)),
+    frame: () => b(MMI.frame, "Rahmen", () => mmUpdate(S.pg, S.id, { bd: node.bd ? undefined : 1 }), !on, node?.bd ? "has" : ""),
+    fazit: () => b(MMI.fazit, "Fazit", (t) => mmFazitPop(t), !on, node?.sm ? "has" : ""),
     page: () => b(ICON.page, "Neue Seite", () => { mmSelect(null, null); const i = n.pages.indexOf(pg); if (i >= 0 && E.currentPageIndex() !== i) E.scrollToPage(i); insertPages([blankLike(pg)]); }), // Notizseite unter der Mindmap
   };
   const sep = () => el("span", { class: "mmsep" });
@@ -6719,9 +6784,9 @@ function mmBarSync() {
     const m = mmPop(t, el("div", { class: "mmmore" }, ...list.map((f) => f())));
     m.addEventListener("click", (e) => { if (e.target.closest(".mmb")) { if (m.id === "mmpop") m.id = ""; setTimeout(() => m.remove(), 0); } }, true); // vor der Aktion freigeben, damit ein Folgemenü nicht mit entfernt wird
   });
-  if (!narrow) kids = [B.text(), B.color(), B.sym(), B.img(), B.note(), B.link(), B.task(), B.deal(), B.fold(), B.lupe(), B.del(), sep(), B.ideas(), B.totext(), B.focus(), sep(), B.tasks(), B.show(), B.layout(), B.outline(), B.make(), B.page()];
+  if (!narrow) kids = [B.text(), B.color(), B.sym(), B.img(), B.note(), B.link(), B.task(), B.fold(), B.del(), sep(), B.ideas(), B.totext(), B.focus(), sep(), B.tasks(), B.show(), B.layout(), B.outline(), more(B.frame, B.fazit, B.deal, B.lupe, B.make, B.page)];
   else if (!on) kids = [...(MMS.focus ? [B.focus()] : []), B.show(), B.tasks(), B.make(), more(B.layout, B.outline, B.page)];
-  else kids = [B.text(), B.color(), B.ideas(), MMS.focus ? B.focus() : B.del(), more(B.task, B.deal, B.sym, B.img, B.note, B.link, B.fold, B.lupe, B.totext, MMS.focus ? B.del : B.focus, B.tasks, B.show, B.layout, B.outline, B.make, B.page)];
+  else kids = [B.text(), B.color(), B.ideas(), MMS.focus ? B.focus() : B.del(), more(B.task, B.deal, B.sym, B.img, B.note, B.link, B.fold, B.frame, B.fazit, B.lupe, B.totext, MMS.focus ? B.del : B.focus, B.tasks, B.show, B.layout, B.outline, B.make, B.page)];
   const bar = el("div", { class: "mmbar" + (narrow ? " narrow" : ""), role: "toolbar", "aria-label": "Mindmap" }, ...kids);
   stage.append(bar);
 }
@@ -6831,25 +6896,114 @@ function mmRecognizeSoon(pg, id) {
   if (!Cloud.on() || !Auth.email) return;
   clearTimeout(mmRecognizeSoon.t); mmRecognizeSoon.t = setTimeout(() => { if (state.note && state.note.pages.includes(pg)) mmRecognize(pg, id).catch(() => {}); }, 2500);
 }
-async function mmOutline(pg) {
-  const L = mmLayout(pg); if (!L.root) return;
-  const ta = el("textarea", { rows: "14", class: "tnotes mmout", readonly: true }); ta.value = "Gliederung wird erstellt …";
-  const copy = el("button", { type: "button", class: "btn primary", text: "Kopieren", disabled: true, onclick: async () => { try { await navigator.clipboard.writeText(ta.value); toast("Gliederung kopiert ✓", 2000); } catch { ta.select(); document.execCommand?.("copy"); } } });
-  const hint = el("p", { class: "phint", text: "" });
-  const sheet = el("div", { class: "sheet" }, el("h2", { text: "Gliederung" }), ta, hint, el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }), copy));
-  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet); document.body.append(scrim);
+// Gliederung als Zeilen (für Anzeige, Word und Google Docs); Handschrift wird dabei erkannt
+async function mmOutlineRows(pg) {
+  const L = mmLayout(pg), rows = []; if (!L.root) return { rows, miss: 0 };
   await cloudReady();
-  const lines = [], all = []; const walk = (N, d) => { all.push([N, d]); for (const K of N.kids) walk(K, d + 1); }; walk(L.nodes.get(L.root), 0);
+  const all = []; const walk = (N, d) => { all.push([N, d]); for (const K of N.kids) walk(K, d + 1); }; walk(L.nodes.get(L.root), 0);
   let miss = 0;
   for (const [N, d] of all) {
     let t = ""; try { t = await mmRecognize(pg, N.id); } catch {}
-    if (!t && mmItem(pg, N.id)?.ink.length) { t = "(Handschrift)"; miss++; }
-    const n = mmItem(pg, N.id) || N.n, sym = n.s ? " " + MM_SYM[n.s][0] : "";
-    lines.push((d ? "  ".repeat(d - 1) + "- " : "") + (t || "…") + sym + (n.task ? " [Aufgabe]" : ""));
-    if (n.n) lines.push("  ".repeat(d) + "  Notiz: " + n.n.replace(/\s+/g, " "));
+    const n = mmItem(pg, N.id) || N.n; if (!t && n.ink.length) { t = "(Handschrift)"; miss++; }
+    rows.push({ d, t: t || "…", sym: n.s ? MM_SYM[n.s][0] : "", task: n.task ? (n.task.done ? "erledigt" : "offen") : "", note: n.n || "", deal: n.pd ? n.pd.t || "Deal " + n.pd.id : "", sm: n.sm || "", bd: !!n.bd });
   }
-  ta.value = lines.join("\n"); copy.disabled = false;
-  hint.textContent = miss ? `${miss} Knoten konnten nicht gelesen werden (Handschrifterkennung in den Einstellungen einschalten).` : "Getippter Text und erkannte Handschrift, eingerückt nach Ästen.";
+  const name = (id) => { const n = mmItem(pg, id); return mmLabel(n) || "(Handschrift)"; };
+  const links = mmItems(pg).links.filter((l) => L.nodes.has(l.a) && L.nodes.has(l.b)).map((l) => name(l.a) + " → " + name(l.b) + (l.tx ? " (" + l.tx + ")" : ""));
+  return { rows, miss, links, title: rows[0]?.t || state.note?.title || "Mindmap" };
+}
+function mmOutlineText(O) {
+  const out = [];
+  for (const r of O.rows) {
+    out.push((r.d ? "  ".repeat(r.d - 1) + "- " : "") + r.t + (r.sym ? " " + r.sym : "") + (r.task ? " [Aufgabe " + r.task + "]" : "") + (r.deal ? " [Deal: " + r.deal + "]" : "") + (r.bd ? " [Rahmen]" : ""));
+    if (r.note) out.push("  ".repeat(r.d) + "  Notiz: " + r.note.replace(/\s+/g, " "));
+    if (r.sm) out.push("  ".repeat(r.d) + "  ⇒ Fazit: " + r.sm);
+  }
+  if (O.links.length) out.push("", "Querverbindungen:", ...O.links.map((x) => "- " + x));
+  return out.join("\n");
+}
+const mmEsc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function mmOutlineHtml(O) { // für Google Docs (wird beim Hochladen in ein Dokument umgewandelt)
+  const li = []; let d0 = 1;
+  const body = [`<h1>${mmEsc(O.title)}</h1>`, `<p style="color:#77716a">Mindmap aus dem IMH Notizbuch (Notiz „${mmEsc(state.note?.title || "")}“), ${new Date().toLocaleDateString("de-DE")}</p>`];
+  for (const r of O.rows.slice(1)) {
+    while (d0 < r.d) { li.push("<ul>"); d0++; } while (d0 > r.d) { li.push("</ul>"); d0--; }
+    li.push(`<li>${r.d === 1 ? "<b>" + mmEsc(r.t) + "</b>" : mmEsc(r.t)}${r.sym ? " " + r.sym : ""}${r.task ? ` <i>(Aufgabe ${r.task})</i>` : ""}${r.deal ? ` <i>(Deal: ${mmEsc(r.deal)})</i>` : ""}${r.note ? `<br><span style="color:#5c564e">${mmEsc(r.note)}</span>` : ""}${r.sm ? `<br>⇒ <b>Fazit:</b> ${mmEsc(r.sm)}` : ""}</li>`);
+  }
+  while (d0 > 1) { li.push("</ul>"); d0--; }
+  if (O.rows[0]?.note) body.push(`<p>${mmEsc(O.rows[0].note)}</p>`);
+  body.push("<ul>", ...li, "</ul>");
+  if (O.links.length) body.push("<h3>Querverbindungen</h3><ul>", ...O.links.map((x) => `<li>${mmEsc(x)}</li>`), "</ul>");
+  return `<html><head><meta charset="utf-8"></head><body style="font-family:Arial">${body.join("")}</body></html>`;
+}
+// Minimales Word-Dokument (.docx): ZIP ohne Kompression, Absätze mit Einzug
+const mmCrcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function mmZip(files) {
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  for (const [name, text] of files) {
+    const nm = enc.encode(name), data = enc.encode(text); let crc = 0xffffffff; for (const b of data) crc = mmCrcT[(crc ^ b) & 255] ^ (crc >>> 8); crc = (crc ^ 0xffffffff) >>> 0;
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nm.length, true);
+    const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+    parts.push(h, nm, data); central.push(c, nm); off += 30 + nm.length + data.length;
+  }
+  const size = central.reduce((a, x) => a + (x.byteLength ?? x.length), 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...central, e], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+}
+function mmDocx(O) {
+  const x = (t) => mmEsc(t).replace(/'/g, "&apos;");
+  const run = (t, o = {}) => `<w:r><w:rPr>${o.b ? "<w:b/>" : ""}${o.i ? "<w:i/>" : ""}${o.c ? `<w:color w:val="${o.c}"/>` : ""}${o.sz ? `<w:sz w:val="${o.sz}"/>` : ""}</w:rPr><w:t xml:space="preserve">${x(t)}</w:t></w:r>`;
+  const para = (runs, ind = 0, after = 60) => `<w:p><w:pPr><w:spacing w:after="${after}"/>${ind ? `<w:ind w:left="${ind}" w:hanging="240"/>` : ""}</w:pPr>${runs}</w:p>`;
+  const ps = [para(run(O.title, { b: 1, sz: 36 }), 0, 120), para(run(`Mindmap aus dem IMH Notizbuch (Notiz „${state.note?.title || ""}“), ${new Date().toLocaleDateString("de-DE")}`, { c: "77716A", sz: 18 }), 0, 240)];
+  if (O.rows[0]?.note) ps.push(para(run(O.rows[0].note)));
+  for (const r of O.rows.slice(1)) {
+    const ind = 360 * r.d;
+    ps.push(para(run((r.d === 1 ? "■ " : "• ") + r.t, { b: r.d === 1 }) + (r.sym ? run(" " + r.sym) : "") + (r.task ? run(` (Aufgabe ${r.task})`, { i: 1, c: "243A5E" }) : "") + (r.deal ? run(` (Deal: ${r.deal})`, { i: 1, c: "1A7A4C" }) : ""), ind, r.d === 1 ? 100 : 40));
+    if (r.note) ps.push(para(run(r.note, { c: "5C564E", sz: 20 }), ind + 240, 40));
+    if (r.sm) ps.push(para(run("⇒ Fazit: ", { b: 1 }) + run(r.sm), ind + 240, 60));
+  }
+  if (O.links.length) { ps.push(para(run("Querverbindungen", { b: 1, sz: 26 }), 0, 80)); O.links.forEach((l) => ps.push(para(run("• " + l), 360))); }
+  return mmZip([
+    ["[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
+    ["_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
+    ["word/document.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + ps.join("") + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>'],
+  ]);
+}
+async function mmSaveBlob(blob, name, title) {
+  const file = new File([blob], name, { type: blob.type });
+  if (Native) { await nativeShare(blob, name, title); return; }
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title }); } catch (e) { if (e && e.name !== "AbortError") throw e; } return; }
+  const a = el("a", { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove();
+}
+async function mmOutline(pg) {
+  const L = mmLayout(pg); if (!L.root) return;
+  const ta = el("textarea", { rows: "14", class: "tnotes mmout", readonly: true }); ta.value = "Gliederung wird erstellt …";
+  let O = null;
+  const fname = () => (O.title || "Mindmap").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 80) || "Mindmap";
+  const copy = el("button", { type: "button", class: "btn ghost", text: "Kopieren", disabled: true, onclick: async () => { try { await navigator.clipboard.writeText(ta.value); toast("Gliederung kopiert ✓", 2000); } catch { ta.select(); document.execCommand?.("copy"); } } });
+  const word = el("button", { type: "button", class: "btn ghost", text: "Word", disabled: true, onclick: async () => { try { await mmSaveBlob(mmDocx(O), fname() + ".docx", O.title); } catch { toast("Word-Datei konnte nicht gespeichert werden.", 4000); } } });
+  const gdoc = el("button", { type: "button", class: "btn primary", text: "Google Doc", disabled: true, onclick: async () => {
+    gdoc.disabled = true; gdoc.textContent = "Lege an …";
+    try { const f = await Drive.create({ name: fname(), mimeType: "application/vnd.google-apps.document" }, new Blob([mmOutlineHtml(O)], { type: "text/html" }), "text/html");
+      const url = "https://docs.google.com/document/d/" + f.id + "/edit"; gdoc.textContent = "Google Doc"; gdoc.disabled = false;
+      hint.replaceChildren("Google Doc angelegt (Meine Ablage): ", el("a", { href: url, target: "_blank", rel: "noopener", text: "öffnen" })); window.open(url, "_blank", "noopener");
+    } catch (e) { gdoc.textContent = "Google Doc"; gdoc.disabled = false; hint.textContent = "Google Doc nicht angelegt: " + (e?.code === "offline" ? "keine Internetverbindung" : e?.code || "Fehler"); }
+  } });
+  const hint = el("p", { class: "phint", text: "" });
+  const sheet = el("div", { class: "sheet" }, el("h2", { text: "Gliederung" }), ta, hint, el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }), copy, word, gdoc));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet); document.body.append(scrim);
+  O = await mmOutlineRows(pg);
+  ta.value = mmOutlineText(O); copy.disabled = word.disabled = gdoc.disabled = false;
+  hint.textContent = O.miss ? `${O.miss} Knoten konnten nicht gelesen werden (Handschrifterkennung in den Einstellungen einschalten).` : "Getippter Text und erkannte Handschrift, eingerückt nach Ästen. Als Word-Datei oder Google Doc weitergeben.";
+}
+// ---------- Rahmen und Fazit
+function mmFazitPop(anchor) {
+  const S = MMS.sel; if (!S) return; const n = mmItem(S.pg, S.id); if (!n) return;
+  const inp = el("input", { value: n.sm || "", placeholder: "z. B. Finanzierung steht", maxlength: "120", autocomplete: "off", class: "mmdq", enterkeyhint: "done" });
+  const set = (v) => { $("#mmpop")?.remove(); mmUpdate(S.pg, S.id, { sm: (v || "").trim() || undefined }); };
+  inp.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); set(inp.value); } });
+  mmPop(anchor, el("div", { class: "psub", text: "Fazit zu diesem Ast" }), el("p", { class: "phint", text: "Klammer hinter den Unterknoten mit einer Zusammenfassung." }), inp,
+    el("div", { class: "row" }, n.sm ? el("button", { type: "button", class: "btn ghost", text: "Entfernen", onclick: () => set("") }) : null, el("button", { type: "button", class: "btn primary", text: "Übernehmen", onclick: () => set(inp.value) })));
+  setTimeout(() => inp.focus(), 30);
 }
 // ---------- Fokus: nur einen Ast zeigen
 function mmFocus(pg, id) {
@@ -7469,7 +7623,7 @@ function attachInput(stage) {
       if (!live && (state.tool === "select" || state.tool === "shape") && E.sel) { const k = selHit(x, y); if (k) { live = { kind: k, id: e.pointerId, x0: x, y0: y, moved: false, touch: true }; return; } }
       if (!live && E.ruler) { const k = rulerHit(x, y); if (k) { live = { kind: "ruler", mode: k === "rot" ? "rot" : "move", id: e.pointerId, x0: x, y0: y, r0: { ...E.ruler }, touch: true }; return; } }
       if (!live && !state.penOnly && !MMS.link) { const hh = E.hit(x, y), NN = hh && isMM(hh.pg) && mmNodeAt(hh.pg, hh.x, hh.y, 4 / E.z); // Finger auf Mindmap-Knoten: ziehen = verschieben, tippen = Text
-        if (NN) { if (textEd) commitText(); live = { kind: "mmdrag", id: e.pointerId, pg: hh.pg, node: NN.id, x0: x, y0: y, moved: false, touch: true }; e.preventDefault(); return; } }
+        if (NN) { if (textEd) commitText(); live = { kind: "mmdrag", id: e.pointerId, pg: hh.pg, node: NN.id, x0: x, y0: y, moved: false, touch: true, t0: performance.now() }; e.preventDefault(); return; } }
       if (state.penOnly || live || fingerText) { startPan(e.pointerId, x, y); return; }
     } else if (e.pointerType === "mouse" && e.button === 1) { startPan(e.pointerId, x, y); capture(e.pointerId); return; }
     if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2) return;
@@ -7830,9 +7984,10 @@ function attachInput(stage) {
     if (isMM(L.pg) && st.t === 0 && !L.shape && e.type === "pointerup") {
       let ext = 0; for (let i = 0; i < st.p.length; i += 3) ext = Math.max(ext, Math.hypot(st.p[i] - st.p[0], st.p[i + 1] - st.p[1]));
       const tap = ext * E.z < 8;
-      if (L.mm) { if (tap && !L.mm.wasSel) mmSelect(L.pg, L.mm.id); else mmWrite(L.pg, L.mm.id, st); E.requestDraw(); return; }
+      if (L.mm) { if (tap && !L.mm.wasSel) mmSelect(L.pg, L.mm.id); else if (tap || !mmGesture(L.pg, st, L.mm.id)) mmWrite(L.pg, L.mm.id, st); E.requestDraw(); return; }
       if (tap && !MMS.link) { const lk = mmLinkAt(L.pg, st.p[0], st.p[1]); if (lk) { E.requestDraw(); mmLinkEdit(L.pg, lk); return; } } // Querpfeil antippen
       if (tap && (MMS.sel || MMS.link)) { mmSelect(null, null); E.requestDraw(); return; } // Tipp neben die Knoten: Auswahl aufheben
+      if (!tap && !MMS.link && mmGesture(L.pg, st, null)) { E.requestDraw(); return; } // gezeichneter Kreis → Knoten
     }
     if (L.mm) { E.requestDraw(); return; }
     if (st.t === 0 && !L.shape && e.type === "pointerup") {
