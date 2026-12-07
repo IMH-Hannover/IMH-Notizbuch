@@ -21,10 +21,11 @@ jobs:
         working-directory: connector
       - uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: projects/20846939388/locations/global/workloadIdentityPools/github/providers/github
+          workload_identity_provider: projects/500521678983/locations/global/workloadIdentityPools/github/providers/github
           service_account: notizbuch-deploy@imh-notizbuch.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v2
       - run: >-
           gcloud run deploy notizbuch-connector --source connector --project imh-notizbuch --region europe-west3
-          --service-account notizbuch-connector@imh-notizbuch.iam.gserviceaccount.com --allow-unauthenticated
+          --service-account notizbuch-connector@imh-notizbuch.iam.gserviceaccount.com --no-invoker-iam-check
+          --build-service-account projects/imh-notizbuch/serviceAccounts/notizbuch-deploy@imh-notizbuch.iam.gserviceaccount.com
           --memory 512Mi --cpu 1 --max-instances 3 --concurrency 20 --timeout 120 --quiet

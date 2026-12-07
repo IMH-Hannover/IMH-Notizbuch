@@ -1,7 +1,7 @@
 // Mindmap-Seitentyp: Stift (Tablet) und Maus/Tastatur (PC). Aufruf aus einem Arbeitsordner außerhalb des Repos.
 const { chromium } = require('playwright'); const { handle, GIS } = require('./drivemock'); const fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..');
-const EXPOSE = 'Object.assign(window,{state,MMS,mmLayout,mmItems,mmItem,mmRect,mmAdd,mmUpdate,encodeItem,decodeItem,merge3,createNote,formPages,E,undo,fullText,Ocr,paintPage,mmOutline,Cloud,metaOf});';
+const EXPOSE = 'Object.assign(window,{state,MMS,mmLayout,mmItems,mmItem,mmRect,mmAdd,mmUpdate,encodeItem,decodeItem,merge3,createNote,formPages,E,undo,fullText,Ocr,paintPage,mmOutline,Cloud,metaOf,mmNodeAt});';
 async function serve(route) {
   const u = new URL(route.request().url()); let f = path.join(ROOT, decodeURIComponent(u.pathname)); if (u.pathname.endsWith('/')) f += 'index.html';
   if (!fs.existsSync(f)) return route.fulfill({ status: 404, body: '' });
@@ -89,7 +89,7 @@ const scr = (p, id) => p.evaluate((id) => { const pg = state.note.pages[0], r = 
   ok('Ast einklappen', fold === true);
   await p.click('.mmbar button[title="Aufklappen"]');
   // Lupe
-  C = await scr(p, c2); await ptr(p, 'pen', [[C.x, C.y]]); await p.click('.mmbar button[title="Lupe"]'); await p.waitForTimeout(150);
+  C = await scr(p, c2); await ptr(p, 'pen', [[C.x, C.y]]); await p.click('.mmbar button[title="Mehr"]'); await p.waitForTimeout(150); await p.click('.mmmore button[title="Lupe"]'); await p.waitForTimeout(150);
   const lb = await p.locator('.mmlcv').boundingBox();
   await p.evaluate((lb) => { const cv = document.querySelector('.mmlcv'), mk = (k, x, y) => new PointerEvent(k, { bubbles: true, cancelable: true, pointerId: 91, pointerType: 'pen', clientX: lb.x + x, clientY: lb.y + y, buttons: k === 'pointerup' ? 0 : 1, pressure: 0.6 });
     cv.dispatchEvent(mk('pointerdown', 120, 150)); for (let i = 1; i < 30; i++) cv.dispatchEvent(mk('pointermove', 120 + i * 12, 150 + Math.sin(i / 2) * 30)); cv.dispatchEvent(mk('pointerup', 480, 150)); }, lb);
@@ -108,7 +108,7 @@ const scr = (p, id) => p.evaluate((id) => { const pg = state.note.pages[0], r = 
   const typed = await p.evaluate(() => [...mmItems(state.note.pages[0]).nodes.values()].filter((n) => n.tx).map((n) => n.tx));
   ok('Tippen, Tab, Enter; Escape verwirft leeren Knoten', typed.length === 2 && typed.includes('Finanzierung') && typed.includes('KfW 300 T€') && !(await p.evaluate(() => [...mmItems(state.note.pages[0]).nodes.values()].some((n) => n.pa && !n.tx && !n.ink.length && Date.now() - n.u < 3000))), JSON.stringify(typed));
   const kfw = await p.evaluate(() => [...mmItems(state.note.pages[0]).nodes.values()].find((n) => n.tx === 'KfW 300 T€').id);
-  await p.keyboard.press('Escape'); C = await scr(p, kfw); await p.mouse.dblclick(C.X, C.Y); await p.waitForTimeout(500);
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300); C = await scr(p, kfw); await p.mouse.dblclick(C.X, C.Y); await p.waitForTimeout(500);
   ok('Doppelklick öffnet Texteingabe', await p.locator('.mmtext').count() === 1);
   await p.keyboard.press('Escape');
   // Maus ziehen: Ast auf anderen Knoten
@@ -140,7 +140,42 @@ const scr = (p, id) => p.evaluate((id) => { const pg = state.note.pages[0], r = 
   await p.click('.mmbar button[title="Gliederung"]'); await p.waitForTimeout(1500);
   const out = await p.inputValue('.mmout');
   ok('Gliederung als Text', /^Kunde Müller/.test(out) && out.includes('- Finanzierung'), JSON.stringify(out.split('\n').slice(0, 4)));
+  const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 4000 }).catch(() => null), p.click('.scrim button:has-text("Word")')]);
+  let docx = null; if (dl) { const f = await dl.path(), buf = fs.readFileSync(f); docx = { name: dl.suggestedFilename(), zip: buf.slice(0, 2).toString() === 'PK', doc: buf.includes('word/document.xml'), txt: buf.includes('Finanzierung') }; }
+  ok('Gliederung als Word-Datei', docx && docx.name.endsWith('.docx') && docx.zip && docx.doc && docx.txt, JSON.stringify(docx));
+  await p.evaluate(() => { window.open = (u) => { window._opened = u; return null; }; });
+  await p.click('.scrim button:has-text("Google Doc")'); await p.waitForTimeout(1200);
+  ok('Gliederung als Google Doc', /docs\.google\.com\/document\/d\//.test(await p.evaluate(() => window._opened || '')) && /öffnen/.test(await p.textContent('.scrim .phint')), await p.evaluate(() => window._opened || ''));
   await p.click('.scrim button:has-text("Schließen")');
+  // Rahmen und Fazit
+  const k1 = await p.evaluate(() => mmLayout(state.note.pages[0]).list.find((N) => N.lv === 1 && N.kids.length)?.id || mmLayout(state.note.pages[0]).list.find((N) => N.lv === 1).id);
+  C = await scr(p, k1); await ptr(p, 'pen', [[C.x, C.y]]); await p.waitForTimeout(150);
+  await p.click('.mmbar button[title="Mehr"]'); await p.waitForTimeout(150); await p.click('.mmmore button[title="Rahmen"]'); await p.waitForTimeout(150);
+  await p.click('.mmbar button[title="Mehr"]'); await p.waitForTimeout(150); await p.click('.mmmore button[title="Fazit"]'); await p.waitForTimeout(150);
+  await p.fill('#mmpop input', 'Passt so'); await p.press('#mmpop input', 'Enter'); await p.waitForTimeout(200);
+  const bf = await p.evaluate((id) => { const pg = state.note.pages[0], n = mmItem(pg, id), N = mmLayout(pg).nodes.get(id), e = encodeItem(n); return { bd: n.bd, sm: n.sm, bdB: !!N.bdB, smB: !!N.smB, rt: JSON.stringify(decodeItem(e)) === JSON.stringify(decodeItem(encodeItem(decodeItem(e)))), ft: fullText({ pages: [{ items: pg.items.map(encodeItem) }] }).includes('Passt so') }; }, k1);
+  ok('Rahmen und Fazit am Ast (gespeichert, gezeichnet, durchsuchbar)', bf.bd === 1 && bf.sm === 'Passt so' && bf.bdB && bf.smB && bf.rt && bf.ft, JSON.stringify(bf));
+  await p.screenshot({ path: 'mindmap-rahmen.png' });
+  await p.evaluate(() => undo()); await p.evaluate(() => undo()); await p.waitForTimeout(100);
+  // Formen von Hand: Kreis → Knoten, Linie Knoten→Knoten → Pfeil, Linie ins Freie → Ast
+  const cnt = () => p.evaluate(() => { const m = mmItems(state.note.pages[0]); return { n: m.nodes.size, l: m.links.length }; });
+  let g0 = await cnt(); R = await scr(p, RID);
+  const st = await p.evaluate(() => { const r = document.getElementById('stage').getBoundingClientRect(); return { w: r.width, h: r.height }; });
+  // freie Stelle suchen
+  const free = await p.evaluate(() => { const pg = state.note.pages[0], st = document.getElementById('stage').getBoundingClientRect(); for (let y = 140; y < st.height - 120; y += 30) for (let x = 120; x < st.width - 120; x += 30) { let hit = false; for (let dy = -60; dy <= 60 && !hit; dy += 20) for (let dx = -60; dx <= 60 && !hit; dx += 20) { const [px, py] = E.toPage(pg, x + dx, y + dy); if (window.mmNodeAt ? mmNodeAt(pg, px, py, 10) : false) hit = true; const q = document.elementFromPoint(st.left + x + dx, st.top + y + dy); if (q && q.closest('.mmbar,.menu')) hit = true; } if (!hit) return [x, y]; } return null; });
+  const circ = []; for (let i = 0; i <= 28; i++) { const a = i / 28 * Math.PI * 2.05; circ.push([free[0] + Math.cos(a) * 40, free[1] + Math.sin(a) * 30]); }
+  await ptr(p, 'pen', circ); await p.waitForTimeout(250); let g1 = await cnt();
+  ok('Kreis gezeichnet → neuer Knoten', g1.n === g0.n + 1, JSON.stringify([g0, g1, free]));
+  const kn = await p.evaluate(() => { const pg = state.note.pages[0], L = mmLayout(pg), m = mmItems(pg), ns = L.list.filter((N) => N.lv >= 1 && !N.hidden).map((N) => N.id);
+    for (const a of ns) for (const b of ns) if (a !== b && !m.links.some((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a))) return [a, b]; return []; });
+  const GA = await scr(p, kn[0]), GB = await scr(p, kn[1]); const line = []; for (let i = 0; i <= 16; i++) line.push([GA.x + (GB.x - GA.x) * i / 16, GA.y + (GB.y - GA.y) * i / 16]);
+  await ptr(p, 'pen', line); await p.waitForTimeout(250); const c2b = await cnt();
+  ok('Linie von Knoten zu Knoten → Querpfeil', c2b.l === g1.l + 1, JSON.stringify(c2b));
+  const out2 = await p.evaluate((id) => { const pg = state.note.pages[0], st = document.getElementById('stage').getBoundingClientRect(), r = mmRect(pg, id), [cx, cy] = E.toScreen(pg, (r[0] + r[2]) / 2, (r[1] + r[3]) / 2);
+    for (let a = 0; a < 16; a++) { const ang = a / 16 * Math.PI * 2, pts = []; let ok = true; for (let i = 0; i <= 16; i++) { const x = cx + Math.cos(ang) * i * 11, y = cy + Math.sin(ang) * i * 11; pts.push([x, y]); if (x < 20 || y < 20 || x > st.width - 20 || y > st.height - 100) ok = false; if (i > 3) { const [px, py] = E.toPage(pg, x, y), N = mmNodeAt(pg, px, py, 12); if (N && N.id !== id) ok = false; } } if (ok) return pts; } return null; }, kn[0]);
+  await ptr(p, 'pen', out2); await p.waitForTimeout(250); const g3 = await cnt();
+  ok('Linie aus Knoten ins Freie → neuer Ast', g3.n === c2b.n + 1 && await p.evaluate((id) => mmItem(state.note.pages[0], MMS.sel.id)?.pa === id, kn[0]), JSON.stringify(g3));
+  await p.screenshot({ path: 'mindmap-formen.png' });
   // PDF-Seite / Vorschau zeichnet ohne Fehler
   const thumb = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 400; c.height = 600; paintPage(c.getContext('2d'), state.note.pages[0], 0.4); return c.toDataURL().length > 2000; });
   ok('Seite als Bild (PDF/Vorschau)', thumb);

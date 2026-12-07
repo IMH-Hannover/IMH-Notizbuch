@@ -24,7 +24,8 @@ add() { gcloud projects add-iam-policy-binding $P --member="serviceAccount:$1" -
 add $RUN_SA roles/datastore.user; add $RUN_SA roles/secretmanager.secretAccessor
 for r in roles/run.admin roles/cloudbuild.builds.editor roles/artifactregistry.admin roles/storage.admin roles/serviceusage.serviceUsageConsumer roles/logging.viewer; do add $DEP_SA $r; done
 gcloud iam service-accounts add-iam-policy-binding $RUN_SA --member="serviceAccount:$DEP_SA" --role=roles/iam.serviceAccountUser --quiet >/dev/null
-add "$NR-compute@developer.gserviceaccount.com" roles/run.builder || true
+add $DEP_SA roles/run.builder   # baut selbst (--build-service-account), unabhängig vom Standardkonto von Cloud Build
+gcloud iam service-accounts add-iam-policy-binding $DEP_SA --member="serviceAccount:$DEP_SA" --role=roles/iam.serviceAccountUser --quiet >/dev/null
 echo "== 4/6 GitHub darf veröffentlichen (ohne Schlüssel)"
 gcloud iam workload-identity-pools describe github --location=global >/dev/null 2>&1 || gcloud iam workload-identity-pools create github --location=global --display-name="GitHub"
 gcloud iam workload-identity-pools providers describe github --location=global --workload-identity-pool=github >/dev/null 2>&1 || \
@@ -50,7 +51,7 @@ TXT
   secret CONNECTOR_GOOGLE_CLIENT_ID "$CID"; secret CONNECTOR_GOOGLE_CLIENT_SECRET "$CSEC"
 fi
 echo "== 6/6 Fertig"
-[ "$NR" = "20846939388" ] || echo "ACHTUNG: Projektnummer ist $NR – in .github/workflows/connector.yml die 20846939388 ersetzen (Claude Bescheid geben)."
+[ "$NR" = "500521678983" ] || echo "ACHTUNG: Projektnummer ist $NR – in .github/workflows/connector.yml die 500521678983 ersetzen (Claude Bescheid geben)."
 cat <<TXT
 
   Connector-Adresse für Claude:  $URL/mcp

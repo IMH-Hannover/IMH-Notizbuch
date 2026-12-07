@@ -38,7 +38,13 @@ const WERKZEUGE = [
     { notiz: NOTIZ, aufnahme: opt(z.number().int().min(1)) }, SCHREIBEN, "mindmapAusZusammenfassung"],
   ["aufgaben_aus_notiz", "Aufgaben aus Notiz an IMH Chat",
     "Legt offene Punkte einer Notiz als Aufgaben in IMH Chat an (wie „→ IMH Chat“ in der App) und setzt sie als Aufgaben-Plaketten auf die Notiz (plaketten: false lässt das weg). frist als JJJJ-MM-TT, zustaendig als Name oder E-Mail (Standard: ich). Vorher die Liste mit der Person abstimmen.",
-    { notiz: NOTIZ, aufgaben: z.array(z.object({ titel: s, notizen: opt(s), frist: opt(s), zustaendig: opt(s), liste: opt(s) })).min(1).max(30), plaketten: opt(z.boolean()) }, EXTERN, "aufgabenAusNotiz"]
+    { notiz: NOTIZ, aufgaben: z.array(z.object({ titel: s, notizen: opt(s), frist: opt(s), zustaendig: opt(s), liste: opt(s) })).min(1).max(30), plaketten: opt(z.boolean()) }, EXTERN, "aufgabenAusNotiz"],
+  ["notiz_an_chat_senden", "Notiz als PDF an IMH Chat senden",
+    "Schickt eine Notiz als PDF in einen IMH-Chat (chat = Name des Chats) oder als Direktnachricht (person = Name oder E-Mail), optional mit text. Ist die PDF-Kopie in Drive aktuell, geht sie sofort raus; sonst erstellt die App das aktuelle PDF und sendet es beim nächsten Öffnen (sofort: true sendet stattdessen gleich die ältere Kopie). Vorher Empfänger und Text mit der Person abstimmen.",
+    { notiz: NOTIZ, chat: opt(s), person: opt(s), text: opt(s), sofort: opt(z.boolean()) }, EXTERN, "notizSenden"],
+  ["pdf_importieren", "PDF oder Bild ins Notizbuch übernehmen",
+    "Macht aus einem PDF (oder Bild) eine Notiz im persönlichen Notizbuch, deren Seiten sich in der App beschreiben lassen – wie der Import in der App. Quelle: drive (Link oder ID einer Drive-Datei) oder base64 mit name. Mail-Anhänge vorher mit save_attachments_to_drive (IMH Mail), Dateien aus IMH Chat mit datei_in_drive_speichern in Drive ablegen und den Link übergeben. titel und ordner optional. Die Umwandlung übernimmt die App beim nächsten Sync.",
+    { drive: opt(s.describe("Google-Drive-Link oder Datei-ID")), base64: opt(s), name: opt(s.describe("Dateiname mit Endung, bei base64")), titel: opt(s), ordner: opt(ORDNER), ordner_anlegen: opt(z.boolean()) }, SCHREIBEN, "pdfImportieren"]
 ];
 
 function erstelleServer(ctx) {

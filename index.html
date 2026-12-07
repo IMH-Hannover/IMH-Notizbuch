@@ -647,6 +647,18 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)!
 .mmb.has span{color:var(--gold)}
 .mmb.del span{color:var(--danger)}
 .mmmore{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.mmmore .mmb{display:flex;flex-direction:column;height:60px;min-height:0;padding:4px 6px;gap:3px;margin:0;width:auto}.mmbar.narrow .mmb{min-width:58px}
+.mmtl{max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:2px;margin:4px 0 8px}
+.mmtrow,.sheet label.mmtrow{display:grid;grid-template-columns:auto 1fr auto;align-items:center;justify-items:start;text-align:left;gap:2px 10px;padding:7px 4px;margin:0;border-bottom:1px solid var(--line);font-weight:600;color:var(--fg);text-transform:none;letter-spacing:0}
+.mmtrow input[type=checkbox]{width:20px;height:20px;margin:0}
+.mmtrow small{grid-column:2/4;font-weight:500;color:var(--muted);font-size:.74rem;margin-top:-4px}.mmtrow .btn{padding:4px 10px;min-height:0}
+.mmtchk{width:24px;height:24px;border-radius:7px;border:2px solid var(--accent);background:transparent;color:#fff;font-weight:800;padding:0}.mmtchk.on{background:#2e7d4f;border-color:#2e7d4f}
+.mmdq{width:100%;margin:4px 0;box-sizing:border-box}
+.mmshow{position:fixed;inset:0;z-index:60;background:#1d1f24;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;touch-action:none}
+.mmscv{display:block;margin-top:0;border-radius:0}.mmscv.in{animation:mmsin .35s ease}
+@keyframes mmsin{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}
+.mmsbar{position:absolute;bottom:14px;display:flex;align-items:center;gap:14px;color:#fbfaf7;font:600 .95rem var(--f-body)}
+.mmsnav{width:46px;height:46px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:1.6rem;line-height:1}.mmsnav:disabled{opacity:.3}.mmsnav.x{font-size:1.1rem;margin-left:12px}
+.mmscap{position:absolute;bottom:76px;max-width:min(680px,90vw);background:rgba(255,255,255,.94);color:#25221e;border-radius:12px;padding:10px 14px;font:500 .95rem/1.4 var(--f-body);box-shadow:var(--shadow)}
 .mmsep{width:1px;background:var(--line);margin:6px 4px;flex:none}
 .stage.hasmm .chip{bottom:calc(82px + env(safe-area-inset-bottom,0px))}
 .mmpop{min-width:0;padding:10px 12px;gap:8px}
@@ -1336,7 +1348,8 @@ function layoutText(it) {
           for (const ch of wd) { if (mctx.measureText(part + ch).width > it.w && part) { lines.push(part); part = ch; } else part += ch; }
           line = part;
         } else line = test;
-      } else { lines.push(line.trimEnd()); line = wd.trimStart(); }
+      } else { lines.push(line.trimEnd()); line = wd.trimStart();
+        if (mctx.measureText(line).width > it.w) { let part = ""; for (const ch of line) { if (mctx.measureText(part + ch).width > it.w && part) { lines.push(part); part = ch; } else part += ch; } line = part; } }
     }
     lines.push(line);
   }
@@ -1344,7 +1357,8 @@ function layoutText(it) {
   L = { lines, w: maxW, h: lines.length * it.z * 1.3 };
   layoutCache.set(it, L); return L;
 }
-document.fonts?.ready?.then(() => { layoutCache = new WeakMap(); E.requestDraw?.(); });
+let fontV = 0; // zählt hoch, wenn Schriften nachgeladen sind – macht den Tinten-Puffer voller Seiten ungültig
+document.fonts?.ready?.then(() => { layoutCache = new WeakMap(); fontV++; E.requestDraw?.(); });
 
 /* ================= Zeichnen ================= */
 const bboxCache = new WeakMap();
@@ -1389,7 +1403,7 @@ function drawItem(ctx, it, s) {
       });
       ctx.fillStyle = base;
     } else L.lines.forEach((ln, i) => ctx.fillText(ln, it.x * s, (it.y + i * it.z * 1.3 + it.z * 0.12) * s));
-    if (it.task?.done) { ctx.strokeStyle = "#2e7d4f"; ctx.lineWidth = Math.max(1, it.z * 0.08 * s); L.lines.forEach((ln, i) => { const yy = (it.y + i * it.z * 1.3 + it.z * 0.68) * s; ctx.beginPath(); ctx.moveTo(it.x * s, yy); ctx.lineTo((it.x + mctx.measureText(ln).width) * s, yy); ctx.stroke(); }); }
+    if (it.task?.done) { mctx.font = FONT(it.z, it.hw); ctx.strokeStyle = "#2e7d4f"; ctx.lineWidth = Math.max(1, it.z * 0.08 * s); L.lines.forEach((ln, i) => { const yy = (it.y + i * it.z * 1.3 + it.z * 0.68) * s; ctx.beginPath(); ctx.moveTo(it.x * s, yy); ctx.lineTo((it.x + mctx.measureText(ln).width) * s, yy); ctx.stroke(); }); }
     return;
   }
   const p = it.p, n = p.length / 3;
@@ -1509,7 +1523,7 @@ function paintPage(ctx, pg, s, o = {}) {
 
 // Tinten-Puffer: nur für sehr volle Seiten, damit Zoomen auch dort flüssig bleibt
 const inkIds = new WeakMap(); let inkSeq = 0;
-const inkKey = (pg) => { let h = 7; for (const it of pg.items) { let id = inkIds.get(it); if (!id) inkIds.set(it, id = ++inkSeq); h = (Math.imul(h, 31) + id) | 0; } return pg.items.length + ":" + h; };
+const inkKey = (pg) => { let h = 7; for (const it of pg.items) { let id = inkIds.get(it); if (!id) inkIds.set(it, id = ++inkSeq); h = (Math.imul(h, 31) + id) | 0; } return pg.items.length + ":" + h + ":" + (pg.sc || 0) + ":" + fontV; }; // Maßstab ändert Messwerte
 function inkWeight(pg) {
   const k = pg.items.length + ":" + (pg.items[pg.items.length - 1] ? encodeCached(pg.items[pg.items.length - 1]).length : 0);
   if (pg._iw && pg._iw.k === k) return pg._iw.v;
@@ -1558,22 +1572,25 @@ const state = {
   folders: new Map(), notes: new Map(),
   folder: "__root", view: "lib", note: null, dialog: null, notice: "",
   tool: "pen", penColor: "#1b1f24", penSize: 2.6, penType: 0, penDash: 0, penStraight: false, todoBox: true, photoStamp: true, hlColor: "#ffd400", hlSize: 18, textSize: 1, penOnly: null,
-  barMin: false, textHw: false, measureMode: "d", eraserMode: "stroke", eraserSize: 4, eraserHlOnly: false, selMode: "lasso", selPartial: true, tpl: "grid", paper: "#fffdf9",
+  barMin: false, textHw: false, measureMode: "d", eraserMode: "stroke", eraserSize: 4, eraserHlOnly: false, selMode: "lasso", selPartial: true, tpl: "grid", paper: "#fffdf9", defTpl: null, defPaper: null,
 };
-const PREF_KEYS = ["barMin", "textHw", "measureMode", "penColor", "penSize", "penType", "penDash", "penStraight", "todoBox", "photoStamp", "signName", "signGeo", "hlColor", "hlSize", "textSize", "penOnly", "folder", "eraserMode", "eraserSize", "eraserHlOnly", "selMode", "selPartial", "tpl", "paper"];
+const PREF_KEYS = ["barMin", "textHw", "measureMode", "penColor", "penSize", "penType", "penDash", "penStraight", "todoBox", "photoStamp", "signName", "signGeo", "hlColor", "hlSize", "textSize", "penOnly", "folder", "eraserMode", "eraserSize", "eraserHlOnly", "selMode", "selPartial", "tpl", "paper", "defTpl", "defPaper"];
 let penOnlyAuto = true;
 try {
   const pref = JSON.parse(localStorage.getItem("karo:prefs") || "{}");
   for (const k of PREF_KEYS) if (pref[k] != null) state[k] = pref[k];
+  if (state.measureMode === "cal") state.measureMode = "d"; // Kalibrieren gilt nur für die nächste Linie, nie dauerhaft
   if (!isHex(state.penColor)) state.penColor = PEN[state.penColor] || PEN[0];
   if (!isHex(state.hlColor)) state.hlColor = HL[state.hlColor] || HL[0];
   if (!TPL.hasOwnProperty(state.tpl)) state.tpl = "grid";
+  if (state.defTpl && !TPL.hasOwnProperty(state.defTpl)) state.defTpl = null; // Standardvorlage für neue Notizen (null = zuletzt benutzte)
+  if (state.defPaper && !isHex(state.defPaper)) state.defPaper = null;
   if (pref.penSize == null && pref.penWidth != null) state.penSize = OLD_PEN_W[pref.penWidth] || 2.6;
   if (pref.hlSize == null && pref.hlWidth != null) state.hlSize = OLD_HL_W[pref.hlWidth] || 18;
   penOnlyAuto = pref.penOnly == null;
 } catch {}
 if (state.penOnly == null) state.penOnly = false; // bis ein Stift erkannt wird, schreibt auch der Finger
-const savePrefs = () => { try { const o = {}; for (const k of PREF_KEYS) o[k] = state[k]; o.penOnly = penOnlyAuto ? null : state.penOnly; localStorage.setItem("karo:prefs", JSON.stringify(o)); } catch {} };
+const savePrefs = () => { try { const o = {}; for (const k of PREF_KEYS) o[k] = state[k]; if (o.measureMode === "cal") o.measureMode = "d"; o.penOnly = penOnlyAuto ? null : state.penOnly; localStorage.setItem("karo:prefs", JSON.stringify(o)); } catch {} };
 const fmtMM = (w) => (w * MM).toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + " mm";
 
 /* ================= Lokale Ablage (IndexedDB) – die App arbeitet immer zuerst auf dem Gerät ================= */
@@ -1597,6 +1614,8 @@ const Store = (() => {
   };
 })();
 const LS = { putBlob: (k, v) => Store.put("blobs", k, v), getBlob: (k) => Store.get("blobs", k).catch(() => null), delBlob: (k) => Store.del("blobs", k).catch(() => {}) };
+// fetch mit Zeitlimit: reißt die Verbindung still ab, endet der Aufruf als Netzfehler, statt ewig zu hängen (auch das Lesen der Antwort)
+const fetchT = (url, opts = {}, ms = 60000) => { const ctl = new AbortController(); setTimeout(() => ctl.abort(), ms); return fetch(url, { ...opts, signal: ctl.signal }).catch((e) => { throw e?.name === "AbortError" ? new TypeError("Zeitüberschreitung") : e; }); };
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej({ code: "timeout" }), ms))]);
 const retry = (fn) => fn();
 const kvGet = (k) => Store.get("kv", k).catch(() => undefined), kvPut = (k, v) => Store.put("kv", k, v).catch(() => {});
@@ -1604,7 +1623,7 @@ const kvGet = (k) => Store.get("kv", k).catch(() => undefined), kvPut = (k, v) =
 function fullText(r) {
   const out = [];
   for (const p of r.pages || []) for (const x of p.items || []) if (typeof x === "string" && x[0] === "T") { try { const t = JSON.parse(x.slice(1)).txt; if (t) out.push(t); } catch {} }
-  else if (typeof x === "string" && x[0] === "N") { try { const o = JSON.parse(x.slice(1)); out.push(o.tx || "", o.r || "", o.n || ""); } catch {} }
+  else if (typeof x === "string" && x[0] === "N") { try { const o = JSON.parse(x.slice(1)); out.push(o.tx || "", o.r || "", o.n || "", o.sm || ""); } catch {} }
   for (const d of r.pd || []) out.push(d.title, d.org || "");
   for (const a of r.au || []) if (a.tr) { const m = a.tr.sum || {}; out.push(m.titel || "", m.kurz || "", ...(m.punkte || []), ...(m.todos || []).map((t) => t.was || "")); }
   const f = (r.pages || []).map((p) => p.tpl).find((t) => t && t.startsWith("f_")); if (f) { const k = f.split("_")[1]; if (FORMS[k]) out.push(FORMS[k].name); }
@@ -1626,6 +1645,7 @@ async function initApp() {
   } catch (e) { state.loadErr = "Die lokale Ablage dieses Geräts ist nicht verfügbar (privates Fenster?)."; }
   state.ready = true; render();
   if (Native) nativeIncoming();
+  setTimeout(() => Rec.recover().catch(() => {}), 1200);
   if (!Native && Auth.email) Auth.load().catch(() => {}); // Anmeldefenster von Google vorladen, damit das Erneuern beim ersten Klick sofort geht
   // einmalig: Kennzeichen „Sprachaufnahme“ für vorhandene Notizen nachtragen
   (async () => { let ch = false; for (const m of [...state.notes.values()]) { if (m.au !== undefined) continue; const r = await Store.get("notes", m.id).catch(() => null); if (!r) continue; const nm = metaOf(r); await Store.put("meta", m.id, nm); if (state.notes.has(m.id)) state.notes.set(m.id, nm); if (nm.au) ch = true; } if (ch && state.view === "lib") renderLibSoon(); })().catch(() => {});
@@ -1643,16 +1663,25 @@ async function initApp() {
 
 /* ---------- Ordner & Notiz-Metadaten ---------- */
 async function saveFolder(f) {
+  const old = state.folders.get(f.id), sp0 = old ? spaceOfFolder(old.id) : null;
   const rec = { ...f, updated: Date.now(), dirty: true, deleted: !!f.deleted };
   await Store.put("folders", rec.id, rec);
   if (rec.deleted) state.folders.delete(rec.id); else state.folders.set(rec.id, rec);
+  if (old && !rec.deleted && spaceOfFolder(rec.id) !== sp0) { // in ein anderes Notizbuch verschoben: enthaltene Notizen dorthin mitnehmen
+    const under = (fid) => { let c = fid, g = 0; while (c && g++ < 60) { if (c === rec.id) return true; c = state.folders.get(c)?.parent || ""; } return false; };
+    for (const m of [...state.notes.values()]) if (m.folder && under(m.folder)) await updateNoteMeta(m.id, {});
+  }
   Sync.soon(); return rec;
 }
 async function updateNoteMeta(id, patch) {
-  const rec = await Store.get("notes", id); if (!rec) return;
-  Object.assign(rec, patch, { updated: Date.now(), dirty: true });
-  await Store.put("notes", id, rec); const m = metaOf(rec); await Store.put("meta", id, m);
-  if (rec.deleted) state.notes.delete(id); else state.notes.set(id, m);
+  let rec = null;
+  await withRecLock(id, async () => { // nicht mit dem Abgleich verschränken (sonst überschreibt er die Änderung)
+    rec = await Store.get("notes", id); if (!rec) return;
+    Object.assign(rec, patch, { updated: Date.now(), dirty: true });
+    await Store.put("notes", id, rec); const m = metaOf(rec); await Store.put("meta", id, m);
+    if (rec.deleted) state.notes.delete(id); else state.notes.set(id, m);
+  });
+  if (!rec) return;
   if (state.note && state.note.id === id) { if (patch.title) state.note.title = patch.title; if (patch.folder != null) state.note.folder = patch.folder; }
   Sync.soon();
 }
@@ -1774,7 +1803,9 @@ const DRIVE = "https://www.googleapis.com/drive/v3", UPLOAD = "https://www.googl
 const Drive = {
   async fetch(url, opts = {}) {
     const t = await Auth.token();
-    const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: "Bearer " + t } });
+    let r;
+    try { r = await fetchT(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: "Bearer " + t } }, url.startsWith(UPLOAD) || url.includes("alt=media") ? 300000 : 60000); }
+    catch (e) { throw { code: "offline", detail: String(e?.message || e) }; }
     if (r.status === 401) { Auth.tok = null; throw { code: "auth" }; }
     if (!r.ok) throw { code: "http" + r.status, detail: (await r.text().catch(() => "")).slice(0, 300) };
     return r;
@@ -1876,6 +1907,26 @@ const Sync = {
       if (!cur || cur.name !== s.name) { this.changed = true; const rec = { id: fid, name: s.name, parent: "", color: cur ? cur.color : 5, isSpace: true, space: s.id, updated: 0, dirty: false }; await Store.put("folders", fid, rec); state.folders.set(fid, rec); }
     }
     for (const f of [...state.folders.values()]) if (f.isSpace && !ids.has(f.id)) { await Store.del("folders", f.id); state.folders.delete(f.id); this.changed = true; }
+    // Zugriff auf ein geteiltes Notizbuch entzogen oder Notizbuch gelöscht: dessen Notizen und Unterordner hier entfernen –
+    // erst, wenn es bei zwei Läufen im Abstand von mindestens 10 Minuten fehlt (kein Löschen wegen eines einzelnen Aussetzers)
+    const known = new Set(spaces.map((s) => s.id)), gone = (await kvGet("spacesGone")) || {}, now = Date.now();
+    for (const k of Object.keys(gone)) if (known.has(k)) delete gone[k];
+    for (const o of old.values()) if (!known.has(o.id) && !gone[o.id]) gone[o.id] = now;
+    for (const [sid, t0] of Object.entries(gone)) {
+      if (now - t0 < 600000) continue;
+      for (const m of await Store.all("meta")) {
+        if (state.note && state.note.id === m.id) continue;
+        const r = await Store.get("notes", m.id); if (!r || (r.drive?.space || "") !== sid) continue;
+        if (r.dirty) { r.drive = null; r.folder = ""; await Store.put("notes", m.id, r); const nm = metaOf(r); await Store.put("meta", m.id, nm); state.notes.set(m.id, nm); continue; } // Ungespeichertes bleibt – als eigene Notiz
+        await Store.del("notes", m.id); await Store.del("meta", m.id); await LS.delBlob("thumb:" + m.id); state.notes.delete(m.id);
+      }
+      const sf = spaceFolderId(sid), all = await Store.all("folders"), byId = new Map(all.map((x) => [x.id, x]));
+      const inSp = (x) => { let c = x.parent, g = 0; while (c && g++ < 60) { if (c === sf) return true; c = byId.get(c)?.parent || ""; } return false; };
+      for (const x of all) if (inSp(x)) { await Store.del("folders", x.id); state.folders.delete(x.id); }
+      await Store.del("kv", "lib:" + sid).catch(() => {});
+      delete gone[sid]; this.changed = true;
+    }
+    await kvPut("spacesGone", gone);
     return spaces;
   },
   async run() {
@@ -1906,8 +1957,9 @@ const Sync = {
     } finally {
       this.running = false; this.prog = ""; this.refreshUi(); Ocr.soon(6000);
       if (this.changed) { this.changed = false; renderLibSoon(); }
-      if (this.again) { this.again = false; this.soon(1500); }
-      else if (this.err) this.soon(30000);
+      if (this.waitOpen) { this.waitOpen = false; this.again = false; this.waitN = Math.min((this.waitN || 0) + 1, 5); this.soon(Math.min(60000, 2000 * 2 ** this.waitN)); } // geöffnete Notiz in Bearbeitung: 4 s, 8 s … höchstens 60 s
+      else if (this.again) { this.again = false; this.waitN = 0; this.soon(1500); }
+      else { this.waitN = 0; if (this.err) this.soon(30000); }
     }
   },
   noteSpace(rec) { return spaceOfFolder(rec.folder || ""); },
@@ -1920,11 +1972,14 @@ const Sync = {
       if (local && local.drive && local.drive.id === f.id && String(local.drive.version) === String(f.version)) continue;
       if (++done % 5 === 0) { this.prog = `(${done} Notizen geladen)`; this.refreshUi(); }
       if (local && local.drive && local.drive.id && local.drive.id !== f.id) continue; // liegt bereits in einem anderen Notizbuch
-      const rr = await (await Drive.download(f.id)).json();
+      if (openBusy(nid)) { this.waitOpen = true; continue; } // geöffnete Notiz wird gerade bearbeitet (Strich, Radieren, Verschieben, Text): später übernehmen
+      let rr; try { rr = await (await Drive.download(f.id)).json(); }
+      catch (e) { if (e && (e.code === "auth" || e.code === "offline")) throw e; continue; } // eine kaputte Datei hält den übrigen Abgleich nicht auf
       if (!rr || !rr.id || !Array.isArray(rr.pages)) continue;
       if (state.note && state.note.id === nid && state.note.ver !== state.note.savedVer) await saveNote(state.note);
       await withRecLock(nid, async () => {
       local = await Store.get("notes", nid); // frisch lesen: während des Downloads kann gespeichert worden sein
+      if (openBusy(nid)) { this.waitOpen = true; return; } // inzwischen begonnene Eingabe nicht unterbrechen – noch nichts gespeichert, nächster Lauf holt es
       if (sp && !(rr.folder && state.folders.has(rr.folder))) rr.folder = spaceFolderId(sp);
       const base = { pages: rr.pages.map((p) => p.id), items: Object.fromEntries(rr.pages.map((p) => [p.id, p.items || []])) };
       let rec;
@@ -1973,8 +2028,12 @@ const Sync = {
         if (cv && String(cv.version) !== String(rec.drive.version)) { this.again = true; continue; }
       }
       const body = JSON.stringify({ v: 3, id: rec.id, title: rec.title, folder: rec.folder || "", created: rec.created, updated: rec.updated, pinned: !!rec.pinned, ...(rec.pd?.length ? { pd: rec.pd } : {}), ...(rec.au?.length ? { au: rec.au } : {}), ...(rec.trashed ? { trashed: rec.trashed } : {}), ...(rec.cust ? { cust: true } : {}), ...(rec.by ? { by: rec.by } : {}), ...(rec.src ? { src: rec.src } : {}), pages: rec.pages });
-      const res = rec.drive && rec.drive.id ? await Drive.update(rec.drive.id, body, "application/json", { description: rec.title })
-        : await Drive.create({ name: "notiz_" + rec.id + ".json", appProperties: { noteId: rec.id }, description: rec.title, parents: [ids.root], mimeType: "application/json" }, body, "application/json");
+      let res = null;
+      if (rec.drive && rec.drive.id) {
+        try { res = await Drive.update(rec.drive.id, body, "application/json", { description: rec.title }); }
+        catch (e) { if (e.code === "http404") rec.drive = null; else if (e.code === "http403") continue; else throw e; } // Datei in Drive endgültig gelöscht: neu anlegen · kein Schreibrecht: diese Notiz überspringen
+      }
+      if (!res) res = await Drive.create({ name: "notiz_" + rec.id + ".json", appProperties: { noteId: rec.id }, description: rec.title, parents: [ids.root], mimeType: "application/json" }, body, "application/json");
       const drive = { ...(rec.drive || {}), id: res.id, version: res.version, space: sp, base: { pages: rec.pages.map((p) => p.id), items: Object.fromEntries(rec.pages.map((p) => [p.id, p.items])) } };
       await this.pushPreviews(ids, { ...rec, drive });
       await withRecLock(m.id, async () => {
@@ -2014,7 +2073,7 @@ const Sync = {
     const hOf = (r) => hashStr(JSON.stringify([r.title, r.pages]));
     const fk = "aktef:" + spId; let folder = await kvGet(fk); if (!folder) { folder = await Drive.folder("Kundenakte PDF", spId); await kvPut(fk, folder); }
     const have = new Map((await Drive.list(`'${folder}' in parents and trashed=false`, "id,name,appProperties")).map((f) => [f.appProperties?.imhNote, f]));
-    const pdfMemo = new Map(), getPdf = async (r) => { if (!pdfMemo.has(r.id)) pdfMemo.set(r.id, (await notePdfFile(r.id, () => {}))?.blob || null); return pdfMemo.get(r.id); };
+    const pdfMemo = new Map(), getPdf = async (r) => { if (!pdfMemo.has(r.id)) pdfMemo.set(r.id, (await notePdfFile(r.id, () => {}).catch(() => null))?.blob || null); return pdfMemo.get(r.id); };
     let made = 0, more = false;
     for (const r of recs) {
       const h = hOf(r), ex = have.get(r.id); have.delete(r.id);
@@ -2099,7 +2158,7 @@ const Sync = {
         if (made >= 3 || state.view !== "lib") { this.again = made >= 3; break; }
         const ex = (await list()).get(m.id), u = String(m.updated);
         if (ex && ex.appProperties?.u === u) { map[m.id] = { u: m.updated, fid: ex.id }; continue; } // anderes Gerät war schneller
-        const r = await notePdfFile(m.id, () => {}); if (!r) continue; made++;
+        const r = await notePdfFile(m.id, () => {}).catch(() => null); if (!r) continue; made++; // Bild fehlt noch: beim nächsten Lauf
         const meta = { name: `${(m.title || "Notiz").replace(/[\\/:*?"<>|#]/g, "-").slice(0, 100)}.pdf`, description: m.folder && state.folders.has(m.folder) ? "Ordner: " + folderPath(m.folder).map((id) => state.folders.get(id)?.name || "").filter(Boolean).join(" / ") : "", appProperties: { imhNote: m.id, u } };
         let f = null;
         if (ex) { try { f = await Drive.update(ex.id, r.blob, "application/pdf", meta); } catch (e) { if (e.code !== "http404" && e.code !== "http403") throw e; } }
@@ -2145,17 +2204,20 @@ const Sync = {
     const f = files[0];
     let remoteFolders = [];
     if (f && String(f.version) !== String(lib.version)) { try { remoteFolders = (await (await Drive.download(f.id)).json()).folders || []; } catch {} }
-    const inSpace = (x) => !x.isSpace && spaceOfFolder(x.id) === sp;
     const all = await Store.all("folders");
     const byId = new Map(all.map((x) => [x.id, x]));
+    // Zugehörigkeit über alle Ordner bestimmen – auch gelöschte, sonst landet die Löschmarke im falschen Notizbuch und der Ordner kehrt zurück
+    const spaceOf = (id) => { let c = id, g = 0; while (c && g++ < 60) { const x = byId.get(c); if (!x) break; if (x.isSpace) return x.space; c = x.parent || ""; } return ""; };
+    const inSpace = (x) => !x.isSpace && spaceOf(x.id) === sp;
     for (const r of remoteFolders) {
       if (r.isSpace) continue;
       if (sp && !r.parent) r.parent = spaceFolderId(sp);
       const l = byId.get(r.id);
-      if (!l || (!l.dirty && (r.updated || 0) !== (l.updated || 0)) || (l.dirty && (r.updated || 0) > (l.updated || 0))) {
+      if (!l || (r.updated || 0) > (l.updated || 0)) { // nur ein neuerer Stand aus Drive gewinnt
         const rec = { ...r, dirty: false }; byId.set(r.id, rec); await Store.put("folders", r.id, rec); this.changed = true;
       }
     }
+    for (const x of await Store.all("folders")) { const b = byId.get(x.id); if (!b || (x.updated || 0) > (b.updated || 0)) byId.set(x.id, x); } // währenddessen angelegte/geänderte Ordner nicht verlieren
     state.folders = new Map([...byId.values()].filter((x) => !x.deleted).map((x) => [x.id, x]));
     const mine = [...byId.values()].filter(inSpace);
     const folderPath = (id) => { const parts = []; let c = id, g = 0; while (c && byId.has(c) && g++ < 50) { parts.unshift(byId.get(c).name); c = byId.get(c).parent || ""; } return parts.join(" / "); };
@@ -2172,7 +2234,7 @@ const Sync = {
     if (h !== lib.hash || anyDirty || !f) {
       const res = f ? await Drive.update(f.id, body, "application/json") : await Drive.create({ name: "_bibliothek.json", parents: [ids.root], mimeType: "application/json" }, body, "application/json");
       lib = { id: res.id, version: res.version, hash: h };
-      for (const x of mine) if (x.dirty) { x.dirty = false; await Store.put("folders", x.id, x); }
+      for (const x of mine) if (x.dirty) { const cur = await Store.get("folders", x.id); if (cur && (cur.updated || 0) === (x.updated || 0)) { cur.dirty = false; await Store.put("folders", x.id, cur); } } // inzwischen erneut geändert: bleibt zum Hochladen markiert
     } else if (f) lib.version = f.version;
     await kvPut(libKey, lib);
   },
@@ -2244,6 +2306,8 @@ function merge3(local, remote, base) {
   const au = [...(remote.au || [])]; for (const a of local.au || []) { const i = au.findIndex((x) => x.id === a.id); if (i < 0) au.push(a); else if (a.tr && (a.tr.at || 0) > (au[i].tr?.at || 0)) au[i] = { ...au[i], tr: a.tr }; }
   return { ...remote, au, cust: !!newer.cust, by: newer.by || "", trashed: newer.trashed || 0, title: newer.title, folder: newer.folder, pinned: newer.pinned, updated: Math.max(local.updated || 0, remote.updated || 0), pages, ...(local.gone ? { gone: local.gone } : {}) };
 }
+// Läuft in der geöffneten Notiz gerade eine Eingabe? Dann warten Änderungen aus Drive bis danach.
+const openBusy = (nid) => !!state.note && state.note.id === nid && state.view === "edit" && (!!E.busy?.() || !!textEd || !!mmTextEl || !!MMS.drag);
 // Änderungen aus Drive in die geöffnete Notiz übernehmen
 function applyToOpen(rec, savedLocal) {
   const n = state.note; if (!n || n.id !== rec.id) return;
@@ -2262,21 +2326,27 @@ function applyToOpen(rec, savedLocal) {
   n.pages = rec.pages.map((p) => {
     const pg = cur.get(p.id) || newPage(p);
     const enc = pg.items.map(encodeCached), same = enc.length === p.items.length && enc.every((s, i) => s === p.items[i]);
-    if (!same) { pg.items = p.items.map(decodeItem).filter(Boolean); pg.thumb = null; }
+    if (!same) { // unveränderte Elemente behalten (gleiche Objekte): Auswahl und Rückgängig bleiben gültig
+      const pool = new Map(); pg.items.forEach((it, i) => { const k = enc[i], a = pool.get(k); if (a) a.push(it); else pool.set(k, [it]); });
+      pg.items = p.items.map((x) => { const a = pool.get(x); return a && a.length ? a.shift() : decodeItem(x); }).filter(Boolean); pg.thumb = null;
+    }
     Object.assign(pg, { h: p.h || A4H, bg: p.bg || null, tpl: p.tpl || "grid", paper: p.paper || "#fffdf9", sc: p.sc || null, ph: p.ph || 0 });
     return pg;
   });
-  if (Array.isArray(rec.pd)) n.pd = rec.pd;
-  if (Array.isArray(rec.au)) n.au = rec.au;
+  n.pd = Array.isArray(rec.pd) ? rec.pd : []; // fehlt das Feld in Drive, ist die Liste dort leer (z. B. letzte Aufnahme gelöscht)
+  n.au = Array.isArray(rec.au) ? rec.au : [];
   n.cust = !!rec.cust;
   n.title = rec.title; const ti = $("#note-title"); if (ti) ti.textContent = rec.title;
-  n.undo = []; n.redo = []; clearSel(); syncToolbar(); E.layout();
+  { const ids = new Set(n.pages.map((p) => p.id)); n.undo = n.undo.filter((o) => ids.has(o.page)); n.redo = n.redo.filter((o) => ids.has(o.page)); } // Verlauf bleibt, außer für entfernte Seiten
+  if (E.sel && !(n.pages.includes(E.sel.pg) && E.sel.items.every((it) => E.sel.pg.items.includes(it)))) clearSel(); // Auswahl bleibt, solange ihre Elemente unverändert da sind
+  if (E.msel && !(n.pages.includes(E.msel.pg) && E.msel.pg.items.includes(E.msel.item))) { E.msel = null; measureBar(); }
+  syncToolbar(); E.layout();
   if (unsaved) markDirtyAll();
   if (rec.chg) { n.fresh = n.fresh || new Set(); for (const p of rec.pages) for (const x of p.items) if (!before.has(x)) n.fresh.add(x); n.freshBy = rec.chg.by; if (n.fresh.size) freshBar(); }
 }
-window.addEventListener("online", () => Sync.soon(500));
+window.addEventListener("online", () => { if (Native) Auth.needsTap = false; Sync.soon(500); }); // Android: stiller Abruf darf es jederzeit neu versuchen
 setInterval(() => { if (Auth.email && document.visibilityState === "visible") Sync.run(); }, 90000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Auth.email) Sync.soon(800); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Auth.email) { if (Native) Auth.needsTap = false; Sync.soon(800); } });
 
 /* ---------- Konto-Anzeige & Begrüßung ---------- */
 function syncBox() {
@@ -2353,7 +2423,11 @@ const FOLDER_ICON = (color, open) => `<svg width="22" height="22" viewBox="0 0 2
 function goFolder(id) { state.pick = null; state.folder = id; libUi.search = ""; libUi.searching = false; libUi.menu = false; if (narrow()) libUi.side = false; if (isFolderId(id)) for (const p of folderPath(id)) expanded.add(p); saveExpanded(); savePrefs(); render(); }
 // Kurz tippen = öffnen. Lange drücken und loslassen = Menü. Lange drücken und ziehen = in einen Ordner verschieben.
 let dragActive = false, pressing = false, pendingRender = false;
-function renderLibSoon() { if (state.view !== "lib") return; if (pressing || dragActive) pendingRender = true; else render(); }
+function renderLibSoon() { // Neuaufbau nach dem Abgleich: Scrollposition behalten
+  if (state.view !== "lib") return; if (pressing || dragActive) { pendingRender = true; return; }
+  const a = $("#libscroll")?.scrollTop || 0, b = $(".sidescroll")?.scrollTop || 0; render();
+  if (a) { const x = $("#libscroll"); if (x) x.scrollTop = a; } if (b) { const x = $(".sidescroll"); if (x) x.scrollTop = b; }
+}
 document.addEventListener("touchmove", (e) => { if (dragActive && e.cancelable) e.preventDefault(); }, { passive: false });
 document.addEventListener("contextmenu", (e) => { if (state.view === "lib" && !(e.target.closest && e.target.closest("input,textarea,select"))) e.preventDefault(); });
 async function moveTo(payload, target) {
@@ -2798,6 +2872,7 @@ async function notePdfPages(id, say) {
       const W = 1400, s = W / PW, H = Math.round(pg.h * s);
       const c = document.createElement("canvas"); c.width = W; c.height = H;
       let img = null; if (pg.bg) img = await loadImgOnce(pg.bg);
+      if (pg.bg && !img) throw { code: "bg", msg: `Seite ${i + 1}: Das Hintergrundbild (PDF/Foto) ist noch nicht auf diesem Gerät. Bitte mit Internetverbindung erneut versuchen.` }; // nie mit grauer Seite exportieren
       if (isMM(pg)) await mmPreload(pg);
       paintPage(c.getContext("2d"), pg, s, { img, gridColor: "#d4deea", gridWidth: 1.4 });
       const jpeg = new Uint8Array(await (await canvasBlob(c, "image/jpeg", 0.86)).arrayBuffer());
@@ -2835,7 +2910,7 @@ function sendToChat(getFile, say) { // getFile: () => Promise<File>
   const note = el("input", { placeholder: "Nachricht dazu (optional)", autocomplete: "off" });
   const list = el("div", { class: "chlist", role: "listbox" }, el("p", { class: "chhint", text: "Chats werden geladen …" }));
   const stat = el("p", { class: "chstat" });
-  const upd = () => { stat.textContent = fileErr ? "PDF konnte nicht erstellt werden." : file ? `${file.name} · ${(file.size / 1048576).toFixed(1).replace(".", ",")} MB` : "PDF wird erstellt …"; };
+  const upd = () => { stat.textContent = fileErr ? (fileErr.msg || "PDF konnte nicht erstellt werden.") : file ? `${file.name} · ${(file.size / 1048576).toFixed(1).replace(".", ",")} MB` : "PDF wird erstellt …"; };
   const close = () => scrim.remove();
   const send = async (target, label) => {
     if (busy) return; busy = true; sheet.classList.add("busy");
@@ -2847,7 +2922,7 @@ function sendToChat(getFile, say) { // getFile: () => Promise<File>
       const r = await ChatTasks.call("senden", { ...target, name: f.name, base64: await blobB64(f), text: note.value.trim() });
       try { localStorage.setItem("imh:lastchat", r.chatId || ""); } catch {}
       close(); say(`PDF an „${r.chat || label}“ gesendet.`, 4000);
-    } catch (e) { busy = false; sheet.classList.remove("busy"); stat.textContent = fileErr ? "PDF konnte nicht erstellt werden." : ChatTasks.why(e); }
+    } catch (e) { busy = false; sheet.classList.remove("busy"); stat.textContent = fileErr ? (fileErr.msg || "PDF konnte nicht erstellt werden.") : ChatTasks.why(e); }
   };
   const row = (name, sub, target) => el("button", { type: "button", class: "chrow", role: "option", onclick: () => send(target, name) },
     el("span", { class: "chav", text: (name.match(/\p{L}/u) || ["#"])[0].toUpperCase() }), el("span", { class: "chtx" }, el("b", { text: name }), sub ? el("small", { text: sub }) : null));
@@ -3034,7 +3109,7 @@ async function exportSealedPdf(id) {
         } })));
     const scrim = el("div", { class: "scrim" }, sheet); document.body.append(scrim);
     return { bytes, tsa, fileHash, drive, issuers };
-  } catch (e) { say("Versiegeltes PDF konnte nicht erstellt werden.", 5000); }
+  } catch (e) { say(e?.msg || "Versiegeltes PDF konnte nicht erstellt werden.", 7000); }
 }
 function exportNotePdf(id) { pdfShareSheet(id); }
 async function exportNotePdfOther(id) {
@@ -3051,7 +3126,7 @@ async function exportNotePdfOther(id) {
       say("PDF wurde heruntergeladen.", 3000);
     }
     if (state.view === "edit") hideToast();
-  } catch (e) { say("PDF konnte nicht erstellt werden.", 5000); }
+  } catch (e) { say(e?.msg || "PDF konnte nicht erstellt werden.", 7000); }
 }
 
 /* ================= Import: Bilder & PDF ================= */
@@ -3283,8 +3358,11 @@ const Devices = {
     const last = +localStorage.getItem("imh:devcheck") || 0; if (Date.now() - last < 30 * 60000) return;
     const { f, d } = await this.read(ids); const me = this.id(), e = d.devices[me];
     if (e && e.wipe) { d.devices[me] = { ...e, wipe: false, wiped: Date.now() }; await this.write(ids, f, d).catch(() => {}); await wipeDevice("Dieses Gerät wurde aus der Ferne gesperrt. Alle Notizdaten wurden hier gelöscht – in Google Drive sind sie weiterhin vorhanden."); return; }
-    d.devices[me] = { ...(e || {}), name: this.name(), seen: Date.now(), ua: navigator.userAgent.slice(0, 120) };
-    await this.write(ids, f, d); localStorage.setItem("imh:devcheck", String(Date.now()));
+    // unmittelbar vor dem Schreiben frisch lesen und nur den eigenen Eintrag ändern – sonst ginge eine gerade angeforderte Löschung verloren
+    const cur = await this.read(ids), dd = cur.d.devices ? cur.d : { ...cur.d, devices: {} }, ce = dd.devices[me];
+    if (ce && ce.wipe) { this.last = 0; localStorage.removeItem("imh:devcheck"); return this.check(ids); }
+    dd.devices[me] = { ...(ce || e || {}), name: this.name(), seen: Date.now(), ua: navigator.userAgent.slice(0, 120) };
+    await this.write(ids, cur.f, dd); localStorage.setItem("imh:devcheck", String(Date.now()));
   },
 };
 async function wipeDevice(msg) {
@@ -3318,8 +3396,9 @@ function openSecurity() {
         dev.lastChild.textContent = "Geht ein Gerät verloren: „Daten löschen“ tippen. Sobald es online ist, werden dort alle Notizen gelöscht und das Konto abgemeldet. In Google Drive bleibt alles erhalten.";
         for (const [id, x] of rows) {
           let armed = false;
-          const b = id === me ? el("span", { class: "tkp", text: "dieses Gerät" }) : x.wiped ? el("button", { type: "button", class: "btn ghost small", text: "Daten gelöscht – entfernen", onclick: async () => { delete d.devices[id]; await Devices.write(ids, f, d); draw(); } }) : x.wipe ? el("span", { class: "tkp", style: "color:var(--danger)", text: "Löschung angefordert" })
-            : el("button", { type: "button", class: "btn ghost small danger", text: "Daten löschen", onclick: async () => { if (!armed) { armed = true; b.textContent = "Wirklich?"; return; } b.disabled = true; d.devices[id].wipe = true; d.devices[id].wipeAt = Date.now(); await Devices.write(ids, f, d); draw(); } });
+          const b = id === me ? el("span", { class: "tkp", text: "dieses Gerät" }) : x.wiped ? el("button", { type: "button", class: "btn ghost small", text: "Daten gelöscht – entfernen", onclick: async () => { delete d.devices[id]; try { await Devices.write(ids, f, d); } catch (e) { toast("Nicht gespeichert – bitte Internetverbindung prüfen.", 4000); } draw(); } }) : x.wipe ? el("span", { class: "tkp", style: "color:var(--danger)", text: "Löschung angefordert" })
+            : el("button", { type: "button", class: "btn ghost small danger", text: "Daten löschen", onclick: async () => { if (!armed) { armed = true; b.textContent = "Wirklich?"; return; } b.disabled = true; d.devices[id].wipe = true; d.devices[id].wipeAt = Date.now();
+              try { await Devices.write(ids, f, d); } catch (e) { d.devices[id].wipe = false; b.disabled = false; armed = false; b.textContent = "Daten löschen"; toast("Löschung konnte nicht angefordert werden – bitte Internetverbindung prüfen und erneut versuchen.", 6000); return; } draw(); } });
           dev.append(el("div", { class: "devrow" }, el("span", { class: "aut" }, el("b", { text: x.name || "Gerät" }), el("small", { text: "zuletzt aktiv: " + (x.seen ? new Date(x.seen).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) : "–") })), b));
         }
         if (!rows.length) dev.append(el("p", { class: "phint", text: "Noch keine Geräte erfasst – erscheint nach der nächsten Synchronisierung." }));
@@ -3413,17 +3492,18 @@ async function startFolderImport() {
 }
 /* ---------- Aufträge: von Claude in Drive abgelegte Arbeitsaufträge (Ordner anlegen, Notizen einsortieren, PDFs importieren) ---------- */
 // Datei „_auftrag_<name>.json“ im Ordner „IMH Notizbuch“. Wird auf genau einem Gerät ausgeführt (Sperre über Drive) und danach als erledigt markiert.
-const JOB_VERSION = 3; // höher setzen, wenn Aufträge neue Felder bekommen (Auftrag mit „min“ wartet dann auf die neue App)
+const JOB_VERSION = 4; // höher setzen, wenn Aufträge neue Felder bekommen (Auftrag mit „min“ wartet dann auf die neue App)
 const Auftrag = {
   busy: false,
   async check() {
     if (this.busy || runFolderImport.busy || !Auth.email || !state.ready || navigator.onLine === false) return;
     const ids = await Sync.ensureFolders();
-    const jobs = (await Drive.list(`'${ids.root}' in parents and trashed=false and (name contains '_auftrag_' or name contains '_aufgabe_' or name contains '_job_')`, "id,name,appProperties,modifiedTime")).filter((f) => f.appProperties?.st !== "fertig" && /\.json$/.test(f.name));
+    const jobs = (await Drive.list(`'${ids.root}' in parents and trashed=false and (name contains '_auftrag_' or name contains '_aufgabe_' or name contains '_job_')`, "id,name,appProperties,modifiedTime")).filter((f) => !["fertig", "fehler"].includes(f.appProperties?.st) && /\.json$/.test(f.name)); // gescheiterte Aufträge nicht endlos wiederholen
     for (const f of jobs) {
       const ap = f.appProperties || {}, me = Devices.id();
       if (ap.st === "laeuft" && ap.dev !== me && Date.now() - (+ap.t || 0) < 8 * 60000) continue; // läuft gerade auf einem anderen Gerät
-      if (await this.run(f, ids, jobs) === false) continue; // wartet auf einen anderen Auftrag
+      const r = await this.run(f, ids, jobs);
+      if (r === false || r === "fail") continue; // wartet auf einen anderen Auftrag bzw. gescheitert: mit dem nächsten weitermachen
       return;
     }
   },
@@ -3511,11 +3591,24 @@ const Auftrag = {
           await kvPut("imp:" + x.datei, id); ok++; Sync.soon(3000);
         } catch (e) { bad.push(x.titel); }
       }
-      const msg = `${job.titel || "Auftrag"} erledigt: ${ok} Notiz${ok === 1 ? "" : "en"} importiert, ${moved} einsortiert.` + (bad.length ? ` Nicht lesbar (${bad.length}): ${bad.slice(0, 4).join(", ")}${bad.length > 4 ? " …" : ""}` : "");
-      await Drive.patchMeta(f.id, { name: f.name.replace(/\.json$/, "") + " (erledigt).json", appProperties: { st: bad.length && !ok ? "fehler" : "fertig", dev: Devices.id(), t: String(Date.now()), ergebnis: msg.slice(0, 120) } });
+      // 4. Notizen als PDF an IMH Chat senden (Auftrag vom Claude-Connector, wenn in Drive noch keine aktuelle PDF-Kopie lag)
+      let sent = 0; const sendBad = [];
+      for (let i = 0; i < (job.pdfSenden || []).length; i++) {
+        const x = job.pdfSenden[i], k = "snd:" + f.id + ":" + i; if (await kvGet(k)) { sent++; continue; }
+        say(`${job.titel || "Auftrag"}: PDF wird erstellt …`);
+        try {
+          const r = await notePdfFile(x.notiz, () => {}); if (!r) throw { msg: "Notiz nicht gefunden" };
+          if (r.blob.size > 20 * 1048576) throw { msg: "PDF größer als 20 MB" };
+          await ChatTasks.call("senden", { ...(x.chat ? { chat: x.chat } : { person: x.person }), name: r.name, base64: await blobB64(r.blob), text: x.text || "" });
+          await kvPut(k, 1); sent++;
+        } catch (e) { if (e?.code === "auth" || e?.code === "offline") throw e; sendBad.push((x.titel || "Notiz") + (e?.msg ? " (" + e.msg + ")" : "")); }
+      }
+      const msg = (job.pdfSenden?.length && !(job.importe || []).length ? `${job.titel || "Auftrag"} erledigt: ${sent} PDF an IMH Chat gesendet.` : `${job.titel || "Auftrag"} erledigt: ${ok} Notiz${ok === 1 ? "" : "en"} importiert, ${moved} einsortiert.` + (sent ? ` ${sent} PDF an IMH Chat gesendet.` : ""))
+        + (bad.length ? ` Nicht lesbar (${bad.length}): ${bad.slice(0, 4).join(", ")}${bad.length > 4 ? " …" : ""}` : "") + (sendBad.length ? ` Nicht gesendet: ${sendBad.slice(0, 3).join(", ")}` : "");
+      await Drive.patchMeta(f.id, { name: / \(erledigt\)\.json$/.test(f.name) ? f.name : f.name.replace(/\.json$/, "") + " (erledigt).json", appProperties: { st: (bad.length && !ok) || (sendBad.length && !sent) ? "fehler" : "fertig", dev: Devices.id(), t: String(Date.now()), ergebnis: msg.slice(0, 120) } });
       say(msg); setTimeout(() => { if (state.notice === msg) { state.notice = ""; if (state.view === "lib") render(); } }, 20000);
       Sync.soon(1500);
-    } catch (e) { await this.beat(f, { st: "offen", fehler: String(e?.code || e?.message || "Fehler").slice(0, 60) }); }
+    } catch (e) { const v = (+f.appProperties?.v || 0) + (e?.code === "auth" || e?.code === "offline" ? 0 : 1); await this.beat(f, { st: v >= 3 ? "fehler" : "offen", v: String(v), fehler: String(e?.code || e?.message || "Fehler").slice(0, 60) }); return "fail"; } // nach 3 Fehlversuchen liegen lassen
     finally { this.busy = false; }
   },
 };
@@ -3655,7 +3748,7 @@ function openDriveDialog(mode) {
 /* ================= Notiz anlegen / öffnen ================= */
 async function createNote(title, pages) {
   const id = uid(), now = Date.now();
-  pages = pages && pages.length ? pages : [{ id: uid(), h: A4H, bg: null, tpl: state.tpl, paper: state.paper }];
+  pages = pages && pages.length ? pages : [{ id: uid(), h: A4H, bg: null, tpl: state.defTpl || state.tpl, paper: state.defPaper || state.paper }];
   const folder = isFolderId(state.folder) ? state.folder : "";
   state.notice = "";
   openNote(id, { title: title || "Notiz " + fmtDate(now), folder, created: now, updated: now, pages: pages.map((p) => ({ ...p, items: [] })) }, true);
@@ -3842,8 +3935,8 @@ function syncToolbar() {
   if (sizes) {
     if (state.tool === "text") {
       sizes.replaceChildren(...TXT.map((z, i) => el("button", { class: "tool" + (state.textSize === i ? " on" : ""), title: ["Klein", "Normal", "Groß"][i], "aria-label": "Schrift " + ["klein", "normal", "groß"][i],
-        onclick: () => { state.textSize = i; savePrefs(); syncToolbar(); } }, el("span", { class: "tlabel", text: "A", style: `font-size:${11 + i * 5}px` }))),
-        el("button", { class: "tool wide" + (state.textHw ? " on" : ""), title: "Schreibschrift", "aria-label": "Schreibschrift", onclick: () => { state.textHw = !state.textHw; savePrefs(); syncToolbar(); } }, el("span", { class: "hwlabel", text: "Schreibschrift" })));
+        onclick: () => { state.textSize = i; savePrefs(); syncToolbar(); textEdApply({ z: TXT[i] }); } }, el("span", { class: "tlabel", text: "A", style: `font-size:${11 + i * 5}px` }))),
+        el("button", { class: "tool wide" + (state.textHw ? " on" : ""), title: "Schreibschrift", "aria-label": "Schreibschrift", onclick: () => { state.textHw = !state.textHw; savePrefs(); syncToolbar(); textEdApply({ hw: state.textHw }); } }, el("span", { class: "hwlabel", text: "Schreibschrift" })));
     } else if (state.tool === "pen" || state.tool === "hl" || state.tool === "shape") {
       const w = hl ? state.hlSize : state.penSize;
       const px = hl ? clamp(w / 3, 4, 18) : clamp(w * 1.6, 2, 20);
@@ -3856,15 +3949,18 @@ function syncToolbar() {
   const u = $("#t-undo"), r = $("#t-redo"); if (u) u.disabled = !n.undo.length; if (r) r.disabled = !n.redo.length;
   const po = $("#pen-only"); if (po) po.checked = state.penOnly;
 }
+// Farbe/Größe/Schreibschrift aus der Werkzeugleiste auch auf das gerade offene Textfeld anwenden
+function textEdApply(p) { if (!textEd) return; Object.assign(textEd, p); textEd.ta.classList.toggle("hw", !!textEd.hw); positionTextEditor(); try { textEd.ta.focus({ preventScroll: true }); } catch {} }
 function setColor(c) {
   if (state.tool === "hl") state.hlColor = c;
-  else { state.penColor = c; if (state.tool === "eraser" || state.tool === "select") setTool("pen"); }
+  else { state.penColor = c; if (state.tool === "eraser" || state.tool === "select") setTool("pen"); textEdApply({ c }); }
   savePrefs(); syncToolbar();
 }
 function setTool(t) {
   if (state.tool === "text" && t !== "text") commitText();
   if (t !== "measure" && E.area) { E.area = null; areaBar(); }
   if (t !== "measure" && E.msel) { E.msel = null; measureBar(); }
+  if (state.measureMode === "cal") state.measureMode = "d";
   if (t !== "select") clearSel();
   closePops();
   state.tool = t; syncToolbar();
@@ -3999,8 +4095,14 @@ function openToolPanel(kind, anchor) {
     const drawPapers = () => papers.replaceChildren(...PAPERS.map(([c, label]) => el("button", { type: "button", class: c === paper ? "on" : "", style: "background:" + c, title: label, "aria-label": "Papier " + label, onclick: () => { paper = c; drawPapers(); drawTpls(); } })));
     drawPapers();
     const apply = (all) => { applyPageStyle(tpl, paper, all); menu.remove(); };
+    const tplName = (k) => (TEMPLATES.find(([x]) => x === k) || [, k])[1];
+    const defHint = el("div", { class: "phint" });
+    const drawDef = () => defHint.replaceChildren(state.defTpl ? "Neue Notizen starten immer mit: " + tplName(state.defTpl) + " " : "Neue Notizen starten mit der zuletzt gewählten Vorlage. ",
+      ...(state.defTpl ? [el("a", { href: "#", text: "zurücksetzen", onclick: (e) => { e.preventDefault(); state.defTpl = state.defPaper = null; savePrefs(); drawDef(); } })] : []));
+    drawDef();
     menu.append(pHead("Seitenvorlage", menu), grid, el("div", { class: "psub", text: "Papierfarbe" }), papers,
       el("div", { class: "pbtns" }, el("button", { type: "button", class: "btn", text: "Nur diese Seite", onclick: () => apply(false) }), el("button", { type: "button", class: "btn primary", text: "Alle Seiten", onclick: () => apply(true) })),
+      el("div", { class: "pbtns" }, el("button", { type: "button", class: "btn", text: "Als Standard für neue Notizen", onclick: () => { state.defTpl = tpl; state.defPaper = paper; savePrefs(); drawDef(); toast("Neue Notizen starten ab jetzt mit „" + tplName(tpl) + "“ (auf diesem Gerät)."); } })), defHint,
       el("div", { class: "phint", text: "Neue Seiten übernehmen die Vorlage der aktuellen Seite. Bild- und PDF-Seiten behalten ihren Hintergrund." }));
   }
   openPop(anchor, menu);
@@ -4227,6 +4329,7 @@ function openPageOverview() {
 }
 function removeCurrentPage() {
   const n = state.note; if (!n || n.pages.length < 2) return;
+  commitText(); clearSel(); if (E.msel) { E.msel = null; measureBar(); } if (E.area) { E.area = null; areaBar(); }
   const i = E.currentPageIndex();
   const [pg] = n.pages.splice(i, 1);
 
@@ -4425,7 +4528,7 @@ const ChatTasks = {
     if (navigator.onLine === false) throw { code: "offline" };
     const t = await Auth.token();
     let r;
-    try { r = await fetch(CHAT_ORIGIN + "/notizbuch", { method: "POST", headers: { Authorization: "Bearer " + t, "Content-Type": "application/json" }, body: JSON.stringify({ aktion, ...data }) }); }
+    try { r = await fetchT(CHAT_ORIGIN + "/notizbuch", { method: "POST", headers: { Authorization: "Bearer " + t, "Content-Type": "application/json" }, body: JSON.stringify({ aktion, ...data }) }, 120000); }
     catch { throw { code: "net" }; }
     const j = await r.json().catch(() => ({}));
     if (r.status === 401) { Auth.tok = null; throw { code: "auth", msg: j.fehler }; }
@@ -4506,7 +4609,7 @@ const fmtDur = (s) => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floo
 const Rec = {
   mr: null, chunks: [], id: "", t0: 0, acc: 0, startAt: 0, paused: false, ev: [], timer: 0, wake: null, note: null,
   elapsed() { return this.acc + (this.paused || !this.startAt ? 0 : (Date.now() - this.startAt) / 1000); },
-  toggle() { this.mr ? this.stop() : this.start(); },
+  toggle() { if (this.busy) return; this.busy = true; (this.mr ? this.stop() : this.start()).catch(() => {}).finally(() => { this.busy = false; }); }, // Doppeltipp startet/beendet nicht zweimal
   async start() {
     if (!state.note) return;
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { toast("Aufnahmen werden von diesem Browser nicht unterstützt.", 4000); return; }
@@ -4514,11 +4617,16 @@ const Rec = {
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
     catch { toast("Kein Zugriff aufs Mikrofon – bitte in den Browser-Einstellungen für diese Seite erlauben.", 6000); return; }
     const mime = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find((m) => MediaRecorder.isTypeSupported?.(m)) || "";
-    this.mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : {});
-    this.chunks = []; this.mr.ondataavailable = (e) => { if (e.data && e.data.size) this.chunks.push(e.data); };
-    this.mr.start(5000);
-    this.id = "au" + uid(); this.t0 = Date.now(); this.acc = 0; this.startAt = Date.now(); this.paused = false; this.ev = []; this.note = state.note;
-    try { this.wake = await navigator.wakeLock?.request("screen"); } catch {}
+    const mr = this.mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : {});
+    const id = this.id = "au" + uid(), chunks = this.chunks = []; let ci = 0;
+    this.t0 = Date.now(); this.acc = 0; this.startAt = Date.now(); this.paused = false; this.ev = []; this.note = state.note;
+    // jedes Stück (alle 5 s) sofort auf dem Gerät ablegen: beendet Android die App, lässt sich die Aufnahme beim nächsten Start wiederherstellen
+    mr.ondataavailable = (e) => {
+      if (!e.data || !e.data.size) return; chunks.push(e.data); const i = ci++;
+      LS.putBlob(id + ":" + i, e.data).then(() => { if (this.id === id && this.mr === mr) return kvPut("recPending", { id, noteId: this.note?.id || "", t0: this.t0, mime: mr.mimeType || mime || "audio/webm", n: i + 1, dur: Math.round(this.elapsed()), ev: this.ev }); }).catch(() => {});
+    };
+    mr.start(5000);
+    try { const w = this.wake = await navigator.wakeLock?.request("screen"); w?.addEventListener?.("release", () => { if (this.wake === w) this.wake = null; }); } catch {}
     Play.close(); this.bar(); this.timer = setInterval(() => { const t = $("#rectime"); if (t) t.textContent = fmtDur(this.elapsed()); }, 500);
     $("#t-rec")?.classList.add("rec");
   },
@@ -4534,13 +4642,46 @@ const Rec = {
     mr.stream.getTracks().forEach((t) => t.stop());
     try { await this.wake?.release(); } catch {} this.wake = null;
     $("#recbar")?.remove(); $("#t-rec")?.classList.remove("rec");
-    const blob = new Blob(this.chunks, { type: mr.mimeType || "audio/webm" }); this.chunks = [];
-    const n = this.note; this.note = null; if (!n || !blob.size) return;
-    await LS.putBlob(this.id, blob);
+    const blob = new Blob(this.chunks, { type: mr.mimeType || "audio/webm" }), parts = this.chunks.length, rid = this.id; this.chunks = [];
+    const n = this.note; this.note = null; if (!n || !blob.size) { Rec.dropPending(rid, parts); return; }
+    try { await LS.putBlob(this.id, blob); }
+    catch { // Gerätespeicher voll o. Ä.: Aufnahme nicht stillschweigend verlieren
+      try { const a = el("a", { href: URL.createObjectURL(blob), download: "Aufnahme " + new Date(this.t0).toLocaleString("de-DE").replace(/[:/]/g, "-") + (/mp4/.test(blob.type) ? ".m4a" : ".webm") }); document.body.append(a); a.click(); a.remove(); } catch {}
+      toast("Aufnahme konnte nicht im Gerätespeicher abgelegt werden (Speicher voll?). Sie wird stattdessen als Datei heruntergeladen.", 10000); return;
+    }
     const rec = { id: this.id, dur, t0: this.t0, mime: blob.type, ev: this.ev };
     n.au = [...(n.au || []), rec];
-    if (state.note === n) { placeAudioChip(rec); markDirtyAll(); toast(`Aufnahme gespeichert (${fmtDur(dur)}).` + (Cloud.on() && dur >= 5 ? " Abschrift und Zusammenfassung werden erstellt …" : " Die rote Marke auf der Seite spielt sie ab."), 6000); }
+    const done = () => saveNote(n).then(() => Rec.dropPending(rid, parts)).catch(() => {}); // Zwischenstücke erst nach dem Speichern der Notiz entfernen
+    if (state.note === n) { placeAudioChip(rec); markDirtyAll(); done(); toast(`Aufnahme gespeichert (${fmtDur(dur)}).` + (Cloud.on() && dur >= 5 ? " Abschrift und Zusammenfassung werden erstellt …" : " Die rote Marke auf der Seite spielt sie ab."), 6000); }
+    else done();
     if (Cloud.on() && dur >= 5 && navigator.onLine !== false) setTimeout(() => Transcribe.run(n.id, rec), 1500); // automatisch abschreiben
+  },
+  async dropPending(id, parts) {
+    const P = await kvGet("recPending"); if (P && P.id === id) await Store.del("kv", "recPending").catch(() => {});
+    for (let i = 0; i < Math.max(parts || 0, P?.id === id ? P.n : 0); i++) await LS.delBlob(id + ":" + i);
+  },
+  // Beim Start: Aufnahme, die durch Beenden der App unterbrochen wurde, aus den Zwischenstücken zusammensetzen und der Notiz anhängen
+  async recover() {
+    const P = await kvGet("recPending"); if (!P || !P.id || !P.n || this.mr) return;
+    const parts = []; for (let i = 0; i < P.n; i++) { const b = await LS.getBlob(P.id + ":" + i); if (b) parts.push(b); }
+    if (!parts.length) { await this.dropPending(P.id, P.n); return; }
+    const blob = new Blob(parts, { type: P.mime || "audio/webm" });
+    let ok = false;
+    await withRecLock(P.noteId, async () => {
+      const r = await Store.get("notes", P.noteId); if (!r || r.deleted) return;
+      if (!(r.au || []).some((a) => a.id === P.id)) {
+        await LS.putBlob(P.id, blob);
+        const entry = { id: P.id, dur: P.dur || 0, t0: P.t0, mime: blob.type, ev: P.ev || [] };
+        r.au = [...(r.au || []), entry]; r.dirty = true; r.updated = Date.now();
+        const on = state.note; if (on && on.id === r.id && !(on.au || []).some((a) => a.id === P.id)) on.au = [...(on.au || []), entry]; // Notiz ist schon offen: auch dort eintragen, sonst überschreibt das nächste Speichern
+        await Store.put("notes", r.id, r); const m = metaOf(r); await Store.put("meta", r.id, m); state.notes.set(r.id, m);
+      }
+      ok = true;
+    });
+    if (!ok) return; // Notiz (noch) nicht vorhanden: Stücke behalten
+    await this.dropPending(P.id, P.n);
+    toastLib(`Eine unterbrochene Aufnahme (${fmtDur(P.dur || 0)}) wurde wiederhergestellt und der Notiz „${state.notes.get(P.noteId)?.title || "Notiz"}“ angehängt.`);
+    if (state.view === "lib") renderLibSoon(); Sync.soon(2000);
   },
   mark(pg, it) {
     if (!this.mr || this.paused || state.note !== this.note) return;
@@ -4559,9 +4700,10 @@ const Rec = {
 const Play = {
   a: null, au: null, url: "",
   async open(au) {
-    this.close();
+    this.close(); const my = this.seq = (this.seq || 0) + 1;
     let blob = await LS.getBlob(au.id);
     if (!blob) { toast("Aufnahme wird geladen …"); blob = await Sync.fetchAudio(au).catch(() => null); hideToast(); }
+    if (my !== this.seq) return; // inzwischen erneut angetippt: nur die letzte Wiedergabe startet
     if (!blob) { toast("Aufnahme ist auf diesem Gerät nicht verfügbar (noch nicht synchronisiert?).", 4500); return; }
     this.url = URL.createObjectURL(blob); this.a = new Audio(this.url); this.au = au;
     this.a.ontimeupdate = () => { this.ui(); E.requestDraw(); }; this.a.onended = () => this.ui(); this.a.onpause = () => this.ui(); this.a.onplay = () => this.ui();
@@ -4735,7 +4877,7 @@ const PD = {
     const t = this.token; if (!t) throw { code: "pdtoken" };
     if (navigator.onLine === false) throw { code: "offline" };
     let r;
-    try { r = await fetch(`https://${PD_DOMAIN}.pipedrive.com/api/v1${path}${path.includes("?") ? "&" : "?"}api_token=${encodeURIComponent(t)}`, opts); }
+    try { r = await fetch(`https://${PD_DOMAIN}.pipedrive.com/api/v1${path}${path.includes("?") ? "&" : "?"}api_token=${encodeURIComponent(t)}`, opts, 180000); }
     catch { throw { code: "net" }; }
     const j = await r.json().catch(() => ({}));
     if (r.status === 401) throw { code: "pdtoken" };
@@ -4764,7 +4906,7 @@ async function pdSendSummaries(noteId, only) {
   } finally { pdBusy.delete(noteId); }
   return sent;
 }
-function pdErr(e) { return e?.code === "pdtoken" ? "Pipedrive-Schlüssel fehlt oder ist ungültig." : e?.code === "offline" ? "Keine Internetverbindung." : e?.code === "net" ? "Pipedrive nicht erreichbar." : "Pipedrive-Fehler (" + (e?.code || "?") + (e?.detail ? ": " + e.detail : "") + ")."; }
+function pdErr(e) { return e?.msg ? e.msg : e?.code === "pdtoken" ? "Pipedrive-Schlüssel fehlt oder ist ungültig." : e?.code === "offline" ? "Keine Internetverbindung." : e?.code === "net" ? "Pipedrive nicht erreichbar." : "Pipedrive-Fehler (" + (e?.code || "?") + (e?.detail ? ": " + e.detail : "") + ")."; }
 function openPdToken(after) {
   const inp = el("input", { type: "password", placeholder: "API-Schlüssel aus Pipedrive", autocomplete: "off", value: PD.token });
   const err = el("p", { class: "phint", style: "color:var(--danger)", hidden: true });
@@ -4815,8 +4957,9 @@ async function openPdAttach() {
       const pi = E.currentPageIndex(), link = appLink(n.id, pi), when = new Date().toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" });
       const esc = (t) => t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
       go.textContent = "Notiz …";
-      await PD.api("/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ deal_id: deal.id,
+      if (go.dataset.note !== String(deal.id)) await PD.api("/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ deal_id: deal.id,
         content: `<b>Notiz aus dem IMH-Notizbuch: ${esc(n.title)}</b> (${when}${Auth.email ? ", " + esc(Auth.email) : ""})<br>${memo.value.trim() ? esc(memo.value.trim()).replace(/\n/g, "<br>") + "<br>" : ""}${withPdf.checked ? "Handschriftliche Notiz als PDF im Reiter „Dateien“.<br>" : ""}<a href="${link}">In der Notizbuch-App öffnen</a>` }) });
+      go.dataset.note = String(deal.id); // bei erneutem Versuch (PDF/Upload gescheitert) die Notiz nicht doppelt anlegen
       if (withPdf.checked) {
         go.textContent = "PDF …";
         const r = await notePdfFile(n.id, () => {}); if (!r) throw { code: "pdf" };
@@ -4840,9 +4983,12 @@ async function openPdAttach() {
 /* ---------- Änderungen von Kollegen ---------- */
 const seenOf = (rec) => { const a = []; for (const p of rec.pages || []) for (const x of p.items || []) a.push(hashStr(x)); return a; };
 async function markSeen(id) {
-  const rec = await Store.get("notes", id).catch(() => null); if (!rec) return;
-  rec.seen = seenOf(rec); const had = !!rec.chg; delete rec.chg;
-  await Store.put("notes", id, rec); const m = metaOf(rec); await Store.put("meta", id, m); if (state.notes.has(id)) state.notes.set(id, m);
+  let had = false;
+  await withRecLock(id, async () => {
+    const rec = await Store.get("notes", id).catch(() => null); if (!rec) return;
+    rec.seen = seenOf(rec); had = !!rec.chg; delete rec.chg;
+    await Store.put("notes", id, rec); const m = metaOf(rec); await Store.put("meta", id, m); if (state.notes.has(id)) state.notes.set(id, m);
+  });
   if (had && state.view === "lib") renderLibSoon();
 }
 function freshItems() {
@@ -5304,7 +5450,10 @@ async function recognizeItems(items) {
   throw { code: "no_ocr" };
 }
 async function selectionToText() {
-  const S = E.sel; if (!S) return;
+  const S = E.sel; if (!S || selectionToText.busy) return; selectionToText.busy = true;
+  try { await selectionToText1(S); } finally { selectionToText.busy = false; }
+}
+async function selectionToText1(S) {
   if (!Cloud.on() && Auth.email) { toast("Bitte die Google-Freigabe für die Handschrifterkennung bestätigen …"); try { await Cloud.enable(); } catch (e) { toast("Handschrifterkennung nicht freigegeben: " + Cloud.why(e), 7000); return; } }
   toast("Erkenne Handschrift …");
   let txt = "";
@@ -5312,7 +5461,9 @@ async function selectionToText() {
   catch (e) { toast(e?.code === "no_ocr" ? "Handschrifterkennung braucht eine Anmeldung bei Google (oder eine Internetverbindung)." : "Handschrift nicht erkannt: " + Cloud.why(e), 8000); return; }
   if (!txt) { toast("Keine Schrift erkannt.", 3000); return; }
   hideToast();
-  const b = S.box, strokes = S.items.filter((it) => it.t === 0 || it.t === 2), lines = Math.max(1, txt.split("\n").length);
+  if (E.sel !== S || !state.note?.pages.includes(S.pg)) return; // Auswahl inzwischen geändert
+  const b = S.box, strokes = S.items.filter((it) => it.t === 0), // nur die erkannte Handschrift ersetzen – Textfelder und Plaketten bleiben
+    lines = Math.max(1, txt.split("\n").length);
   const z = clamp((b[3] - b[1]) / lines / 1.4, 12, 60);
   const ni = { t: 2, x: b[0] + 8, y: b[1] + 4, w: Math.max(120, b[2] - b[0]), z, c: strokes.find((x) => x.t === 0)?.c || state.penColor, txt };
   replaceItems(S.pg, strokes, [ni]); selectItems(S.pg, [ni]); E.requestDraw();
@@ -5344,7 +5495,7 @@ const Cloud = {
   async post(url, body) {
     if (navigator.onLine === false) throw { code: "offline" };
     const t = await Auth.token();
-    const r = await fetch(url, { method: "POST", headers: { Authorization: "Bearer " + t, "Content-Type": "application/json", "x-goog-user-project": GCP_PROJECT }, body: JSON.stringify(body) });
+    const r = await fetchT(url, { method: "POST", headers: { Authorization: "Bearer " + t, "Content-Type": "application/json", "x-goog-user-project": GCP_PROJECT }, body: JSON.stringify(body) }, 300000);
     if (r.status === 401) { Auth.tok = null; throw { code: "auth" }; }
     if (!r.ok) {
       const d = (await r.text().catch(() => "")).slice(0, 600);
@@ -5355,7 +5506,7 @@ const Cloud = {
   },
   async get(url) {
     const t = await Auth.token();
-    const r = await fetch(url, { headers: { Authorization: "Bearer " + t, "x-goog-user-project": GCP_PROJECT } });
+    const r = await fetchT(url, { headers: { Authorization: "Bearer " + t, "x-goog-user-project": GCP_PROJECT } });
     if (!r.ok) throw { code: "http" + r.status, detail: (await r.text().catch(() => "")).slice(0, 300) };
     return r.json();
   },
@@ -6269,6 +6420,7 @@ function textFrame() {
     el("div", { class: "tfbar" }));
 }
 function commitText() {
+  mmCloseText(true); // auch ein offenes Mindmap-Textfeld übernehmen (Notiz schließen, App-Wechsel, Rückgängig)
   if (!textEd) return;
   const { pg, item, x, y, w, z, c, hw, ta, al } = textEd; const m = readEditor(ta); textEd = null;
   const txt = m.txt.replace(/\s+$/, ""), fm = fmNorm(m.fm, txt.length);
@@ -6288,30 +6440,32 @@ function commitText() {
 const MM_PAL = ["#243a5e", "#a8844f", "#3f7d5a", "#b4553f", "#6b4f8a", "#2f7f8f", "#8a6d1f", "#9c3d6b"];
 const MM_SYM = [null, ["✓", "#3f7d5a"], ["!", "#b4553f"], ["?", "#a8844f"], ["★", "#c99a2e"]];
 const MM_INK = "#1d1f24";
-const MMS = { sel: null, freeze: null, drag: null, link: null, cache: new WeakMap(), imgs: new Map(), barKey: "" };
+const MMS = { sel: null, freeze: null, drag: null, link: null, focus: null, hlTasks: false, lp: new WeakMap(), cache: new WeakMap(), imgs: new Map(), barKey: "" };
 const isMM = (pg) => !!pg && pg.tpl === "mindmap";
 const mmRootId = (pg) => "r" + pg.id;
 const mmFs = (lv) => lv === 0 ? 30 : lv === 1 ? 25 : 22;
 const mmFont = (lv, px) => `${lv ? 600 : 700} ${px}px Manrope, system-ui, sans-serif`;
 const mmMC = document.createElement("canvas").getContext("2d");
 function mmEnc(it) {
-  if (it.t === 5) return "L" + JSON.stringify({ a: it.a, b: it.b });
+  if (it.t === 5) return "L" + JSON.stringify({ a: it.a, b: it.b, ...(it.tx ? { tx: it.tx } : {}) });
   const o = { id: it.id, pa: it.pa || "", o: Math.round((it.o || 0) * 1e4) / 1e4, u: it.u || 0 };
   if (it.sd) o.sd = it.sd; if (it.l) o.l = it.l; if (it.xy) o.xy = it.xy.map((v) => Math.round(v * 10) / 10);
-  if (it.c) o.c = it.c; if (it.s) o.s = it.s; if (it.n) o.n = it.n; if (it.im) o.im = it.im; if (it.f) o.f = 1; if (it.tx) o.tx = it.tx; if (it.r) o.r = it.r;
+  if (it.c) o.c = it.c; if (it.s) o.s = it.s; if (it.n) o.n = it.n; if (it.im) o.im = it.im; if (it.f) o.f = 1; if (it.tx) o.tx = it.tx; if (it.r) o.r = it.r; if (it.pd) o.pd = { id: it.pd.id, t: it.pd.t || "" }; if (it.bd) o.bd = 1; if (it.sm) o.sm = it.sm;
   if (it.task) o.task = { id: it.task.id, l: it.task.l, ...(it.task.due ? { due: it.task.due } : {}), ...(it.task.done ? { done: 1 } : {}) };
   if (it.ink && it.ink.length) o.k = it.ink.map(encodeItem);
   return "N" + JSON.stringify(o);
 }
 function mmDec(s) {
   const o = JSON.parse(s.slice(1));
-  if (s[0] === "L") return typeof o.a === "string" && typeof o.b === "string" ? { t: 5, a: o.a, b: o.b, p: [] } : null;
+  if (s[0] === "L") return typeof o.a === "string" && typeof o.b === "string" ? { t: 5, a: o.a, b: o.b, p: [], ...(typeof o.tx === "string" && o.tx ? { tx: o.tx.slice(0, 80) } : {}) } : null;
   if (typeof o.id !== "string") return null;
   const it = { t: 4, id: o.id, pa: typeof o.pa === "string" ? o.pa : "", o: +o.o || 0, u: +o.u || 0, p: [], ink: (Array.isArray(o.k) ? o.k : []).map((x) => typeof x === "string" ? decodeItem(x) : null).filter((x) => x && x.t === 0) };
   if (o.sd === 1 || o.sd === -1) it.sd = o.sd; if (o.l === "r" || o.l === "t" || o.l === "f") it.l = o.l;
   if (Array.isArray(o.xy) && o.xy.length === 2) it.xy = [+o.xy[0] || 0, +o.xy[1] || 0];
   if (isHex(o.c)) it.c = o.c; if (o.s > 0 && o.s < MM_SYM.length) it.s = o.s | 0; if (typeof o.n === "string" && o.n) it.n = o.n;
   if (isBgId(o.im)) it.im = o.im; if (o.f) it.f = 1; if (typeof o.tx === "string" && o.tx) it.tx = o.tx; if (typeof o.r === "string" && o.r) it.r = o.r;
+  if (o.bd) it.bd = 1; if (typeof o.sm === "string" && o.sm) it.sm = o.sm.slice(0, 120);
+  if (o.pd && +o.pd.id > 0) it.pd = { id: +o.pd.id, t: String(o.pd.t || "").slice(0, 120) };
   if (o.task && typeof o.task.id === "string") it.task = { id: o.task.id, l: String(o.task.l || "chat"), due: o.task.due ? String(o.task.due) : "", done: !!o.task.done };
   return it;
 }
@@ -6338,7 +6492,7 @@ function mmSize(n, lv) {
 // Anordnung: Baum in Karteneinheiten (Wurzel bei 0,0), danach auf Seitenbreite eingepasst (k ≤ 1) und zentriert
 function mmLayout(pg) {
   const F = MMS.freeze; if (F && F.pg === pg && F.L) return F.L; // während des Schreibens steht alles still
-  const key = mmKey(pg), c = MMS.cache.get(pg); if (c && c.key === key) return c;
+  const Fo = MMS.focus && MMS.focus.pg === pg ? MMS.focus.id : "", key = mmKey(pg) + Fo, c = MMS.cache.get(pg); if (c && c.key === key) return c;
   const { nodes, links } = mmItems(pg), rid = mmRootId(pg);
   const root = nodes.get(rid) || [...nodes.values()].find((n) => !n.pa) || null;
   const L = { key, nodes: new Map(), list: [], links: [], k: 1, ox: 0, oy: 0, h: 0, root: root ? root.id : null, mode: (root && root.l) || "r" };
@@ -6358,26 +6512,45 @@ function mmLayout(pg) {
   for (const n of [...nodes.values()].sort(byO)) if (!seen.has(n.id)) R.kids.push(build(n, 1, R, n.c || MM_PAL[R.kids.length % MM_PAL.length])); // Ring nach gleichzeitigem Umhängen: an die Mitte
   const GX = 52, GX0 = 80, GY = 14;
   const hide = (N) => { N.hidden = true; N.kids.forEach(hide); };
-  const meas = (N) => { if (N.n.f || !N.kids.length) { N.kids.forEach(hide); N.sh = N.H; return N.sh; } let s = GY * (N.kids.length - 1); for (const k of N.kids) s += meas(k); N.sh = Math.max(N.H, s); return N.sh; };
+  const BP = 14; // Rahmen: Innenabstand um den Ast
+  const meas = (N) => { const pad = N.n.bd ? 2 * BP + 10 : 0; if (N.n.f || !N.kids.length) { N.kids.forEach(hide); N.sh = N.H + pad; return N.sh; } let s = GY * (N.kids.length - 1); for (const k of N.kids) s += meas(k); N.sh = Math.max(N.H, s) + pad; return N.sh; };
   const place = (N, x, y, dir) => {
     N.x = x; N.y = y; N.dir = dir; if (N.n.f) return;
     let cy = y - (N.kids.reduce((a, k) => a + k.sh, 0) + GY * (N.kids.length - 1)) / 2;
     for (const k of N.kids) { place(k, x + dir * (N.W / 2 + GX + k.W / 2), cy + k.sh / 2, dir); cy += k.sh + GY; }
   };
   R.x = 0; R.y = 0;
-  if (root.f) R.kids.forEach(hide);
+  const FN = Fo && L.nodes.get(Fo);
+  if (Fo && !FN) MMS.focus = null; // Fokusknoten wurde gelöscht
+  if (FN && FN !== R) { // Fokus: nur dieser Ast, als Mitte der Karte
+    hide(R); const show = (N) => { N.hidden = false; if (!N.n.f) N.kids.forEach(show); }; show(FN);
+    meas(FN); const d = FN.dir = FN.n.sd || (FN.par && FN.par.lv === 0 ? 1 : 1); place(FN, 0, 0, d);
+    L.focus = FN.id;
+  }
+  else if (root.f) R.kids.forEach(hide);
   else {
     const side = { 1: [], "-1": [] }, tot = { 1: 0, "-1": 0 };
     for (const K of R.kids) { meas(K); let d = L.mode === "t" ? 1 : K.n.sd || 0; if (!d) d = tot[1] <= tot[-1] ? 1 : -1; side[d].push(K); tot[d] += K.sh + GY; }
     for (const d of [1, -1]) { let cy = -(tot[d] - GY) / 2; for (const K of side[d]) { place(K, d * (R.W / 2 + GX0 + K.W / 2), cy + K.sh / 2, d); cy += K.sh + GY; } }
   }
-  if (L.mode === "f") { // frei: gespeicherte Lage relativ zum Elternknoten, ohne Angabe die automatische
+  if (L.mode === "f" && !L.focus) { // frei: gespeicherte Lage relativ zum Elternknoten, ohne Angabe die automatische
     for (const N of L.nodes.values()) { N.ax = N.x; N.ay = N.y; }
     const fin = (N) => { for (const K of N.kids) { if (K.hidden) continue; const rel = K.n.xy || [K.ax - N.ax, K.ay - N.ay]; K.x = N.x + rel[0]; K.y = N.y + rel[1]; K.dir = Math.sign(K.x - N.x) || N.dir || 1; fin(K); } };
     fin(R);
   }
   let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
   for (const N of L.nodes.values()) { if (N.hidden) continue; L.list.push(N); bx0 = Math.min(bx0, N.x - N.W / 2 - 30); bx1 = Math.max(bx1, N.x + N.W / 2 + 30); by0 = Math.min(by0, N.y - N.H / 2 - 26); by1 = Math.max(by1, N.y + N.H / 2 + 16); }
+  // Rahmen (bd) um einen Ast und Fazit-Klammer (sm) hinter seinen Unterknoten – in Karteneinheiten
+  const ext = (N, self) => { let b = self ? [N.x - N.W / 2, N.y - N.H / 2, N.x + N.W / 2, N.y + N.H / 2] : null; const add = (M) => { if (M.hidden) return; const r = [M.x - M.W / 2, M.y - M.H / 2, M.x + M.W / 2, M.y + M.H / 2]; b = b ? [Math.min(b[0], r[0]), Math.min(b[1], r[1]), Math.max(b[2], r[2]), Math.max(b[3], r[3])] : r; if (!M.n.f) M.kids.forEach(add); }; if (!N.n.f) N.kids.forEach(add); return b; };
+  for (const N of L.list) {
+    if (N.n.sm) { const b = ext(N, false) || ext(N, true), d = N.dir || 1; mmMC.font = mmFont(2, 20); const lw = Math.min(360, mmMC.measureText(N.n.sm).width + 30), lh = 40;
+      const bx = d > 0 ? b[2] + 14 : b[0] - 14, lx = bx + d * (24 + lw / 2); N.smB = { bx, y0: b[1], y1: b[3], lx, ly: (b[1] + b[3]) / 2, lw, lh, d };
+      bx0 = Math.min(bx0, lx - lw / 2 - 20); bx1 = Math.max(bx1, lx + lw / 2 + 20); }
+  }
+  for (const N of L.list) {
+    if (N.n.bd) { const b = ext(N, true); for (const M of [N, ...[...mmSubtree(L, N.id)].map((id) => L.nodes.get(id))]) if (M && !M.hidden && M.smB) { b[0] = Math.min(b[0], M.smB.lx - M.smB.lw / 2); b[2] = Math.max(b[2], M.smB.lx + M.smB.lw / 2); }
+      N.bdB = [b[0] - BP, b[1] - BP, b[2] + BP, b[3] + BP]; bx0 = Math.min(bx0, N.bdB[0] - 20); bx1 = Math.max(bx1, N.bdB[2] + 20); by0 = Math.min(by0, N.bdB[1] - 16); by1 = Math.max(by1, N.bdB[3] + 16); }
+  }
   const M = 40, k = Math.min(1, (PW - 2 * M) / (bx1 - bx0));
   L.k = k; L.h = (by1 - by0) * k + 2 * M + 20;
   L.ox = PW / 2 - (bx0 + bx1) / 2 * k; L.oy = M + 10 - by0 * k + Math.max(0, (pg.h - L.h) / 2);
@@ -6423,8 +6596,19 @@ function drawMindmap(ctx, pg, s, o = {}) {
   const rectPx = (N) => { const r = mmRect(pg, N.id), [dx, dy] = off(N); return [(r[0] + dx) * s, (r[1] + dy) * s, (r[2] + dx) * s, (r[3] + dy) * s]; };
   const ctr = (N) => { const r = rectPx(N); return [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2, (r[2] - r[0]) / 2]; };
   ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (const N of L.list) { // Rahmen um Äste (unter allem)
+    if (!N.bdB) continue; const [a, b2, c, d] = N.bdB, x0 = (L.ox + a * k) * s, y0 = (L.oy + b2 * k) * s, x1 = (L.ox + c * k) * s, y1 = (L.oy + d * k) * s;
+    ctx.save(); mmRound(ctx, x0, y0, x1, y1, 22 * S); ctx.fillStyle = N.col; ctx.globalAlpha = 0.07; ctx.fill(); ctx.globalAlpha = 0.55; ctx.strokeStyle = N.col; ctx.lineWidth = Math.max(0.8, 1.8 * S); ctx.setLineDash([10 * S, 6 * S]); ctx.stroke(); ctx.restore();
+  }
+  for (const N of L.list) { // Fazit-Klammer mit Text
+    const B = N.smB; if (!B) continue; const X = (v) => (L.ox + v * k) * s, Y = (v) => (L.oy + v * k) * s, bx = X(B.bx), y0 = Y(B.y0), y1 = Y(B.y1), ym = (y0 + y1) / 2, w = 9 * S * B.d;
+    ctx.save(); ctx.strokeStyle = N.col; ctx.lineWidth = Math.max(0.8, 2 * S);
+    ctx.beginPath(); ctx.moveTo(bx, y0); ctx.quadraticCurveTo(bx + w, y0, bx + w, y0 + 10 * S); ctx.lineTo(bx + w, ym - 8 * S); ctx.quadraticCurveTo(bx + w, ym, bx + 2 * w, ym); ctx.quadraticCurveTo(bx + w, ym, bx + w, ym + 8 * S); ctx.lineTo(bx + w, y1 - 10 * S); ctx.quadraticCurveTo(bx + w, y1, bx, y1); ctx.stroke();
+    const lx = X(B.lx), lw = B.lw * k * s, lh = B.lh * k * s; mmRound(ctx, lx - lw / 2, ym - lh / 2, lx + lw / 2, ym + lh / 2, lh / 2); ctx.fillStyle = mixWhite(N.col, 0.9); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = MM_INK; ctx.font = mmFont(2, 20 * S); ctx.textAlign = "center"; ctx.textBaseline = "middle"; let t = N.n.sm; while (t.length > 3 && ctx.measureText(t).width > lw - 24 * S) t = t.slice(0, -2); if (t !== N.n.sm) t += "…"; ctx.fillText(t, lx, ym + 0.5 * S); ctx.restore();
+  }
   for (const N of L.list) { // Äste: zur Mitte hin dicker
-    if (!N.par) continue;
+    if (!N.par || N.par.hidden) continue;
     const [px, py, pw] = ctr(N.par), [cx, cy, cw] = ctr(N), dir = Math.sign(cx - px) || N.dir || 1;
     const ax = N.par.lv === 0 ? px : px + dir * pw, bx = cx - dir * cw;
     const w1 = (N.lv === 1 ? 7 : N.lv === 2 ? 3.2 : 2.2) * S, w2 = (N.lv === 1 ? 3 : N.lv === 2 ? 1.4 : 1.1) * S;
@@ -6434,25 +6618,38 @@ function drawMindmap(ctx, pg, s, o = {}) {
   const bez = (P, t) => { const u = 1 - t; return P.length === 3 ? [u * u * P[0][0] + 2 * u * t * P[1][0] + t * t * P[2][0], u * u * P[0][1] + 2 * u * t * P[1][1] + t * t * P[2][1]]
     : [u * u * u * P[0][0] + 3 * u * u * t * P[1][0] + 3 * u * t * t * P[2][0] + t * t * t * P[3][0], u * u * u * P[0][1] + 3 * u * u * t * P[1][1] + 3 * u * t * t * P[2][1] + t * t * t * P[3][1]]; };
   const hits = (P, A, B) => { let c = 0; for (let i = 1; i < 24; i++) { const [x, y] = bez(P, i / 24); for (const [id, r] of others) if (id !== A.id && id !== B.id && x > r[0] + 2 && x < r[2] - 2 && y > r[1] + 2 && y < r[3] - 2) c++; } return c; };
-  for (const { A, B } of L.links) { // Querpfeile: direkt, sonst außen um andere Knoten herum
+  const lps = []; if (screen) MMS.lp.set(pg, lps);
+  for (const { it, A, B } of L.links) { // Querpfeile: direkt, sonst außen um andere Knoten herum
     const [ax, ay] = ctr(A), [bx, by] = ctr(B), ra = rectPx(A), rb = rectPx(B);
     const sx = clamp(bx, ra[0], ra[2]), sy = ay < by ? ra[3] : ra[1], ex = clamp(ax, rb[0], rb[2]), ey = ay < by ? rb[1] : rb[3];
     let P = [[sx, sy], [(sx + ex) / 2 + (ey - sy) * 0.18, (sy + ey) / 2 - (ex - sx) * 0.18], [ex, ey]];
-    if (hits(P, A, B)) {
-      const [rx] = ctr(L.nodes.get(L.root)), pref = (ax + bx) / 2 >= rx ? 1 : -1, y0 = Math.min(ay, by), y1 = Math.max(ay, by), gap = 26 * S;
-      const side = (d) => { const p0 = d > 0 ? ra[2] : ra[0], p3 = d > 0 ? rb[2] : rb[0]; let edge = d > 0 ? Math.max(p0, p3) : Math.min(p0, p3);
+    if (hits(P, A, B)) { // außen herum: rechts, links, oben oder unten – der kürzeste freie Weg, der auf der Seite bleibt
+      const gap = 26 * S, W = PW * s, cands = [];
+      for (const d of [1, -1]) { // seitlich
+        const p0 = d > 0 ? ra[2] : ra[0], p3 = d > 0 ? rb[2] : rb[0], y0 = Math.min(ay, by), y1 = Math.max(ay, by); let edge = d > 0 ? Math.max(p0, p3) : Math.min(p0, p3);
         for (const [id, r] of others) if (id !== A.id && id !== B.id && r[3] > y0 && r[1] < y1) edge = d > 0 ? Math.max(edge, r[2]) : Math.min(edge, r[0]);
-        const cx = (edge + d * gap - 0.125 * (p0 + p3)) / 0.75; return [[p0, ay], [cx, ay], [cx, by], [p3, by]]; };
-      const c1 = side(pref), h1 = hits(c1, A, B); P = c1; if (h1) { const c2 = side(-pref); if (hits(c2, A, B) < h1) P = c2; }
+        const peak = edge + d * gap, cx = (peak - 0.125 * (p0 + p3)) / 0.75; cands.push({ P: [[p0, ay], [cx, ay], [cx, by], [p3, by]], out: peak < 0 || peak > W, len: Math.abs(peak - p0) + Math.abs(peak - p3) + Math.abs(by - ay) });
+      }
+      for (const d of [-1, 1]) { // oben/unten
+        const p0 = d > 0 ? ra[3] : ra[1], p3 = d > 0 ? rb[3] : rb[1], x0 = Math.min(ax, bx), x1 = Math.max(ax, bx); let edge = d > 0 ? Math.max(p0, p3) : Math.min(p0, p3);
+        for (const [id, r] of others) if (id !== A.id && id !== B.id && r[2] > x0 && r[0] < x1) edge = d > 0 ? Math.max(edge, r[3]) : Math.min(edge, r[1]);
+        const peak = edge + d * gap, cy = (peak - 0.125 * (p0 + p3)) / 0.75; cands.push({ P: [[ax, p0], [ax, cy], [bx, cy], [bx, p3]], out: peak < 0, len: Math.abs(peak - p0) + Math.abs(peak - p3) + Math.abs(bx - ax) });
+      }
+      for (const c of cands) c.h = hits(c.P, A, B);
+      cands.sort((u, v) => (u.out - v.out) || (u.h - v.h) || (u.len - v.len)); P = cands[0].P;
     }
     const [ex2, ey2] = P[P.length - 1], [mx, my] = P[P.length - 2];
+    if (screen) { const pts = []; for (let i = 0; i <= 24; i++) { const [x, y] = bez(P, i / 24); pts.push(x / s, y / s); } lps.push({ it, pts }); }
     ctx.save(); ctx.strokeStyle = "#77716a"; ctx.lineWidth = Math.max(0.8, 2 * S); ctx.setLineDash([6 * S, 5 * S]);
     ctx.beginPath(); ctx.moveTo(P[0][0], P[0][1]); P.length === 3 ? ctx.quadraticCurveTo(P[1][0], P[1][1], ex2, ey2) : ctx.bezierCurveTo(P[1][0], P[1][1], P[2][0], P[2][1], ex2, ey2); ctx.stroke(); ctx.setLineDash([]);
     const a = Math.atan2(ey2 - my, ex2 - mx), L2 = 11 * S; ctx.fillStyle = "#77716a"; ctx.beginPath(); ctx.moveTo(ex2, ey2); ctx.lineTo(ex2 - L2 * Math.cos(a - 0.4), ey2 - L2 * Math.sin(a - 0.4)); ctx.lineTo(ex2 - L2 * Math.cos(a + 0.4), ey2 - L2 * Math.sin(a + 0.4)); ctx.closePath(); ctx.fill(); ctx.restore();
+    if (it.tx) { const [lx, ly] = bez(P, 0.5), fs = 12 * S; ctx.save(); ctx.font = `600 ${fs}px Manrope, system-ui, sans-serif`; const w = ctx.measureText(it.tx).width + 14 * S, h = fs + 9 * S;
+      ctx.fillStyle = "#fffdf9"; ctx.strokeStyle = "#77716a"; ctx.lineWidth = Math.max(0.6, 1 * S); mmRound(ctx, lx - w / 2, ly - h / 2, lx + w / 2, ly + h / 2, h / 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#4b463f"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(it.tx, lx, ly + 0.5 * S); ctx.restore(); }
   }
   for (const N of L.list) {
     const n = cur.get(N.id) || N.n, [x0, y0, x1, y1] = rectPx(N), [dx, dy] = off(N), H = y1 - y0;
-    const col = N.col, lv = N.lv;
+    const col = N.col, lv = N.lv, dim = screen && MMS.hlTasks && !n.task && lv > 0; if (dim) { ctx.save(); ctx.globalAlpha = 0.28; }
     mmRound(ctx, x0, y0, x1, y1, Math.min(H / 2, 30 * S));
     ctx.fillStyle = lv === 0 ? "#ffffff" : lv === 1 ? mixWhite(col, 0.83) : "#fffdf9"; ctx.fill();
     ctx.strokeStyle = col; ctx.lineWidth = Math.max(0.8, (lv === 0 ? 3 : lv === 1 ? 2.2 : 1.5) * S); ctx.stroke();
@@ -6478,6 +6675,10 @@ function drawMindmap(ctx, pg, s, o = {}) {
     if (n.f && N.kids.length) { const cnt = mmSubtree(L, N.id).size - 1, r = 12 * S, fx = N.lv === 0 ? x1 + r + 4 * S : N.dir > 0 ? x1 + r + 4 * S : x0 - r - 4 * S, fy = (y0 + y1) / 2;
       ctx.fillStyle = "#fff"; ctx.strokeStyle = col; ctx.lineWidth = Math.max(0.8, 1.6 * S); ctx.beginPath(); ctx.arc(fx, fy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = col; ctx.font = `700 ${11 * S}px Manrope, system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("+" + cnt, fx, fy + 0.5 * S); ctx.textAlign = "left"; }
+    if (n.pd) { const r = 9 * S, px2 = x1 - r * 0.9, py2 = y1 - r * 0.5; // Pipedrive-Deal
+      ctx.fillStyle = "#1a7a4c"; ctx.beginPath(); ctx.arc(px2, py2, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.font = `800 ${11 * S}px Manrope, system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("P", px2, py2 + 0.5 * S); ctx.textAlign = "left"; }
+    if (dim) ctx.restore();
   }
   ctx.restore();
   if (screen && !MMS.freeze) mmFitSoon(pg, L);
@@ -6495,7 +6696,7 @@ function drawMindmapIcon(ctx, s) {
 // Seitenhöhe wächst mit der Karte (frei Gezeichnetes bleibt sichtbar)
 function mmFitSoon(pg, L) {
   let low = 0; for (const it of pg.items) if (it.t < 4) low = Math.max(low, bbox(it)[3]);
-  const need = Math.max(760, Math.ceil(L.h), Math.ceil(low + 40));
+  const need = Math.max(760, Math.ceil(L.h), Math.ceil(low + 40), L.focus ? pg.h : 0); // im Fokus nicht schrumpfen
   if (Math.abs(need - pg.h) < 2 || mmFitSoon.busy) return;
   mmFitSoon.busy = true;
   setTimeout(() => { mmFitSoon.busy = false; if (!state.note || !state.note.pages.includes(pg)) return; pg.h = need; markDirty(pg); E.layout(); }, 0);
@@ -6533,13 +6734,14 @@ function mmFreeze(pg, id) {
   MMS.freeze = { pg, id, L, tx: N.tx, ty: N.ty, timer: 0 };
   return MMS.freeze;
 }
-function mmSelect(pg, id) { if (MMS.freeze && MMS.freeze.id !== id) mmUnfreeze(); MMS.sel = id ? { pg, id } : null; if (MMS.link && !id) MMS.link = null; mmCloseText(); E.requestDraw(); }
+function mmSelect(pg, id) { if (MMS.freeze && MMS.freeze.id !== id) mmUnfreeze(); MMS.sel = id ? { pg, id } : null; if (MMS.link && !id) MMS.link = null; mmCloseText(true); E.requestDraw(); } // offenen Text übernehmen (Escape verwirft ihn vorher selbst)
 function mmSideFor(L) { const R = L.nodes.get(L.root); let a = 0, b = 0; for (const K of R ? R.kids : []) { if ((K.n.sd || 1) > 0) a += K.sh || K.H; else b += K.sh || K.H; } return a <= b ? 1 : -1; }
 function mmAdd(pg, parentId, opt = {}) {
   mmUnfreeze();
   const L = mmLayout(pg), P = L.nodes.get(parentId); if (!P) return null;
   const nn = { t: 4, id: uid(), pa: parentId, o: opt.o ?? (P.kids.length ? Math.max(...P.kids.map((K) => K.n.o || 0)) + 1 : 1), u: Date.now(), p: [], ink: [] };
   if (P.lv === 0) nn.sd = opt.sd || mmSideFor(L);
+  if (opt.xy) nn.xy = opt.xy;
   const olds = [], news = [nn];
   if (P.n.f) { const up = { ...P.n, u: Date.now() }; delete up.f; olds.push(P.n); news.unshift(up); }
   replaceItems(pg, olds, news);
@@ -6553,6 +6755,7 @@ function mmAddSibling(pg, id, before) {
   return mmAdd(pg, N.par.id, { o, sd: N.n.sd });
 }
 function mmDelete(pg, id) {
+  mmCloseText(false);
   if (id === mmLayout(pg).root) { toast("Das zentrale Thema bleibt – seine Schrift lässt sich mit dem Radierer entfernen.", 3500); return; }
   const { nodes, links } = mmItems(pg), gone = new Set([id]);
   let grew = true; while (grew) { grew = false; for (const n of nodes.values()) if (!gone.has(n.id) && gone.has(n.pa)) { gone.add(n.id); grew = true; } }
@@ -6565,6 +6768,41 @@ function mmAddInk(pg, id, st) {
   const n = mmItem(pg, id); if (!n) return;
   const nn = { ...n, ink: [...n.ink, st], u: Date.now() }; delete nn.r;
   replaceItems(pg, [n], [nn]);
+}
+// Formen von Hand: Kreis auf freier Fläche → neuer Knoten; Linie von Knoten zu Knoten → Querpfeil; Linie aus einem Knoten ins Freie → neuer Ast
+function mmGesture(pg, st, fromId) {
+  const P = st.p, n = P.length / 3; if (n < 4) return false;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, len = 0;
+  for (let i = 0; i < P.length; i += 3) { x0 = Math.min(x0, P[i]); y0 = Math.min(y0, P[i + 1]); x1 = Math.max(x1, P[i]); y1 = Math.max(y1, P[i + 1]); if (i) len += Math.hypot(P[i] - P[i - 3], P[i + 1] - P[i - 2]); }
+  const sx = P[0], sy = P[1], ex = P[P.length - 3], ey = P[P.length - 2], chord = Math.hypot(ex - sx, ey - sy), big = Math.max(x1 - x0, y1 - y0), z = E.z;
+  const L = mmLayout(pg);
+  const hint = (t) => toast(t + " – Rückgängig macht es ungeschehen.", 2600);
+  if (fromId) { // Strich beginnt in einem Knoten
+    if (chord * z < 60 || chord / len < 0.85) return false;
+    const B = mmNodeAt(pg, ex, ey, 6 / z);
+    if (B && B.id === fromId) return false;
+    if (B) {
+      if (mmItems(pg).links.some((l) => (l.a === fromId && l.b === B.id) || (l.a === B.id && l.b === fromId))) toast("Diese Knoten sind schon verbunden.", 2000);
+      else { replaceItems(pg, [], [{ t: 5, a: fromId, b: B.id, p: [] }]); hint("Querpfeil"); }
+      MMS.sel = { pg, id: fromId }; return true;
+    }
+    const r = mmRect(pg, fromId); if (r && ex >= r[0] - 40 / z && ex <= r[2] + 40 / z && ey >= r[1] - 40 / z && ey <= r[3] + 40 / z) return false; // nur knapp hinaus: Schrift
+    const A = L.nodes.get(fromId); if (!A) return false;
+    mmGestureNode(pg, L, A, ex, ey); hint("Neuer Ast"); return true;
+  }
+  // geschlossene Schleife auf freier Fläche
+  if (big * z < 44 || Math.hypot(ex - sx, ey - sy) > 0.35 * big || len < 2.4 * big || Math.min(x1 - x0, y1 - y0) < 0.35 * big) return false;
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  if (mmNodeAt(pg, cx, cy, 4 / z) || !L.root) return false;
+  let A = MMS.sel && MMS.sel.pg === pg ? L.nodes.get(MMS.sel.id) : null;
+  if (!A || A.hidden) { let best = Infinity; for (const N of L.list) { if (N.hidden) continue; const r = mmRect(pg, N.id); if (!r) continue; const d = Math.hypot((r[0] + r[2]) / 2 - cx, (r[1] + r[3]) / 2 - cy); if (d < best) { best = d; A = N; } } }
+  if (!A) return false;
+  mmGestureNode(pg, L, A, cx, cy); hint("Neuer Knoten"); return true;
+}
+function mmGestureNode(pg, L, A, px, py) {
+  const k = L.k, lx = (px - L.ox) / k, ly = (py - L.oy) / k;
+  const nn = mmAdd(pg, A.id, { ...(A.lv === 0 ? { sd: lx >= A.x ? 1 : -1 } : {}), ...(L.mode === "f" && !L.focus ? { xy: [lx - A.x, ly - A.y] } : {}) }); if (!nn) return;
+  E.requestDraw();
 }
 // Strich (in Seitenkoordinaten) in den Knoten übernehmen
 function mmWrite(pg, id, st) {
@@ -6590,7 +6828,8 @@ function mmEraseAt(L, x, y, R) {
 // ---------- Ziehen: ganzer Ast wandert; auf einem anderen Knoten loslassen = umhängen
 function mmDragMove(Lv, x, y) {
   if (!Lv.moved && Math.hypot(x - Lv.x0, y - Lv.y0) < 7) return;
-  if (!Lv.moved) { Lv.moved = true; mmUnfreeze(); if (Lv.node === mmLayout(Lv.pg).root) { Lv.root = true; } }
+  if (!Lv.moved && Lv.t0 && performance.now() - Lv.t0 < 180) return; // Finger: erst kurz abwarten, ob ein zweiter zum Zoomen dazukommt (sonst springt die Blase)
+  if (!Lv.moved) { Lv.moved = true; mmUnfreeze(); if (Lv.node === mmLayout(Lv.pg).root || (MMS.focus && MMS.focus.id === Lv.node)) { Lv.root = true; } } // Mitte (auch im Fokus) wird nicht umgehängt
   if (Lv.root) return;
   const L = mmLayout(Lv.pg), sub = mmSubtree(L, Lv.node), [px, py] = E.toPage(Lv.pg, x, y);
   let target = null; for (let i = L.list.length - 1; i >= 0; i--) { const N = L.list[i]; if (sub.has(N.id)) continue; const r = mmRect(Lv.pg, N.id); if (r && px >= r[0] && px <= r[2] && py >= r[1] && py <= r[3]) { target = N.id; break; } }
@@ -6599,6 +6838,7 @@ function mmDragMove(Lv, x, y) {
 }
 function mmDragEnd(Lv, e) {
   const D = MMS.drag; MMS.drag = null;
+  if (e.type === "pointercancel") { E.requestDraw(); return; } // abgebrochene Berührung ist kein Tipp
   if (!Lv.moved || Lv.root) { mmTap(Lv.pg, Lv.node, e.pointerType, Lv.x0, Lv.y0); return; }
   if (!D || e.type === "pointercancel") { E.requestDraw(); return; }
   const pg = Lv.pg, L = mmLayout(pg), N = L.nodes.get(D.id); if (!N || !N.par) { E.requestDraw(); return; }
@@ -6638,11 +6878,12 @@ function mmHandles() {
   const L = mmLayout(S.pg), N = L.nodes.get(S.id), r = N && mmRect(S.pg, S.id); if (!r) return [];
   const [x0, y0] = E.toScreen(S.pg, r[0], r[1]), [x1, y1] = E.toScreen(S.pg, r[2], r[3]), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, g = 24;
   const n = mmItem(S.pg, S.id), out = [];
+  if (N.id === L.focus) { out.push({ k: "child", x: (N.dir || 1) > 0 ? x1 + g : x0 - g, y: cy }); return out; }
   if (N.lv === 0) { out.push({ k: "right", x: x1 + g, y: cy }, { k: "left", x: x0 - g, y: cy }); if (n?.f) out.push({ k: "unfold", x: cx, y: y1 + g, t: "+" + (mmSubtree(L, N.id).size - 1) }); return out; }
   const dir = N.dir || 1;
   out.push(n?.f && N.kids.length ? { k: "unfold", x: dir > 0 ? x1 + g : x0 - g, y: cy, t: "+" + (mmSubtree(L, N.id).size - 1) } : { k: "child", x: dir > 0 ? x1 + g : x0 - g, y: cy });
   out.push({ k: "sibB", x: cx, y: y1 + g }, { k: "sibA", x: cx, y: y0 - g });
-  return out;
+  return out.filter((h) => { const [px, py] = E.toPage(S.pg, h.x, h.y), M = mmNodeAt(S.pg, px, py, 14 / E.z); return !M || M.id === S.id; }); // nicht auf einen Nachbarknoten legen
 }
 function mmHandleAt(x, y) { for (const h of mmHandles()) if (Math.hypot(x - h.x, y - h.y) < 22) return h; return null; }
 function mmHandle(h, ptype) {
@@ -6677,6 +6918,7 @@ function mmTapAt(x, y, ptype) {
   const h = E.hit(x, y); if (!h || !isMM(h.pg)) return false;
   const N = mmNodeAt(h.pg, h.x, h.y, 6 / E.z);
   if (N) { mmTap(h.pg, N.id, ptype, x, y); return true; }
+  if (!MMS.link) { const lk = mmLinkAt(h.pg, h.x, h.y); if (lk) { mmLinkEdit(h.pg, lk); return true; } }
   if (MMS.sel || MMS.link) { mmSelect(null, null); return true; }
   return false;
 }
@@ -6713,7 +6955,7 @@ function mmEditText(pg, id, first, touch) {
     e.stopPropagation();
     if (e.key === "Escape") { e.preventDefault(); mmCloseText(false); const L = mmLayout(pg), N = L.nodes.get(id), c = mmItem(pg, id); if (N && N.par && c && !c.tx && !c.ink.length && !N.kids.length && !c.im) mmDelete(pg, id); E.requestDraw(); } // leer verworfen: Knoten wieder weg
     else if (e.key === "Enter" && T.touch) { e.preventDefault(); mmCloseText(true); } // Handy/Tablet: Fertig
-    else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); mmCloseText(true); const nn = e.key === "Tab" ? mmAdd(pg, id) : mmAddSibling(pg, id, e.shiftKey); if (nn) setTimeout(() => mmEditText(pg, nn.id), 0); }
+    else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); mmCloseText(true); const nn = e.key === "Tab" ? mmAdd(pg, id) : mmAddSibling(pg, id, e.shiftKey); if (nn) mmEditText(pg, nn.id); } // sofort öffnen: sonst landen schnell getippte Zeichen im Leeren
   });
   inp.addEventListener("blur", () => setTimeout(() => { if (mmTextEl === T) mmCloseText(true); }, 0));
   mmTextEl = T; stage.append(inp); place(); inp.focus(); if (first == null) inp.select(); else inp.setSelectionRange(inp.value.length, inp.value.length);
@@ -6730,7 +6972,7 @@ function mmKeyDown(e) {
   if (k === "Delete" || k === "Backspace") { e.preventDefault(); mmDelete(S.pg, S.id); return true; }
   if (k === " ") { e.preventDefault(); if (N.kids.length) mmUpdate(S.pg, S.id, { f: N.n.f ? undefined : 1 }); return true; }
   if (k === "F2") { e.preventDefault(); mmEditText(S.pg, S.id); return true; }
-  if (k === "Escape") { mmSelect(null, null); return true; }
+  if (k === "Escape") { if (MMS.focus && !MMS.sel) { mmFocus(null); return true; } mmSelect(null, null); return true; }
   const vis = (A) => A.kids.filter((K) => !K.hidden);
   if (k === "ArrowUp" || k === "ArrowDown") { e.preventDefault(); if (!N.par) return true; const sib = vis(N.par).filter((K) => K.dir === N.dir).sort((a, b) => a.py - b.py), i = sib.indexOf(N); go(sib[i + (k === "ArrowUp" ? -1 : 1)]); return true; }
   if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); const d = k === "ArrowRight" ? 1 : -1;
@@ -6742,6 +6984,13 @@ function mmKeyDown(e) {
 }
 // ---------- Bedienleiste unten
 const MMI = {
+  frame: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-dasharray="3 2.4" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="5"/></svg>',
+  fazit: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4c2 0 2 1 2 3v3c0 1 1 2 2 2-1 0-2 1-2 2v3c0 2 0 3-2 3"/><path d="M13 12h7M17 9l3 3-3 3"/></svg>',
+  deal: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20V5h5.5a4.5 4.5 0 010 9H8"/></svg>',
+  show: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M10 8l4 2-4 2z" fill="currentColor"/><path d="M12 16v4M8 20h8"/></svg>',
+  ideas: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18.5 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>',
+  totext: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 9c2-3 3 3 5 0s3 3 5 0"/><path d="M14 13l3 3-3 3"/><path d="M5 19h12"/></svg>',
+  focus: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><circle cx="12" cy="12" r="3"/></svg>',
   more: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
   color: '<svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg>',
   sym: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -6757,12 +7006,12 @@ function mmBarSync() {
   const S = MMS.sel && n.pages.includes(MMS.sel.pg) ? MMS.sel : null, cur = n.pages[E.currentPageIndex()];
   const pg = S ? S.pg : isMM(cur) ? cur : n.pages.find((p) => isMM(p) && p.y < E.oy + E.H / E.z - 80 / E.z && p.y + p.h > E.oy + 80 / E.z); // nur, wenn die Mindmap spürbar im Bild ist
   const node = S ? mmItem(S.pg, S.id) : null;
-  const key = pg ? [pg.id, S?.id || "", node ? encodeCached(node).length : 0, !!MMS.link, stage.clientWidth < 640].join("|") : "";
+  const key = pg ? [pg.id, S?.id || "", node ? encodeCached(node).length : 0, !!MMS.link, stage.clientWidth < 1300, MMS.focus?.id || "", MMS.hlTasks].join("|") : "";
   if (key === MMS.barKey && (!!pg) === !!stage.querySelector(".mmbar")) return;
   MMS.barKey = key;
   stage.querySelector(".mmbar")?.remove(); stage.classList.toggle("hasmm", !!pg);
   if (!pg) return;
-  const on = !!node, isRoot = on && S.id === mmRootId(pg), narrow = stage.clientWidth < 640;
+  const on = !!node, isRoot = on && S.id === mmRootId(pg), narrow = stage.clientWidth < 1300;
   const b = (ic, label, fn, dis, cls) => el("button", { type: "button", class: "mmb" + (cls ? " " + cls : ""), disabled: !!dis, title: label, "aria-label": label, onclick: (e) => fn(e.currentTarget.closest(".mmmore") ? moreBtn : e.currentTarget) }, el("span", { html: ic }), el("small", { text: label }));
   let moreBtn = null;
   const B = {
@@ -6778,16 +7027,26 @@ function mmBarSync() {
     del: () => b(ICON.trash, "Löschen", () => mmDelete(S.pg, S.id), !on || isRoot, "del"),
     layout: () => b(MMI.layout, "Anordnung", (t) => mmLayoutPop(t, pg)),
     outline: () => b(MMI.outline, "Gliederung", () => mmOutline(pg)),
+    ideas: () => b(MMI.ideas, "KI-Ideen", (t) => mmIdeasPop(t), !on),
+    totext: () => b(MMI.totext, "In Text", (t) => mmTextPop(t), !on),
+    focus: () => MMS.focus ? b(MMI.focus, "Ganze Map", () => mmFocus(null), false, "act") : b(MMI.focus, "Fokus", () => mmFocus(S.pg, S.id), !on || isRoot),
+    make: () => b(MMI.ideas, "Aus Text/Foto", () => mmMakeDialog(pg)),
+    deal: () => b(MMI.deal, "Deal", (t) => mmDealPop(t), !on, node?.pd ? "has" : ""),
+    tasks: () => b(ICON.task, "Aufgaben", () => mmTasksSheet(pg), false, MMS.hlTasks ? "has" : ""),
+    show: () => b(MMI.show, "Präsentieren", () => mmShow(pg)),
+    frame: () => b(MMI.frame, "Rahmen", () => mmUpdate(S.pg, S.id, { bd: node.bd ? undefined : 1 }), !on, node?.bd ? "has" : ""),
+    fazit: () => b(MMI.fazit, "Fazit", (t) => mmFazitPop(t), !on, node?.sm ? "has" : ""),
     page: () => b(ICON.page, "Neue Seite", () => { mmSelect(null, null); const i = n.pages.indexOf(pg); if (i >= 0 && E.currentPageIndex() !== i) E.scrollToPage(i); insertPages([blankLike(pg)]); }), // Notizseite unter der Mindmap
   };
   const sep = () => el("span", { class: "mmsep" });
   let kids;
-  if (!narrow) kids = [B.text(), B.color(), B.sym(), B.img(), B.note(), B.link(), B.task(), B.fold(), B.lupe(), B.del(), sep(), B.layout(), B.outline(), B.page()];
-  else if (!on) kids = [B.layout(), B.outline(), B.page()];
-  else kids = [B.text(), B.color(), B.task(), B.del(), moreBtn = b(MMI.more, "Mehr", (t) => { // Handy: Rest im Menü
-    const m = mmPop(t, el("div", { class: "mmmore" }, B.sym(), B.img(), B.note(), B.link(), B.fold(), B.lupe(), B.layout(), B.outline(), B.page()));
+  const more = (...list) => moreBtn = b(MMI.more, "Mehr", (t) => { // Handy: Rest im Menü
+    const m = mmPop(t, el("div", { class: "mmmore" }, ...list.map((f) => f())));
     m.addEventListener("click", (e) => { if (e.target.closest(".mmb")) { if (m.id === "mmpop") m.id = ""; setTimeout(() => m.remove(), 0); } }, true); // vor der Aktion freigeben, damit ein Folgemenü nicht mit entfernt wird
-  })];
+  });
+  if (!narrow) kids = [B.text(), B.color(), B.sym(), B.img(), B.note(), B.link(), B.task(), B.fold(), B.del(), sep(), B.ideas(), B.totext(), B.focus(), sep(), B.tasks(), B.show(), B.layout(), B.outline(), more(B.frame, B.fazit, B.deal, B.lupe, B.make, B.page)];
+  else if (!on) kids = [...(MMS.focus ? [B.focus()] : []), B.show(), B.tasks(), B.make(), more(B.layout, B.outline, B.page)];
+  else kids = [B.text(), B.color(), B.ideas(), MMS.focus ? B.focus() : B.del(), more(B.task, B.deal, B.sym, B.img, B.note, B.link, B.fold, B.frame, B.fazit, B.lupe, B.totext, MMS.focus ? B.del : B.focus, B.tasks, B.show, B.layout, B.outline, B.make, B.page)];
   const bar = el("div", { class: "mmbar" + (narrow ? " narrow" : ""), role: "toolbar", "aria-label": "Mindmap" }, ...kids);
   stage.append(bar);
 }
@@ -6897,25 +7156,356 @@ function mmRecognizeSoon(pg, id) {
   if (!Cloud.on() || !Auth.email) return;
   clearTimeout(mmRecognizeSoon.t); mmRecognizeSoon.t = setTimeout(() => { if (state.note && state.note.pages.includes(pg)) mmRecognize(pg, id).catch(() => {}); }, 2500);
 }
-async function mmOutline(pg) {
-  const L = mmLayout(pg); if (!L.root) return;
-  const ta = el("textarea", { rows: "14", class: "tnotes mmout", readonly: true }); ta.value = "Gliederung wird erstellt …";
-  const copy = el("button", { type: "button", class: "btn primary", text: "Kopieren", disabled: true, onclick: async () => { try { await navigator.clipboard.writeText(ta.value); toast("Gliederung kopiert ✓", 2000); } catch { ta.select(); document.execCommand?.("copy"); } } });
-  const hint = el("p", { class: "phint", text: "" });
-  const sheet = el("div", { class: "sheet" }, el("h2", { text: "Gliederung" }), ta, hint, el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }), copy));
-  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet); document.body.append(scrim);
+// Gliederung als Zeilen (für Anzeige, Word und Google Docs); Handschrift wird dabei erkannt
+async function mmOutlineRows(pg) {
+  const L = mmLayout(pg), rows = []; if (!L.root) return { rows, miss: 0 };
   await cloudReady();
-  const lines = [], all = []; const walk = (N, d) => { all.push([N, d]); for (const K of N.kids) walk(K, d + 1); }; walk(L.nodes.get(L.root), 0);
+  const all = []; const walk = (N, d) => { all.push([N, d]); for (const K of N.kids) walk(K, d + 1); }; walk(L.nodes.get(L.root), 0);
   let miss = 0;
   for (const [N, d] of all) {
     let t = ""; try { t = await mmRecognize(pg, N.id); } catch {}
-    if (!t && mmItem(pg, N.id)?.ink.length) { t = "(Handschrift)"; miss++; }
-    const n = mmItem(pg, N.id) || N.n, sym = n.s ? " " + MM_SYM[n.s][0] : "";
-    lines.push((d ? "  ".repeat(d - 1) + "- " : "") + (t || "…") + sym + (n.task ? " [Aufgabe]" : ""));
-    if (n.n) lines.push("  ".repeat(d) + "  Notiz: " + n.n.replace(/\s+/g, " "));
+    const n = mmItem(pg, N.id) || N.n; if (!t && n.ink.length) { t = "(Handschrift)"; miss++; }
+    rows.push({ d, t: t || "…", sym: n.s ? MM_SYM[n.s][0] : "", task: n.task ? (n.task.done ? "erledigt" : "offen") : "", note: n.n || "", deal: n.pd ? n.pd.t || "Deal " + n.pd.id : "", sm: n.sm || "", bd: !!n.bd });
   }
-  ta.value = lines.join("\n"); copy.disabled = false;
-  hint.textContent = miss ? `${miss} Knoten konnten nicht gelesen werden (Handschrifterkennung in den Einstellungen einschalten).` : "Getippter Text und erkannte Handschrift, eingerückt nach Ästen.";
+  const name = (id) => { const n = mmItem(pg, id); return mmLabel(n) || "(Handschrift)"; };
+  const links = mmItems(pg).links.filter((l) => L.nodes.has(l.a) && L.nodes.has(l.b)).map((l) => name(l.a) + " → " + name(l.b) + (l.tx ? " (" + l.tx + ")" : ""));
+  return { rows, miss, links, title: rows[0]?.t || state.note?.title || "Mindmap" };
+}
+function mmOutlineText(O) {
+  const out = [];
+  for (const r of O.rows) {
+    out.push((r.d ? "  ".repeat(r.d - 1) + "- " : "") + r.t + (r.sym ? " " + r.sym : "") + (r.task ? " [Aufgabe " + r.task + "]" : "") + (r.deal ? " [Deal: " + r.deal + "]" : "") + (r.bd ? " [Rahmen]" : ""));
+    if (r.note) out.push("  ".repeat(r.d) + "  Notiz: " + r.note.replace(/\s+/g, " "));
+    if (r.sm) out.push("  ".repeat(r.d) + "  ⇒ Fazit: " + r.sm);
+  }
+  if (O.links.length) out.push("", "Querverbindungen:", ...O.links.map((x) => "- " + x));
+  return out.join("\n");
+}
+const mmEsc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function mmOutlineHtml(O) { // für Google Docs (wird beim Hochladen in ein Dokument umgewandelt)
+  const li = []; let d0 = 1;
+  const body = [`<h1>${mmEsc(O.title)}</h1>`, `<p style="color:#77716a">Mindmap aus dem IMH Notizbuch (Notiz „${mmEsc(state.note?.title || "")}“), ${new Date().toLocaleDateString("de-DE")}</p>`];
+  for (const r of O.rows.slice(1)) {
+    while (d0 < r.d) { li.push("<ul>"); d0++; } while (d0 > r.d) { li.push("</ul>"); d0--; }
+    li.push(`<li>${r.d === 1 ? "<b>" + mmEsc(r.t) + "</b>" : mmEsc(r.t)}${r.sym ? " " + r.sym : ""}${r.task ? ` <i>(Aufgabe ${r.task})</i>` : ""}${r.deal ? ` <i>(Deal: ${mmEsc(r.deal)})</i>` : ""}${r.note ? `<br><span style="color:#5c564e">${mmEsc(r.note)}</span>` : ""}${r.sm ? `<br>⇒ <b>Fazit:</b> ${mmEsc(r.sm)}` : ""}</li>`);
+  }
+  while (d0 > 1) { li.push("</ul>"); d0--; }
+  if (O.rows[0]?.note) body.push(`<p>${mmEsc(O.rows[0].note)}</p>`);
+  body.push("<ul>", ...li, "</ul>");
+  if (O.links.length) body.push("<h3>Querverbindungen</h3><ul>", ...O.links.map((x) => `<li>${mmEsc(x)}</li>`), "</ul>");
+  return `<html><head><meta charset="utf-8"></head><body style="font-family:Arial">${body.join("")}</body></html>`;
+}
+// Minimales Word-Dokument (.docx): ZIP ohne Kompression, Absätze mit Einzug
+const mmCrcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function mmZip(files) {
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  for (const [name, text] of files) {
+    const nm = enc.encode(name), data = enc.encode(text); let crc = 0xffffffff; for (const b of data) crc = mmCrcT[(crc ^ b) & 255] ^ (crc >>> 8); crc = (crc ^ 0xffffffff) >>> 0;
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nm.length, true);
+    const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+    parts.push(h, nm, data); central.push(c, nm); off += 30 + nm.length + data.length;
+  }
+  const size = central.reduce((a, x) => a + (x.byteLength ?? x.length), 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...central, e], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+}
+function mmDocx(O) {
+  const x = (t) => mmEsc(t).replace(/'/g, "&apos;");
+  const run = (t, o = {}) => `<w:r><w:rPr>${o.b ? "<w:b/>" : ""}${o.i ? "<w:i/>" : ""}${o.c ? `<w:color w:val="${o.c}"/>` : ""}${o.sz ? `<w:sz w:val="${o.sz}"/>` : ""}</w:rPr><w:t xml:space="preserve">${x(t)}</w:t></w:r>`;
+  const para = (runs, ind = 0, after = 60) => `<w:p><w:pPr><w:spacing w:after="${after}"/>${ind ? `<w:ind w:left="${ind}" w:hanging="240"/>` : ""}</w:pPr>${runs}</w:p>`;
+  const ps = [para(run(O.title, { b: 1, sz: 36 }), 0, 120), para(run(`Mindmap aus dem IMH Notizbuch (Notiz „${state.note?.title || ""}“), ${new Date().toLocaleDateString("de-DE")}`, { c: "77716A", sz: 18 }), 0, 240)];
+  if (O.rows[0]?.note) ps.push(para(run(O.rows[0].note)));
+  for (const r of O.rows.slice(1)) {
+    const ind = 360 * r.d;
+    ps.push(para(run((r.d === 1 ? "■ " : "• ") + r.t, { b: r.d === 1 }) + (r.sym ? run(" " + r.sym) : "") + (r.task ? run(` (Aufgabe ${r.task})`, { i: 1, c: "243A5E" }) : "") + (r.deal ? run(` (Deal: ${r.deal})`, { i: 1, c: "1A7A4C" }) : ""), ind, r.d === 1 ? 100 : 40));
+    if (r.note) ps.push(para(run(r.note, { c: "5C564E", sz: 20 }), ind + 240, 40));
+    if (r.sm) ps.push(para(run("⇒ Fazit: ", { b: 1 }) + run(r.sm), ind + 240, 60));
+  }
+  if (O.links.length) { ps.push(para(run("Querverbindungen", { b: 1, sz: 26 }), 0, 80)); O.links.forEach((l) => ps.push(para(run("• " + l), 360))); }
+  return mmZip([
+    ["[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
+    ["_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
+    ["word/document.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + ps.join("") + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>'],
+  ]);
+}
+async function mmSaveBlob(blob, name, title) {
+  const file = new File([blob], name, { type: blob.type });
+  if (Native) { await nativeShare(blob, name, title); return; }
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title }); } catch (e) { if (e && e.name !== "AbortError") throw e; } return; }
+  const a = el("a", { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove();
+}
+async function mmOutline(pg) {
+  const L = mmLayout(pg); if (!L.root) return;
+  const ta = el("textarea", { rows: "14", class: "tnotes mmout", readonly: true }); ta.value = "Gliederung wird erstellt …";
+  let O = null;
+  const fname = () => (O.title || "Mindmap").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 80) || "Mindmap";
+  const copy = el("button", { type: "button", class: "btn ghost", text: "Kopieren", disabled: true, onclick: async () => { try { await navigator.clipboard.writeText(ta.value); toast("Gliederung kopiert ✓", 2000); } catch { ta.select(); document.execCommand?.("copy"); } } });
+  const word = el("button", { type: "button", class: "btn ghost", text: "Word", disabled: true, onclick: async () => { try { await mmSaveBlob(mmDocx(O), fname() + ".docx", O.title); } catch { toast("Word-Datei konnte nicht gespeichert werden.", 4000); } } });
+  const gdoc = el("button", { type: "button", class: "btn primary", text: "Google Doc", disabled: true, onclick: async () => {
+    gdoc.disabled = true; gdoc.textContent = "Lege an …";
+    try { const f = await Drive.create({ name: fname(), mimeType: "application/vnd.google-apps.document" }, new Blob([mmOutlineHtml(O)], { type: "text/html" }), "text/html");
+      const url = "https://docs.google.com/document/d/" + f.id + "/edit"; gdoc.textContent = "Google Doc"; gdoc.disabled = false;
+      hint.replaceChildren("Google Doc angelegt (Meine Ablage): ", el("a", { href: url, target: "_blank", rel: "noopener", text: "öffnen" })); window.open(url, "_blank", "noopener");
+    } catch (e) { gdoc.textContent = "Google Doc"; gdoc.disabled = false; hint.textContent = "Google Doc nicht angelegt: " + (e?.code === "offline" ? "keine Internetverbindung" : e?.code || "Fehler"); }
+  } });
+  const hint = el("p", { class: "phint", text: "" });
+  const sheet = el("div", { class: "sheet" }, el("h2", { text: "Gliederung" }), ta, hint, el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }), copy, word, gdoc));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet); document.body.append(scrim);
+  O = await mmOutlineRows(pg);
+  ta.value = mmOutlineText(O); copy.disabled = word.disabled = gdoc.disabled = false;
+  hint.textContent = O.miss ? `${O.miss} Knoten konnten nicht gelesen werden (Handschrifterkennung in den Einstellungen einschalten).` : "Getippter Text und erkannte Handschrift, eingerückt nach Ästen. Als Word-Datei oder Google Doc weitergeben.";
+}
+// ---------- Rahmen und Fazit
+function mmFazitPop(anchor) {
+  const S = MMS.sel; if (!S) return; const n = mmItem(S.pg, S.id); if (!n) return;
+  const inp = el("input", { value: n.sm || "", placeholder: "z. B. Finanzierung steht", maxlength: "120", autocomplete: "off", class: "mmdq", enterkeyhint: "done" });
+  const set = (v) => { $("#mmpop")?.remove(); mmUpdate(S.pg, S.id, { sm: (v || "").trim() || undefined }); };
+  inp.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); set(inp.value); } });
+  mmPop(anchor, el("div", { class: "psub", text: "Fazit zu diesem Ast" }), el("p", { class: "phint", text: "Klammer hinter den Unterknoten mit einer Zusammenfassung." }), inp,
+    el("div", { class: "row" }, n.sm ? el("button", { type: "button", class: "btn ghost", text: "Entfernen", onclick: () => set("") }) : null, el("button", { type: "button", class: "btn primary", text: "Übernehmen", onclick: () => set(inp.value) })));
+  setTimeout(() => inp.focus(), 30);
+}
+// ---------- Fokus: nur einen Ast zeigen
+function mmFocus(pg, id) {
+  mmCloseText(true); mmUnfreeze();
+  MMS.focus = id && id !== mmRootId(pg) ? { pg, id } : null; MMS.barKey = "";
+  if (pg && MMS.focus) { const i = state.note.pages.indexOf(pg); if (i >= 0) E.scrollToPage(i); MMS.sel = { pg, id }; }
+  E.requestDraw();
+}
+// ---------- Handschrift im Knoten → getippter Text
+async function mmToText(pg, ids) {
+  if (!ids.some((id) => mmItem(pg, id)?.ink.length)) { toast("Hier ist keine Handschrift zum Umwandeln.", 2500); return; }
+  if (!(await mmCloudOk())) return;
+  mmCloseText(true); mmUnfreeze(); toast("Erkenne Handschrift …", 8000);
+  const olds = [], news = []; let miss = 0;
+  for (const id of ids) {
+    const n = mmItem(pg, id); if (!n || !n.ink.length) continue;
+    let t = n.r || ""; if (!t) { try { t = ((await recognizeItems(n.ink)) || "").replace(/\s+/g, " ").trim(); } catch { t = ""; } }
+    if (!t) { miss++; continue; }
+    const cur = mmItem(pg, id) || n, nn = { ...cur, tx: ((cur.tx ? cur.tx + " " : "") + t).slice(0, 300), ink: cur.ink.filter((st) => !n.ink.includes(st)), u: Date.now() }; delete nn.r; // inzwischen neu Geschriebenes bleibt
+    olds.push(cur); news.push(nn);
+  }
+  if (news.length) { replaceItems(pg, olds, news); E.requestDraw(); }
+  toast(news.length ? `${news.length === 1 ? "Knoten" : news.length + " Knoten"} in Text umgewandelt ✓` + (miss ? ` (${miss} nicht lesbar)` : "") : "Handschrift nicht erkannt.", 3000);
+}
+function mmTextPop(anchor) {
+  const S = MMS.sel; if (!S) return; const L = mmLayout(S.pg);
+  const go = (ids) => { $("#mmpop")?.remove(); mmToText(S.pg, ids); };
+  const opt = (t, d, fn) => el("button", { type: "button", class: "mmopt", onclick: fn }, el("b", { text: t }), el("span", { text: d }));
+  mmPop(anchor, el("div", { class: "psub", text: "Handschrift → Text" }),
+    opt("Dieser Knoten", "Geschriebenes wird getippter Text", () => go([S.id])),
+    opt("Dieser Ast", "Knoten und alle Unterknoten", () => go([...mmSubtree(L, S.id)])),
+    opt("Ganze Mindmap", "Alle Knoten auf dieser Seite", () => go([...mmItems(S.pg).nodes.keys()])));
+}
+// ---------- KI (Gemini im Projekt imh-notizbuch)
+async function mmCloudOk() {
+  if (Cloud.on()) return true;
+  if (!Auth.email) { toast("Dafür bitte bei Google anmelden.", 4000); return false; }
+  try { await Cloud.enable(); return true; } catch (e) { toast("Nicht freigegeben: " + Cloud.why(e), 6000); return false; }
+}
+const mmLabel = (n) => (n && (n.tx || n.r)) || "";
+async function mmTreeText(pg, max = 6000) { // ganze Karte als eingerückte Gliederung (für den Zusammenhang)
+  const L = mmLayout(pg), out = []; const walk = (N, d) => { const n = mmItem(pg, N.id) || N.n; out.push("  ".repeat(d) + "- " + (mmLabel(n) || (n.ink.length ? "(Handschrift)" : "…"))); N.kids.forEach((K) => walk(K, d + 1)); };
+  const R = L.nodes.get(L.root); if (R) walk(R, 0); return out.join("\n").slice(0, max);
+}
+const MM_IDEAS = [["ideen", "Ideen", "Weitere Unterpunkte und Gedanken"], ["fragen", "Fragen", "Was sollte man noch klären?"], ["schritte", "Nächste Schritte", "Konkrete Aufgaben"], ["risiken", "Risiken", "Worauf achten?"]];
+function mmIdeasPop(anchor) {
+  const S = MMS.sel; if (!S) return;
+  const opt = ([k, t, d]) => el("button", { type: "button", class: "mmopt", onclick: () => { $("#mmpop")?.remove(); mmIdeas(S.pg, S.id, k); } }, el("b", { text: t }), el("span", { text: d }));
+  mmPop(anchor, el("div", { class: "psub", text: "Mit KI erweitern" }), ...MM_IDEAS.map(opt));
+}
+async function mmIdeas(pg, id, kind) {
+  if (mmIdeas.busy) { toast("Gemini denkt noch nach …", 2500); return; } mmIdeas.busy = true;
+  try { await mmIdeas1(pg, id, kind); } finally { mmIdeas.busy = false; }
+}
+const mmPgOpen = (pg) => !!state.note?.pages.includes(pg); // Notiz/Seite nach dem Warten noch offen?
+async function mmIdeas1(pg, id, kind) {
+  if (!(await mmCloudOk())) return;
+  mmCloseText(true); mmUnfreeze();
+  try { await mmRecognize(pg, id); } catch {}
+  if (!mmPgOpen(pg)) return;
+  const L = mmLayout(pg), N = L.nodes.get(id); if (!N) return;
+  const path = []; for (let M = N; M; M = M.par) path.unshift(mmLabel(mmItem(pg, M.id)) || "(Handschrift)");
+  const have = N.kids.map((K) => mmLabel(mmItem(pg, K.id))).filter(Boolean);
+  const what = { ideen: "weitere Ideen bzw. Unterpunkte", fragen: "wichtige offene Fragen, die man klären sollte", schritte: "konkrete nächste Schritte (als kurze Aufgabe formuliert)", risiken: "Risiken und Punkte, auf die man achten muss" }[kind] || "weitere Ideen";
+  toast("Gemini denkt nach …", 30000);
+  try {
+    const { txt } = await Vx.gen({ contents: [{ role: "user", parts: [{ text:
+      "Du hilfst bei einer Mindmap (IMH Immobilien & Management Hannover; Themen z. B. Immobilien, Finanzierung, Kunden, Projekte).\n" +
+      "Ganze Mindmap:\n" + await mmTreeText(pg) + "\n\nAusgewählter Knoten (Pfad): " + path.join(" › ") + "\n" + (have.length ? "Schon vorhandene Unterknoten: " + have.join("; ") + "\n" : "") +
+      "Schlage 3 bis 5 " + what + " als neue Unterknoten zum ausgewählten Knoten vor. Deutsch, ohne Gendern, je höchstens 6 Wörter, keine Wiederholung vorhandener Knoten, nichts Allgemeines." }] }],
+      generationConfig: { temperature: 0.7, maxOutputTokens: 1024, responseMimeType: "application/json", responseSchema: { type: "OBJECT", properties: { punkte: { type: "ARRAY", items: { type: "STRING" } } }, required: ["punkte"] } } });
+    const list = ((Vx.json(txt) || {}).punkte || []).map((x) => String(x).replace(/\s+/g, " ").trim().slice(0, 120)).filter(Boolean).slice(0, 6);
+    if (!mmPgOpen(pg)) { hideToast(); return; } // Notiz inzwischen geschlossen: nichts in eine fremde Notiz schreiben
+    if (!list.length) { toast("Keine Vorschläge erhalten.", 3000); return; }
+    const L2 = mmLayout(pg), P = L2.nodes.get(id); if (!P) { hideToast(); return; }
+    let o = P.kids.length ? Math.max(...P.kids.map((K) => K.n.o || 0)) : 0; const t0 = Date.now(), olds = [], news = [];
+    let side = P.lv === 0 ? mmSideFor(L2) : 0;
+    list.forEach((tx, i) => { const nn = { t: 4, id: uid() + i.toString(36), pa: id, o: ++o, u: t0, tx, p: [], ink: [] }; if (P.lv === 0) { nn.sd = side; side = -side; } if (kind === "fragen") nn.s = 3; news.push(nn); });
+    if (P.n.f) { const up = { ...P.n, u: t0 }; delete up.f; olds.push(P.n); news.unshift(up); }
+    replaceItems(pg, olds, news); MMS.sel = { pg, id }; E.requestDraw();
+    toast(`${list.length} Vorschläge eingefügt – Rückgängig nimmt sie wieder heraus.`, 3500);
+  } catch (e) { toast("KI nicht erreichbar: " + Cloud.why(e), 7000); }
+}
+// ---------- Mindmap aus Text oder Foto (Gemini)
+async function mmImgPart(file) {
+  const bmp = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  const b = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.85)); return { inlineData: { mimeType: "image/jpeg", data: await blobB64(b) } };
+}
+function mmMakeDialog(pg) {
+  let file = null;
+  const ta = el("textarea", { rows: "8", class: "tnotes", placeholder: "Stichpunkte, Mailtext, Protokoll … hier einfügen. Oder ein Foto wählen (Whiteboard, Zettel, Skizze)." });
+  const fi = el("input", { type: "file", accept: "image/*", style: "display:none" }), info = el("p", { class: "phint", text: "Gemini baut daraus Äste und Unterpunkte. Bestehende Knoten bleiben erhalten." });
+  fi.onchange = () => { file = fi.files[0] || null; info.textContent = file ? "Foto: " + file.name : info.textContent; };
+  const go = el("button", { type: "button", class: "btn primary", text: "Mindmap erstellen", onclick: async () => {
+    const t = ta.value.trim(); if (!t && !file) { toast("Bitte Text einfügen oder ein Foto wählen.", 2500); return; }
+    go.disabled = true; go.textContent = "Wird erstellt …";
+    const ok = await mmMake(pg, t, file, () => scrim.isConnected); if (ok) scrim.remove(); else { go.disabled = false; go.textContent = "Mindmap erstellen"; }
+  } });
+  const sheet = el("div", { class: "sheet" }, el("h2", { text: "Mindmap aus Text oder Foto" }), ta, fi, info,
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Foto wählen", onclick: () => fi.click() }), el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), go));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet); document.body.append(scrim); ta.focus();
+}
+const MM_TREE = { type: "OBJECT", properties: { titel: { type: "STRING" }, aeste: { type: "ARRAY", items: { type: "OBJECT", properties: { t: { type: "STRING" }, unter: { type: "ARRAY", items: { type: "OBJECT", properties: { t: { type: "STRING" }, unter: { type: "ARRAY", items: { type: "STRING" } } }, required: ["t"] } } }, required: ["t"] } } }, required: ["titel", "aeste"] };
+async function mmMake(pg, text, file, alive = () => true) {
+  if (!(await mmCloudOk())) return false;
+  try {
+    const parts = []; if (file) parts.push(await mmImgPart(file));
+    parts.push({ text: "Erstelle aus " + (file ? "dem Foto" + (text ? " und dem Text" : "") : "dem Text") + " eine Mindmap auf Deutsch (ohne Gendern): titel = zentrales Thema (kurz), aeste = 3 bis 8 Hauptäste, darunter Unterpunkte (höchstens zwei Ebenen). Kurze Stichworte statt Sätze, Zahlen, Beträge und Termine behalten, nichts erfinden." + (file ? " Handschrift auf dem Foto lesen; vorhandene Struktur (Äste, Pfeile, Gruppen) übernehmen." : "") + (text ? "\n\nText:\n" + text.slice(0, 60000) : "") });
+    const { txt } = await Vx.gen({ contents: [{ role: "user", parts }], generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: "application/json", responseSchema: MM_TREE } });
+    if (!alive() || !mmPgOpen(pg)) return false; // Dialog abgebrochen oder Notiz geschlossen: nichts einfügen
+    const j = Vx.json(txt); if (!j || !(j.aeste || []).length) { toast("Daraus ließ sich keine Mindmap bauen.", 4000); return false; }
+    const L = mmLayout(pg), rid = L.root, R = mmItem(pg, rid), empty = R && !R.tx && !R.ink.length && !L.nodes.get(rid).kids.length;
+    const S = MMS.sel && MMS.sel.pg === pg ? MMS.sel.id : null, base = empty ? rid : S || rid, t0 = Date.now(), olds = [], news = [];
+    const cut = (x) => String(x || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    let attach = base;
+    if (empty) { olds.push(R); news.push({ ...R, tx: cut(j.titel) || "Thema", u: t0 }); }
+    else if (cut(j.titel) && base === rid) { const top = { t: 4, id: uid() + "t", pa: rid, o: Math.max(0, ...L.nodes.get(rid).kids.map((K) => K.n.o || 0)) + 1, sd: mmSideFor(L), u: t0, tx: cut(j.titel), p: [], ink: [] }; news.push(top); attach = top.id; }
+    let q = 0; const node = (pa, o, tx, extra) => { const it = { t: 4, id: uid() + (q++).toString(36), pa, o, u: t0, tx: cut(tx), p: [], ink: [], ...extra }; news.push(it); return it.id; };
+    const atRoot = attach === rid, tot = { 1: 0, "-1": 0 }; let o0 = atRoot && !empty ? Math.max(0, ...L.nodes.get(rid).kids.map((K) => K.n.o || 0)) : 0;
+    for (const a of j.aeste) { if (!cut(a.t)) continue; const n2 = 1 + (a.unter || []).length, sd = tot[1] <= tot[-1] ? 1 : -1; if (atRoot) tot[sd] += n2;
+      const id = node(attach, ++o0, a.t, atRoot ? { sd } : {}); (a.unter || []).forEach((u, i) => { if (!cut(u.t)) return; const id2 = node(id, i + 1, u.t); (u.unter || []).forEach((x, k) => cut(x) && node(id2, k + 1, x)); }); }
+    replaceItems(pg, olds, news); MMS.sel = null; E.requestDraw();
+    toast("Mindmap erstellt ✓ – Rückgängig nimmt sie wieder heraus.", 3500); return true;
+  } catch (e) { toast("KI nicht erreichbar: " + Cloud.why(e), 7000); return false; }
+}
+// ---------- Querpfeil antippen: beschriften, umdrehen, löschen
+function mmLinkAt(pg, x, y) {
+  const lps = MMS.lp.get(pg); if (!lps) return null; const tol = 12 / E.z; let best = null, bd = tol;
+  for (const { it, pts } of lps) { if (!pg.items.includes(it)) continue; for (let i = 0; i < pts.length; i += 2) { const d = Math.hypot(pts[i] - x, pts[i + 1] - y); if (d < bd) { bd = d; best = it; } } }
+  return best;
+}
+function mmLinkEdit(pg, it) {
+  mmSelect(null, null);
+  const inp = el("input", { value: it.tx || "", placeholder: "z. B. hängt ab von, führt zu …", maxlength: "80", autocomplete: "off", enterkeyhint: "done" });
+  const put = (nn) => { scrim.remove(); if (!pg.items.includes(it)) return; replaceItems(pg, [it], nn ? [nn] : []); E.requestDraw(); };
+  const save = () => { const v = inp.value.trim(); if (v === (it.tx || "")) { scrim.remove(); return; } const nn = { ...it }; if (v) nn.tx = v; else delete nn.tx; put(nn); };
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } });
+  const sheet = el("div", { class: "sheet" }, el("h2", { text: "Pfeil" }), el("label", {}, "Beschriftung", inp),
+    el("div", { class: "row split" }, el("span", { class: "row" },
+      el("button", { type: "button", class: "btn ghost danger", text: "Löschen", onclick: () => { put(null); toast("Pfeil entfernt", 1800); } }),
+      el("button", { type: "button", class: "btn ghost", text: "Umdrehen", onclick: () => put({ ...it, a: it.b, b: it.a }) })),
+      el("span", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), el("button", { type: "button", class: "btn primary", text: "Fertig", onclick: save }))));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet); document.body.append(scrim); setTimeout(() => inp.focus(), 50);
+}
+// ---------- Aufgaben der Mindmap: Übersicht, hervorheben, mehrere auf einmal an IMH Chat
+async function mmTasksSheet(pg) {
+  if (!Auth.email) { toast("Für Aufgaben in IMH Chat bitte zuerst in der Übersicht mit Google anmelden.", 5000); return; }
+  mmCloseText(true); mmUnfreeze();
+  const L = mmLayout(pg), all = []; const walk = (N, d, path) => { all.push({ N, d, path }); N.kids.forEach((K) => walk(K, d + 1, d ? [...path, N] : path)); };
+  const R = L.nodes.get(L.root); if (!R) return; walk(R, 0, []);
+  const label = (id) => mmLabel(mmItem(pg, id)) || (mmItem(pg, id)?.ink.length ? "(Handschrift)" : "");
+  const box = el("div", { class: "mmtl" }), err = el("p", { class: "phint", style: "color:var(--danger)", hidden: true });
+  const hl = el("input", { type: "checkbox", checked: MMS.hlTasks, onchange: () => { MMS.hlTasks = hl.checked; E.requestDraw(); } });
+  const due = el("input", { type: "date" }), who = el("select", { disabled: true }, el("option", { value: "", text: "Ich" }));
+  const go = el("button", { type: "button", class: "btn primary", text: "An IMH Chat", disabled: true });
+  const checks = [];
+  const render = () => {
+    box.replaceChildren(); checks.length = 0;
+    const done = all.filter((a) => mmItem(pg, a.N.id)?.task), open = all.filter((a) => a.d > 0 && !mmItem(pg, a.N.id)?.task && label(a.N.id));
+    if (done.length) box.append(el("div", { class: "psub", text: "Schon in IMH Chat" }), ...done.map(({ N }) => { const T = mmItem(pg, N.id).task;
+      return el("div", { class: "mmtrow" }, el("button", { type: "button", class: "mmtchk" + (T.done ? " on" : ""), title: T.done ? "Wieder öffnen" : "Erledigt", text: T.done ? "✓" : "", onclick: async (e) => {
+        e.currentTarget.disabled = true; try { await ChatTasks.setDone(T, !T.done); mmUpdate(pg, N.id, { task: { ...T, done: !T.done } }); render(); } catch (e2) { err.hidden = false; err.textContent = ChatTasks.why(e2); e.currentTarget.disabled = false; } } }),
+        el("span", { text: label(N.id) + (T.due ? " · " + new Date(T.due).toLocaleDateString("de-DE") : "") }), chatLink(T.id, "Öffnen")); }));
+    if (open.length) box.append(el("div", { class: "psub", text: "Als Aufgabe anlegen" }), ...open.map(({ N, path }) => { const n = mmItem(pg, N.id);
+      const c = el("input", { type: "checkbox", checked: n.s === 2 || /to-?do|aufgabe|nächste schritte/i.test(path.map((P) => label(P.id)).join(" ")) });
+      c.onchange = upd; checks.push({ c, id: N.id, path });
+      return el("label", { class: "mmtrow" }, c, el("span", { text: label(N.id) }), path.length ? el("small", { text: path.map((P) => label(P.id)).join(" › ") }) : null); }));
+    if (!done.length && !open.length) box.append(el("p", { class: "phint", text: "Noch keine Knoten mit Text. Handschrift vorher mit „In Text“ umwandeln oder Text tippen." }));
+    upd();
+  };
+  function upd() { const k = checks.filter((x) => x.c.checked).length; go.disabled = !k; go.textContent = k ? `${k} an IMH Chat` : "An IMH Chat"; }
+  go.onclick = async () => {
+    const sel = checks.filter((x) => x.c.checked); if (!sel.length) return; go.disabled = true; err.hidden = true;
+    const olds = [], news = []; let i = 0;
+    try {
+      for (const x of sel) {
+        go.textContent = `Lege an … ${++i}/${sel.length}`;
+        const n = mmItem(pg, x.id); if (!n) continue;
+        const r = await ChatTasks.call("anlegen", { titel: label(x.id), notizen: noteRef() + (x.path.length ? "\nMindmap: " + x.path.map((P) => label(P.id)).join(" › ") : "") + (n.n ? "\n" + n.n : ""), frist: due.value || "", zustaendig: who.value || "", liste: "" });
+        if (r?.id) { olds.push(n); news.push({ ...n, task: { id: r.id, l: "chat", due: due.value || "", done: false }, u: Date.now() }); }
+      }
+    } catch (e) { err.hidden = false; err.textContent = ChatTasks.why(e); }
+    if (news.length) { replaceItems(pg, olds, news); E.requestDraw(); toast(`${news.length} ${news.length === 1 ? "Aufgabe" : "Aufgaben"} in IMH Chat angelegt ✓`, 3000); }
+    render();
+  };
+  const sheet = el("div", { class: "sheet mmtsheet" }, el("h2", { text: "Aufgaben der Mindmap" }), box,
+    el("div", { class: "row", style: "justify-content:stretch" }, el("label", { style: "flex:1" }, "Frist", due), el("label", { style: "flex:1" }, "Zuständig", who)), err,
+    el("label", { class: "mnrow" }, hl, el("span", { text: "Aufgaben auf der Karte hervorheben" })),
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }), go));
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet); document.body.append(scrim);
+  render();
+  ChatTasks.start().then((I) => { who.replaceChildren(el("option", { value: "", text: "Ich" }), ...(I.personen || []).filter((q) => q.email && !q.ich).map((q) => el("option", { value: q.email, text: q.name || q.email }))); who.disabled = false; }).catch(() => {});
+}
+// ---------- Pipedrive-Deal an einen Knoten
+function mmDealPop(anchor) {
+  const S = MMS.sel; if (!S) return; const n = mmItem(S.pg, S.id), note = state.note; if (!n || !note) return;
+  const set = (d) => { $("#mmpop")?.remove(); mmUpdate(S.pg, S.id, { pd: d ? { id: d.id, t: d.title || d.t || "" } : undefined }); if (d) toast(`Deal „${d.title || d.t}“ verknüpft ✓`, 2000); };
+  const row = (d) => el("button", { type: "button", class: "mmopt", onclick: () => set(d) }, el("b", { text: d.title }), el("span", { text: d.org || "" }));
+  const res = el("div", {}), q = el("input", { type: "search", placeholder: "Deal suchen …", autocomplete: "off", class: "mmdq" });
+  let timer = 0; q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(async () => { const t = q.value.trim(); if (t.length < 2) return;
+    try { const r = await PD.api(`/deals/search?term=${encodeURIComponent(t)}&limit=8`); const items = (r.data?.items || []).map((x) => x.item).map((d) => ({ id: d.id, title: d.title, org: d.organization?.name || "" }));
+      res.replaceChildren(...(items.length ? items.map(row) : [el("p", { class: "phint", text: "Kein Deal gefunden." })])); } catch (e) { res.replaceChildren(el("p", { class: "phint", text: pdErr(e) })); } }, 300); });
+  const kids = [el("div", { class: "psub", text: "Pipedrive-Deal" })];
+  if (n.pd) kids.push(el("a", { class: "mmopt", href: PD.dealUrl(n.pd.id), target: "_blank", rel: "noopener", onclick: () => $("#mmpop")?.remove() }, el("b", { text: "In Pipedrive öffnen" }), el("span", { text: n.pd.t || "Deal " + n.pd.id })),
+    el("button", { type: "button", class: "mmopt", onclick: () => set(null) }, el("b", { text: "Verknüpfung lösen" }), el("span", { text: "Der Deal selbst bleibt unverändert" })));
+  if ((note.pd || []).length) kids.push(el("div", { class: "psub", text: "Deals dieser Notiz" }), ...note.pd.filter((d) => d.id !== n.pd?.id).map(row));
+  if (PD.token) kids.push(q, res); else kids.push(el("button", { type: "button", class: "mmopt", onclick: () => { $("#mmpop")?.remove(); openPdToken(); } }, el("b", { text: "Pipedrive verbinden" }), el("span", { text: "Persönlichen API-Schlüssel hinterlegen" })));
+  mmPop(anchor, ...kids); if (PD.token && !n.pd && !(note.pd || []).length) setTimeout(() => q.focus(), 30);
+}
+// ---------- Präsentieren: erst die ganze Karte, dann jeder Hauptast als Folie
+async function mmShow(pg) {
+  mmCloseText(true); mmUnfreeze(); mmSelect(null, null);
+  const L0 = mmLayout(pg), R = L0.nodes.get(L0.root); if (!R) return;
+  const order = [...R.kids.filter((K) => (K.dir || 1) > 0), ...R.kids.filter((K) => (K.dir || 1) < 0)].filter((K) => !K.hidden).map((K) => K.id);
+  const slides = [null, ...order]; let i = 0;
+  await mmPreload(pg).catch(() => {});
+  const cv = el("canvas", { class: "mmscv" }), cnt = el("span", { class: "mmscnt" }), cap = el("div", { class: "mmscap" });
+  const prev = el("button", { type: "button", class: "mmsnav", "aria-label": "Zurück", text: "‹", onclick: (e) => { e.stopPropagation(); go(i - 1); } });
+  const next = el("button", { type: "button", class: "mmsnav", "aria-label": "Weiter", text: "›", onclick: (e) => { e.stopPropagation(); go(i + 1); } });
+  const close = () => { MMS.focus = keep; MMS.cache.delete(pg); document.removeEventListener("keydown", key, true); ov.remove(); try { if (document.fullscreenElement) document.exitFullscreen(); } catch {} E.requestDraw(); };
+  const ov = el("div", { class: "mmshow" }, cv, cap, el("div", { class: "mmsbar" }, prev, cnt, next, el("button", { type: "button", class: "mmsnav x", "aria-label": "Beenden", text: "✕", onclick: close })));
+  const keep = MMS.focus;
+  const paint = () => {
+    const id = slides[i]; MMS.focus = id ? { pg, id } : null;
+    const L = mmLayout(pg); let b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const N of L.list) { const r = mmRect(pg, N.id); if (!r) continue; b = [Math.min(b[0], r[0]), Math.min(b[1], r[1]), Math.max(b[2], r[2]), Math.max(b[3], r[3])]; }
+    const dpr = Math.min(3, devicePixelRatio || 1), W = ov.clientWidth, H = ov.clientHeight - 70; cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + "px"; cv.style.height = H + "px";
+    const pad = 40, bw = b[2] - b[0] + 60, bh = b[3] - b[1] + 60, sc = Math.min((W - 2 * pad) / bw, (H - 2 * pad) / bh, 4) * dpr;
+    const ctx = cv.getContext("2d"); ctx.fillStyle = pg.paper || "#fffdf9"; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.save(); ctx.translate(cv.width / 2 - ((b[0] + b[2]) / 2) * sc, cv.height / 2 - ((b[1] + b[3]) / 2) * sc); drawMindmap(ctx, pg, sc, {}); ctx.restore();
+    cnt.textContent = `${i + 1} / ${slides.length}`; prev.disabled = i === 0; next.disabled = i === slides.length - 1;
+    const n = id && mmItem(pg, id); cap.textContent = n?.n || ""; cap.hidden = !n?.n;
+    cv.classList.remove("in"); void cv.offsetWidth; cv.classList.add("in");
+  };
+  const go = (j) => { if (j < 0 || j >= slides.length) return; i = j; paint(); };
+  const key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } else if (["ArrowRight", "ArrowDown", " ", "PageDown", "Enter"].includes(e.key)) { e.preventDefault(); e.stopPropagation(); go(i + 1); } else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); e.stopPropagation(); go(i - 1); } };
+  let sx = null; ov.addEventListener("pointerdown", (e) => { sx = e.clientX; }); ov.addEventListener("pointerup", (e) => { if (sx == null) return; const d = e.clientX - sx; sx = null; if (Math.abs(d) > 50) go(i + (d < 0 ? 1 : -1)); });
+  document.addEventListener("keydown", key, true); document.body.append(ov);
+  try { await ov.requestFullscreen?.(); } catch {}
+  addEventListener("resize", function rs() { if (!ov.isConnected) { removeEventListener("resize", rs); return; } paint(); });
+  paint();
 }
 // ---------- Lupe: Knoten vergrößert beschreiben (Schrift wird klein in den Knoten übernommen)
 function mmLupe(pg, id) {
@@ -6979,7 +7569,7 @@ E.attach = function (stage) {
   attachInput(stage);
   E.resize();
 };
-E.detach = function () { MMS.sel = null; MMS.freeze = null; MMS.drag = null; MMS.link = null; MMS.barKey = ""; mmTextEl = null; E.liveInk = null; E.placing = null; E.ro?.disconnect(); E.ro = null; cancelAnimationFrame(E.raf); E.raf = 0; E.stage = null; textEd = null; E.sel = null; E.snap = null; E.clearThumbs(); };
+E.detach = function () { E.area = null; E.msel = null; E.selPreviewBox = null; MMS.sel = null; MMS.focus = null; MMS.hlTasks = false; MMS.freeze = null; MMS.drag = null; MMS.link = null; MMS.barKey = ""; mmTextEl = null; E.liveInk = null; E.placing = null; E.ro?.disconnect(); E.ro = null; cancelAnimationFrame(E.raf); E.raf = 0; E.stage = null; textEd = null; E.sel = null; E.snap = null; E.clearThumbs(); };
 E.fitZoom = () => Math.min((E.W - 24) / PW, 1.25);
 E.minZ = () => E.fitZoom() * 0.75; // etwas weiter als Seitenbreite herauszoomen: mehr Überblick
 E.maxZ = () => Math.max(E.fitZoom() * 10, 5);
@@ -7224,7 +7814,7 @@ function attachInput(stage) {
     if (len < 50) return;
     const sl = straightLine(p), sh = sl || recognizeShape(p); if (!sh) return;
     let line = !!sl; if (!line) { const sx = sh[0], sy = sh[1], ex = sh[sh.length - 3], ey = sh[sh.length - 2]; line = Math.hypot(ex - sx, ey - sy) > 20; for (let i = 0; line && i < sh.length; i += 3) if (segDist(sh[i], sh[i + 1], sx, sy, ex, ey) > 0.6) line = false; }
-    L.snapped = true; L.line = line; L.st.p = sh;
+    L.snapped = true; L.line = line; L.st.p = sh; bboxCache.delete(L.st);
     try { navigator.vibrate?.(12); } catch {}
     E.extra = { pg: L.pg, items: [L.st] }; E.requestDraw();
   };
@@ -7233,8 +7823,15 @@ function attachInput(stage) {
     const d = Math.hypot(ex - sx, ey - sy), deg = Math.atan2(ey - sy, ex - sx) * 180 / Math.PI, near = Math.round(deg / 45) * 45;
     if (Math.abs(deg - near) < 7) { const r = near * Math.PI / 180; ex = sx + Math.cos(r) * d; ey = sy + Math.sin(r) * d; }
     const out = [], segs = Math.max(1, Math.ceil(d / 5)); for (let k = 0; k <= segs; k++) { const t = k / segs; out.push(sx + (ex - sx) * t, sy + (ey - sy) * t, q); }
-    L.st.p = out; E.extra = { pg: L.pg, items: [L.st] }; E.requestDraw();
+    L.st.p = out; bboxCache.delete(L.st); E.extra = { pg: L.pg, items: [L.st] }; E.requestDraw();
   };
+  // Radierer wandert auf die nächste Seite: dort weiterradieren (je Seite ein Rückgängig-Schritt)
+  const eraseMove = (x, y) => {
+    const h = E.hit(x, y);
+    if (h && h.pg !== live.pg) { const L = live; finishEraseFor(L); live = { ...L, pg: h.pg, before: h.pg.items.slice(), dirty: null, draf: 0, lx: undefined, ly: undefined }; }
+    const q = E.toPage(live.pg, x, y); eraseAt(live, q[0], q[1]); return q;
+  };
+  E.busy = () => !!live || !!G || touches.size > 0;
   const startPan = (id, x, y) => { G = { type: "pan", id, x, y, t: performance.now(), t0: performance.now(), sx: x, sy: y, moved: false }; vel = { x: 0, y: 0 }; E.holdStart(); };
   const abortLive = () => {
     if (!live) return;
@@ -7242,7 +7839,7 @@ function attachInput(stage) {
     if (L.kind === "mmdrag") { MMS.drag = null; E.requestDraw(); }
     if (L.kind === "stroke" || L.kind === "lasso" || L.kind === "measure") E.lcHide = true;
     if (L.kind === "stroke") E.liveInk = null;
-    if (L.kind === "erase") finishEraseFor(L);
+    if (L.kind === "erase") { if (L.touch && state.note?.pages.includes(L.pg)) L.pg.items = L.before.slice(); finishEraseFor(L); } // erster Finger einer Zwei-Finger-Geste: nichts radieren
     E.extra = null; E.selPreviewBox = null; if (!textEd) E.hide = null;
     E.snap = null; E.requestDraw();
   };
@@ -7286,7 +7883,7 @@ function attachInput(stage) {
       if (!live && (state.tool === "select" || state.tool === "shape") && E.sel) { const k = selHit(x, y); if (k) { live = { kind: k, id: e.pointerId, x0: x, y0: y, moved: false, touch: true }; return; } }
       if (!live && E.ruler) { const k = rulerHit(x, y); if (k) { live = { kind: "ruler", mode: k === "rot" ? "rot" : "move", id: e.pointerId, x0: x, y0: y, r0: { ...E.ruler }, touch: true }; return; } }
       if (!live && !state.penOnly && !MMS.link) { const hh = E.hit(x, y), NN = hh && isMM(hh.pg) && mmNodeAt(hh.pg, hh.x, hh.y, 4 / E.z); // Finger auf Mindmap-Knoten: ziehen = verschieben, tippen = Text
-        if (NN) { if (textEd) commitText(); live = { kind: "mmdrag", id: e.pointerId, pg: hh.pg, node: NN.id, x0: x, y0: y, moved: false, touch: true }; e.preventDefault(); return; } }
+        if (NN) { if (textEd) commitText(); live = { kind: "mmdrag", id: e.pointerId, pg: hh.pg, node: NN.id, x0: x, y0: y, moved: false, touch: true, t0: performance.now() }; e.preventDefault(); return; } }
       if (state.penOnly || live || fingerText) { startPan(e.pointerId, x, y); return; }
     } else if (e.pointerType === "mouse" && e.button === 1) { startPan(e.pointerId, x, y); capture(e.pointerId); return; }
     if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2) return;
@@ -7309,8 +7906,7 @@ function attachInput(stage) {
       if ((e.buttons & 34) || e.button === 2 || e.button === 5) barrel.down = true;
       if (barrel.down) { clearTimeout(barrel.tog); barrel.contact = true; }
     }
-    const penMouse = e.pointerType === "mouse" && performance.now() - lastPen < 4000; // Stift mit gedrückter Taste meldet sich als Maus
-    if (penMouse) lastPen = performance.now();
+    const penMouse = !Native && e.pointerType === "mouse" && performance.now() - lastPen < 500; // Stift mit gedrückter Taste meldet sich als Maus – nur direkt nach Stift-Ereignissen (schwebender Stift meldet sich laufend), eine echte Maus radiert nicht
     const erasing = penMouse || state.tool === "eraser" || (e.buttons & 32) || (e.buttons & 2) || e.button === 2 || e.button === 5 || (e.pointerType === "pen" && barrel.down);
     if (erasing) { live = { kind: "erase", id: e.pointerId, pg: h.pg, before: h.pg.items.slice(), touch, bb: e.pointerType === "pen" && state.tool !== "eraser" ? (e.buttons & 34) : 0, byBarrel: !!Native && e.pointerType === "pen" && barrel.down && state.tool !== "eraser" }; eraseAt(live, h.x, h.y); eraseCursor(h.pg, h.x, h.y); return; }
     let mmw = null; // Stift schreibt in einen Mindmap-Knoten
@@ -7318,6 +7914,7 @@ function attachInput(stage) {
       const N = mmNodeAt(h.pg, h.x, h.y, 4 / E.z);
       if (MMS.link) { if (N) mmFinishLink(h.pg, N.id); else mmSelect(null, null); return; }
       if (state.tool === "text" && N) { mmEditText(h.pg, N.id); return; }
+      if (!N && e.pointerType !== "pen" && state.tool === "text") { const lk = mmLinkAt(h.pg, h.x, h.y); if (lk) { mmLinkEdit(h.pg, lk); return; } }
       if (e.pointerType === "pen" && state.tool === "pen") {
         let id = N ? N.id : null;
         if (!id) { const c = MMS.freeze && MMS.freeze.pg === h.pg ? MMS.freeze.id : MMS.sel && MMS.sel.pg === h.pg ? MMS.sel.id : null, r = c && mmRect(h.pg, c);
@@ -7367,7 +7964,7 @@ function attachInput(stage) {
       else if (pressing && (!live || live.hoverErase)) {
         const [x, y] = pos(e), h = E.hit(x, y);
         if (!live && h) { live = { kind: "erase", id: e.pointerId, pg: h.pg, before: h.pg.items.slice(), touch: false, bb: 0, hoverErase: true }; barrel.down = true; barrel.contact = true; clearTimeout(barrel.tog); penBusyUntil = Infinity; }
-        if (live) { const [px, py] = E.toPage(live.pg, x, y); eraseAt(live, px, py); eraseCursor(live.pg, px, py); return; }
+        if (live) { const [px, py] = eraseMove(x, y); eraseCursor(live.pg, px, py); return; }
       }
       if (state.penOnly && touches.size && GS && performance.now() - GS.t < 700) palmCancel(true); // Hand lag zuerst auf, Stift kommt nach
       const pressed = Native ? barrel.down : !!(e.buttons & 35); // Seitentaste: je nach Gerät als 1, 2 oder 32 gemeldet – ohne Kontakt ist jede davon die Taste
@@ -7445,7 +8042,7 @@ function attachInput(stage) {
     if (live.kind === "erase" && live.bb && !(e.buttons & 34)) { const L = live; live = null; finishEraseFor(L); return; } // Taste losgelassen: Radieren endet
     if (live.kind === "mmdrag") { const [x, y] = pos(e); mmDragMove(live, x, y); return; }
     if (live.mm && !live.mmMoved) { const [x, y] = pos(e); if (Math.hypot(x - live.x0, y - live.y0) > 5) { live.mmMoved = true; clearTimeout(live.mmHold); } }
-    if (live.kind === "erase") { let px = 0, py = 0; for (const ev of list) { const [x, y] = pos(ev); [px, py] = E.toPage(pg, x, y); eraseAt(live, px, py); } eraseCursor(pg, px, py); return; }
+    if (live.kind === "erase") { let px = 0, py = 0; for (const ev of list) { const [x, y] = pos(ev); [px, py] = eraseMove(x, y); } eraseCursor(live.pg, px, py); return; }
     if (live.kind === "ruler") {
       const [x, y] = pos(e), R = E.ruler, r0 = live.r0;
       if (live.mode === "move") { R.cx = r0.cx + (x - live.x0) / E.z; R.cy = r0.cy + (y - live.y0) / E.z; }
@@ -7647,8 +8244,10 @@ function attachInput(stage) {
     if (isMM(L.pg) && st.t === 0 && !L.shape && e.type === "pointerup") {
       let ext = 0; for (let i = 0; i < st.p.length; i += 3) ext = Math.max(ext, Math.hypot(st.p[i] - st.p[0], st.p[i + 1] - st.p[1]));
       const tap = ext * E.z < 8;
-      if (L.mm) { if (tap && !L.mm.wasSel) mmSelect(L.pg, L.mm.id); else mmWrite(L.pg, L.mm.id, st); E.requestDraw(); return; }
+      if (L.mm) { if (tap && !L.mm.wasSel) mmSelect(L.pg, L.mm.id); else if (tap || !mmGesture(L.pg, st, L.mm.id)) mmWrite(L.pg, L.mm.id, st); E.requestDraw(); return; }
+      if (tap && !MMS.link) { const lk = mmLinkAt(L.pg, st.p[0], st.p[1]); if (lk) { E.requestDraw(); mmLinkEdit(L.pg, lk); return; } } // Querpfeil antippen
       if (tap && (MMS.sel || MMS.link)) { mmSelect(null, null); E.requestDraw(); return; } // Tipp neben die Knoten: Auswahl aufheben
+      if (!tap && !MMS.link && mmGesture(L.pg, st, null)) { E.requestDraw(); return; } // gezeichneter Kreis → Knoten
     }
     if (L.mm) { E.requestDraw(); return; }
     if (st.t === 0 && !L.shape && e.type === "pointerup") {
@@ -7667,6 +8266,7 @@ function attachInput(stage) {
     if (L.snapped) {}
     else if (L.shape) { const sh = recognizeShape(st.p); if (sh) st.p = sh; }
     else if (st.t === 0 && state.penStraight) { const ln = straightLine(st.p); if (ln) st.p = ln; }
+    bboxCache.delete(st); // Rahmen wurde evtl. schon mitten im Strich berechnet (Neuzeichnen während des Schreibens)
     L.pg.items.push(st); Rec.mark(L.pg, st);
     pushOp({ page: L.pg.id, removed: [], added: [st] });
     markDirty(L.pg);
@@ -7740,14 +8340,25 @@ function splitStroke(it, x, y, R) {
   if (!cut) return null;
   return runs.filter((r) => r.length >= 2).map((r) => ({ ...it, p: r.flat() }));
 }
+// Zwischen zwei Stiftpunkten lückenlos radieren: bei schnellen Bewegungen liegen die Punkte weiter auseinander als der Radierer breit ist
 function eraseAt(L, x, y) {
-  const pg = L.pg, R = eraserRadius(), area = state.eraserMode === "area", hlOnly = state.eraserHlOnly;
+  const R = eraserRadius(), lx = L.lx, ly = L.ly; L.lx = x; L.ly = y;
+  if (lx !== undefined) { const d = Math.hypot(x - lx, y - ly), st = Math.max(1, R * 0.7); if (d > st && d < 2000) { const k = Math.ceil(d / st); for (let m = 1; m < k; m++) eraseAtPt(L, lx + (x - lx) * m / k, ly + (y - ly) * m / k, R); } }
+  eraseAtPt(L, x, y, R);
+}
+function eraseAtPt(L, x, y, R) {
+  const pg = L.pg, area = state.eraserMode === "area", hlOnly = state.eraserHlOnly;
   let hit = false;
   if (isMM(pg) && !hlOnly && mmEraseAt(L, x, y, R)) E.requestDraw();
   for (let i = pg.items.length - 1; i >= 0; i--) {
     const it = pg.items[i], b = bbox(it);
     if (hlOnly && it.t !== 1) continue;
     if (x < b[0] - R || x > b[2] + R || y < b[1] - R || y > b[3] + R) continue;
+    if (it.t === 3) { // Messung/Fläche: nur an den Linien bzw. am Etikett in der Mitte, nicht im ganzen umschließenden Rechteck
+      const p = it.p, m = p.length / 2, tol = R + 6; let near = false, cx = 0, cy = 0;
+      for (let j = 0; j < m; j++) { cx += p[j * 2] / m; cy += p[j * 2 + 1] / m; const k = (j + 1) % m; if ((k || m > 2) && segDist(x, y, p[j * 2], p[j * 2 + 1], p[k * 2], p[k * 2 + 1]) < tol) near = true; }
+      if (!near && Math.hypot(x - cx, y - cy) > tol + 14) continue;
+    }
     if (it.t >= 2) { pg.items.splice(i, 1); hit = true; eraseDirty(L, b); continue; }
     if (area) { const parts = splitStroke(it, x, y, R); if (parts) { pg.items.splice(i, 1, ...parts); hit = true; eraseDirty(L, b); } continue; }
     const p = it.p, rr = R + (it.t === 1 ? it.w / 2 : it.w * 0.6);
@@ -7764,6 +8375,7 @@ function eraseFlush(L) {
   if (L.draf) { cancelAnimationFrame(L.draf); L.draf = 0; }
   const r = L.dirty; L.dirty = null; if (!r) return;
   if (!E.stage || E.raf || E.snap || !state.note || !state.note.pages.includes(L.pg)) { E.requestDraw(); return; } // ein volles Neuzeichnen steht ohnehin an
+  if (E.ruler || E.sel || E.msel || E.area || MMS.sel || Play.au || state.note.fresh?.size) { E.requestDraw(); return; } // Einblendungen (Lineal, Auswahl …) würde der Teilbereich übermalen
   paintRegion(L.pg, r);
 }
 function paintRegion(pg, r) {
@@ -7824,13 +8436,16 @@ window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   else if ((e.ctrlKey || e.metaKey) && k === "y") { e.preventDefault(); redo(); }
+  else if (e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === "SELECT" || document.querySelector(".scrim")) return; // Strg+S usw. und Dialoge: kein Werkzeugwechsel
   else if (k === "p") setTool("pen"); else if (k === "m") setTool("hl"); else if (k === "f") setTool("shape"); else if (k === "s") setTool("select"); else if (k === "delete" || k === "backspace") deleteSelection(); else if (k === "escape") clearSel(); else if (k === "e") setTool("eraser"); else if (k === "t") setTool("text");
 });
 window.addEventListener("beforeunload", (e) => {
-  const n = state.note; if (n && (n.ver !== n.savedVer || n.status === "busy")) { e.preventDefault(); e.returnValue = ""; }
+  const n = state.note; if (Rec.mr || (n && (n.ver !== n.savedVer || n.status === "busy"))) { e.preventDefault(); e.returnValue = ""; } // laufende Aufnahme liegt noch nicht auf dem Gerät
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden" && state.note) { commitText(); clearTimeout(state.note.saveTimer); saveNote(state.note); }
+  if (Rec.mr) { if (document.visibilityState === "hidden") { try { Rec.mr.requestData(); } catch {} } // laufende Aufnahme sofort sichern
+    else if (!Rec.paused && !Rec.wake) navigator.wakeLock?.request("screen").then((w) => { Rec.wake = w; w.addEventListener?.("release", () => { if (Rec.wake === w) Rec.wake = null; }); }).catch(() => {}); } // Bildschirmsperre nach App-Wechsel erneut verhindern
 });
 
 /* ================= Render ================= */

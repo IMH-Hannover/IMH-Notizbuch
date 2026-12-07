@@ -393,7 +393,83 @@ function sitzung(ctx) {
     return { angelegt, ...(fehler.length ? { fehler } : {}), ...(seite ? { plaketten_auf_seite: seite, link: link(e.id, seite) } : {}) };
   }
 
-  return { auflisten, suchen, lesen, anlegen, mindmapAnlegen, notizErgaenzen, mindmapAusZusammenfassung, aufgabenAusNotiz };
+  /* ---------- PDF: Notiz an IMH Chat, PDF in das Notizbuch ---------- */
+  // Auftrag für die App („_auftrag_*.json“ im Ordner „IMH Notizbuch“): ein Gerät mit offener App führt ihn nach dem nächsten Sync aus
+  async function auftrag(job) {
+    const nb = (await notizbuecher()).find((n) => !n.sp);
+    if (!nb) throw new Fehler("Kein persönliches IMH Notizbuch in Google Drive gefunden. Bitte die App einmal öffnen: " + APP);
+    const name = `_auftrag_claude_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.json`;
+    const f = await D.create({ name, parents: [nb.id], mimeType: "application/json", appProperties: { st: "offen" } }, JSON.stringify({ v: 1, von: "Claude-Connector", ...job }), "application/json");
+    return { auftrag: f.id };
+  }
+  async function chatZiel(a) {
+    if (!a.chat && !a.person) throw new Fehler("Bitte chat (Name des Chats) oder person (Name oder E-Mail) angeben.");
+    const d = await chat("chats", {}), chats = d.chats || [], leute = (d.personen || []).filter((p) => !p.ich && !p.inaktiv);
+    const wahl = (liste, q, felder) => { const n = F.norm(q); let t = liste.filter((x) => felder.some((k) => F.norm(x[k]) === n)); if (!t.length) t = liste.filter((x) => felder.some((k) => F.norm(x[k]).includes(n))); return t; };
+    if (a.chat) {
+      const t = wahl(chats, a.chat, ["name"]);
+      if (t.length === 1) return { ziel: { chat: t[0].id }, name: t[0].name };
+      if (!t.length) { const p = wahl(leute, a.chat, ["name", "email"]); if (p.length === 1) return { ziel: { person: p[0].email }, name: p[0].name }; }
+      throw new Fehler(t.length ? `Mehrere Chats passen zu „${a.chat}“: ${t.slice(0, 10).map((c) => c.name).join(", ")}` : `Chat „${a.chat}“ nicht gefunden. Vorhanden u. a.: ${chats.slice(0, 25).map((c) => c.name).join(", ")}`);
+    }
+    const p = wahl(leute, a.person, ["name", "email"]);
+    if (p.length === 1) return { ziel: { person: p[0].email }, name: p[0].name };
+    throw new Fehler(p.length ? `Mehrere Personen passen zu „${a.person}“: ${p.slice(0, 10).map((x) => x.name + " <" + x.email + ">").join(", ")}` : `Person „${a.person}“ nicht in IMH Chat gefunden.`);
+  }
+  // Die App legt von jeder Notiz eine PDF-Kopie in Drive ab (persönlich: „IMH Notizbuch/PDF“, geteilt: „Kundenakte PDF“), appProperty imhNote=<id>
+  async function notizSenden(a) {
+    const e = await finde(a.notiz), rec = await ladeRec(e), ziel = await chatZiel(a);
+    const kopien = (await D.list(`appProperties has { key='imhNote' and value='${D.esc(e.id)}' } and mimeType='application/pdf' and trashed=false`, "id,name,size,modifiedTime,appProperties"))
+      .sort((x, y) => Date.parse(y.modifiedTime) - Date.parse(x.modifiedTime));
+    const k = kopien[0], ap = k?.appProperties || {};
+    const aktuell = !!k && (ap.u === String(rec.updated) || (ap.h && ap.h === F.hashStr(JSON.stringify([rec.title, rec.pages]))) || Date.parse(k.modifiedTime) >= (rec.updated || 0));
+    const groesse = k ? +k.size || 0 : 0;
+    if (k && (aktuell || a.sofort) && groesse <= 20 * 1048576) {
+      const buf = Buffer.from(await (await D.download(k.id)).arrayBuffer());
+      const name = (rec.title || "Notiz").replace(/[\\/:*?"<>|#]/g, "-").slice(0, 100) + ".pdf";
+      const r = await chat("senden", { ...ziel.ziel, name, base64: buf.toString("base64"), text: a.text || "" });
+      return { gesendet: true, an: r.chat || ziel.name, datei: name, groesse_mb: +(buf.length / 1048576).toFixed(1), stand: zeit(Date.parse(k.modifiedTime)), ...(aktuell ? {} : { hinweis: "Gesendet wurde die letzte PDF-Kopie; die Notiz wurde danach noch geändert." }), ...(r.chatId ? { link: CHAT + "/#" + r.chatId } : {}) };
+    }
+    if (k && groesse > 20 * 1048576) throw new Fehler(`Das PDF ist ${(groesse / 1048576).toFixed(0)} MB groß; IMH Chat nimmt höchstens 20 MB. Bitte nur einzelne Seiten aus der App teilen.`);
+    const j = await auftrag({ titel: "Senden über Claude", min: 4, pdfSenden: [{ notiz: e.id, titel: rec.title, ...ziel.ziel, text: a.text || "" }] });
+    return { gesendet: false, geplant: true, an: ziel.name, ...j,
+      hinweis: (k ? "Die PDF-Kopie in Drive ist älter als die letzte Änderung." : "Für diese Notiz liegt noch keine PDF-Kopie in Drive.") + " Die App erstellt das aktuelle PDF und sendet es, sobald sie auf einem Gerät geöffnet ist (meist innerhalb von Sekunden, wenn sie gerade offen ist)." + (k ? " Mit sofort: true geht stattdessen sofort die ältere Kopie raus." : "") };
+  }
+  const driveId = (x) => { const t = String(x || "").trim(), m = /\/d\/([\w-]{15,})/.exec(t) || /[?&]id=([\w-]{15,})/.exec(t); return m ? m[1] : /^[\w-]+$/.test(t) ? t : ""; };
+  async function pdfImportieren(a) {
+    const nb = (await notizbuecher()).find((n) => !n.sp);
+    if (!nb) throw new Fehler("Kein persönliches IMH Notizbuch in Google Drive gefunden. Bitte die App einmal öffnen: " + APP);
+    let datei, name;
+    if (a.drive) {
+      const id = driveId(a.drive); if (!id) throw new Fehler("drive muss ein Google-Drive-Link oder eine Datei-ID sein.");
+      let m; try { m = await D.meta(id, "id,name,mimeType,size,trashed"); } catch { throw new Fehler("Die Datei ist in Google Drive nicht erreichbar (Link prüfen oder Zugriff fehlt)."); }
+      if (m.trashed) throw new Fehler("Die Datei liegt im Drive-Papierkorb.");
+      if (m.mimeType !== "application/pdf" && !/^image\//.test(m.mimeType)) throw new Fehler(`„${m.name}“ ist kein PDF und kein Bild (${m.mimeType}).`);
+      datei = m.id; name = m.name;
+    } else if (a.base64) {
+      const buf = Buffer.from(String(a.base64).replace(/^data:[^,]*,/, ""), "base64");
+      if (buf.length < 8) throw new Fehler("base64 ist leer oder ungültig.");
+      if (buf.length > 40 * 1048576) throw new Fehler("Die Datei ist größer als 40 MB.");
+      const pdf = buf.slice(0, 5).toString() === "%PDF-"; name = String(a.name || (a.titel || "Import") + (pdf ? ".pdf" : ".jpg")).slice(0, 150);
+      const typ = pdf ? "application/pdf" : /\.png$/i.test(name) ? "image/png" : "image/jpeg";
+      const ein = await D.ordner("Eingang", nb.id);
+      datei = (await D.create({ name, parents: [ein], mimeType: typ, description: "Über Claude in das Notizbuch übernommen" }, buf, typ)).id;
+    } else throw new Fehler("Bitte drive (Link/ID einer Datei in Google Drive) oder base64 mit name angeben. Mail-Anhänge und Chat-Dateien vorher in Drive speichern und den Link übergeben.");
+    let pfad = [];
+    if (a.ordner) {
+      const { data } = await bibliothek(nb), t = ordnerFinden(data, a.ordner);
+      if (t.length === 1) pfad = t[0].pfad.split(" / ");
+      else if (t.length > 1) throw new Fehler(`Ordner „${a.ordner}“ ist nicht eindeutig: ${t.map((f) => f.pfad).join(" | ")}`);
+      else if (a.ordner_anlegen) pfad = String(a.ordner).split("/").map((x) => x.trim()).filter(Boolean);
+      else throw new Fehler(`Ordner „${a.ordner}“ gibt es im persönlichen Notizbuch nicht. Mit ordner_anlegen: true wird er angelegt.`);
+    }
+    const titel = String(a.titel || name.replace(/\.[a-z0-9]{2,4}$/i, "")).slice(0, 200);
+    const j = await auftrag({ titel: "Import über Claude", importe: [{ datei, titel, pfad, name, ts: Date.now() }] });
+    return { geplant: true, titel, ordner: pfad.join(" / ") || "(oberste Ebene)", datei_in_drive: "https://drive.google.com/file/d/" + datei, ...j,
+      hinweis: "Die App wandelt die Datei beim nächsten Sync auf einem Gerät mit geöffneter App in eine Notiz mit beschreibbaren Seiten um (bei offener App meist in Sekunden). Danach mit notizen_suchen finden." };
+  }
+
+  return { auflisten, suchen, lesen, anlegen, mindmapAnlegen, notizErgaenzen, mindmapAusZusammenfassung, aufgabenAusNotiz, notizSenden, pdfImportieren };
 }
 
 module.exports = { sitzung, Fehler, parseSeiten, idAus, _cache: cache };

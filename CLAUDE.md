@@ -41,8 +41,11 @@ Syntaxprüfung: größtes `<script>` aus index.html extrahieren und `node --chec
 ## Mindmap
 - Seitentyp `tpl:"mindmap"` (Vorlage „Mindmap“). Abschnitt „Mindmap (eigener Seitentyp)“, Zustand in `MMS` (`MM` ist mm pro Einheit!).
 - Knoten `t:4` (auf Platte `"N"+JSON`, Handschrift im Knoten unter `k`), Querpfeil `t:5` (`"L"+JSON`). Anordnung wird aus dem Baum berechnet (`mmLayout`), Modus im Wurzelknoten (`l`: r/t/f).
-- Knoten unveränderlich behandeln (`mmUpdate` → `replaceItems`), sonst greifen Rückgängig und Zusammenführen nicht. Test: `tests/run_mindmap.js`.
+- Knoten unveränderlich behandeln (`mmUpdate` → `replaceItems`), sonst greifen Rückgängig und Zusammenführen nicht. Tests: `tests/run_mindmap.js` (Tablet/PC), `tests/run_mindmap_handy.js` (Handy, KI nachgebaut).
+- KI über `Vx` (Gemini): `mmIdeas` (Äste erweitern), `mmMake` (Mindmap aus Text/Foto). `mmToText` Handschrift → `tx`. Fokus `MMS.focus` (nur Ast, in `mmLayout`).
+- Rahmen `bd:1` und Fazit-Klammer `sm` am Knoten (`N.bdB`/`N.smB` in `mmLayout`), Gliederung als Word (`mmDocx`) und Google Doc (`mmOutlineHtml` → Drive), Handgesten `mmGesture` (Kreis → Knoten, Linie → Pfeil/Ast).
+- Aufgaben-Übersicht `mmTasksSheet` (mehrere Knoten → IMH Chat), Deal am Knoten `pd:{id,t}` (`mmDealPop`), Pfeil-Beschriftung `tx` am `L`-Item (`mmLinkEdit`, Treffer über `MMS.lp`), Präsentieren `mmShow`. Format in `connector/src/format.js` gespiegelt.
 
 ## Offen
-- Connector: Einrichtung in Google Cloud (`connector/einrichten.sh`) und in claude.ai, danach Test mit echter Notiz.
-- Notiz als PDF aus dem Connector an IMH Chat: nur über die Brücke `/notizbuch` (aktion „senden“) bzw. W.dateiSenden, nichts Paralleles bauen; PDF entsteht bisher nur in der App.
+- Connector läuft (https://notizbuch-connector-500521678983.europe-west3.run.app/mcp, Projektnummer 500521678983, Aufruf ohne Cloud-Run-Rechteprüfung wegen Domain-Richtlinie). In claude.ai bisher nur im Konto buchhaltung@ eingebunden; für alle: Organisationseinstellungen → Connectors.
+- Connector ↔ PDF: `notiz_an_chat_senden` (PDF-Kopie aus Drive über die Brücke `/notizbuch` „senden“, sonst Auftrag `pdfSenden`) und `pdf_importieren` (Auftrag `importe`). Aufträge = `_auftrag_*.json` im Ordner „IMH Notizbuch“, ausgeführt von `Auftrag` in index.html (`JOB_VERSION` 4). Test: `tests/run_auftrag_claude.js`.
