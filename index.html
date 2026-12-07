@@ -1572,9 +1572,9 @@ const state = {
   folders: new Map(), notes: new Map(),
   folder: "__root", view: "lib", note: null, dialog: null, notice: "",
   tool: "pen", penColor: "#1b1f24", penSize: 2.6, penType: 0, penDash: 0, penStraight: false, todoBox: true, photoStamp: true, hlColor: "#ffd400", hlSize: 18, textSize: 1, penOnly: null,
-  barMin: false, textHw: false, measureMode: "d", eraserMode: "stroke", eraserSize: 4, eraserHlOnly: false, selMode: "lasso", selPartial: true, tpl: "grid", paper: "#fffdf9",
+  barMin: false, textHw: false, measureMode: "d", eraserMode: "stroke", eraserSize: 4, eraserHlOnly: false, selMode: "lasso", selPartial: true, tpl: "grid", paper: "#fffdf9", defTpl: null, defPaper: null,
 };
-const PREF_KEYS = ["barMin", "textHw", "measureMode", "penColor", "penSize", "penType", "penDash", "penStraight", "todoBox", "photoStamp", "signName", "signGeo", "hlColor", "hlSize", "textSize", "penOnly", "folder", "eraserMode", "eraserSize", "eraserHlOnly", "selMode", "selPartial", "tpl", "paper"];
+const PREF_KEYS = ["barMin", "textHw", "measureMode", "penColor", "penSize", "penType", "penDash", "penStraight", "todoBox", "photoStamp", "signName", "signGeo", "hlColor", "hlSize", "textSize", "penOnly", "folder", "eraserMode", "eraserSize", "eraserHlOnly", "selMode", "selPartial", "tpl", "paper", "defTpl", "defPaper"];
 let penOnlyAuto = true;
 try {
   const pref = JSON.parse(localStorage.getItem("karo:prefs") || "{}");
@@ -1583,6 +1583,8 @@ try {
   if (!isHex(state.penColor)) state.penColor = PEN[state.penColor] || PEN[0];
   if (!isHex(state.hlColor)) state.hlColor = HL[state.hlColor] || HL[0];
   if (!TPL.hasOwnProperty(state.tpl)) state.tpl = "grid";
+  if (state.defTpl && !TPL.hasOwnProperty(state.defTpl)) state.defTpl = null; // Standardvorlage für neue Notizen (null = zuletzt benutzte)
+  if (state.defPaper && !isHex(state.defPaper)) state.defPaper = null;
   if (pref.penSize == null && pref.penWidth != null) state.penSize = OLD_PEN_W[pref.penWidth] || 2.6;
   if (pref.hlSize == null && pref.hlWidth != null) state.hlSize = OLD_HL_W[pref.hlWidth] || 18;
   penOnlyAuto = pref.penOnly == null;
@@ -3738,7 +3740,7 @@ function openDriveDialog(mode) {
 /* ================= Notiz anlegen / öffnen ================= */
 async function createNote(title, pages) {
   const id = uid(), now = Date.now();
-  pages = pages && pages.length ? pages : [{ id: uid(), h: A4H, bg: null, tpl: state.tpl, paper: state.paper }];
+  pages = pages && pages.length ? pages : [{ id: uid(), h: A4H, bg: null, tpl: state.defTpl || state.tpl, paper: state.defPaper || state.paper }];
   const folder = isFolderId(state.folder) ? state.folder : "";
   state.notice = "";
   openNote(id, { title: title || "Notiz " + fmtDate(now), folder, created: now, updated: now, pages: pages.map((p) => ({ ...p, items: [] })) }, true);
@@ -4085,8 +4087,14 @@ function openToolPanel(kind, anchor) {
     const drawPapers = () => papers.replaceChildren(...PAPERS.map(([c, label]) => el("button", { type: "button", class: c === paper ? "on" : "", style: "background:" + c, title: label, "aria-label": "Papier " + label, onclick: () => { paper = c; drawPapers(); drawTpls(); } })));
     drawPapers();
     const apply = (all) => { applyPageStyle(tpl, paper, all); menu.remove(); };
+    const tplName = (k) => (TEMPLATES.find(([x]) => x === k) || [, k])[1];
+    const defHint = el("div", { class: "phint" });
+    const drawDef = () => defHint.replaceChildren(state.defTpl ? "Neue Notizen starten immer mit: " + tplName(state.defTpl) + " " : "Neue Notizen starten mit der zuletzt gewählten Vorlage. ",
+      ...(state.defTpl ? [el("a", { href: "#", text: "zurücksetzen", onclick: (e) => { e.preventDefault(); state.defTpl = state.defPaper = null; savePrefs(); drawDef(); } })] : []));
+    drawDef();
     menu.append(pHead("Seitenvorlage", menu), grid, el("div", { class: "psub", text: "Papierfarbe" }), papers,
       el("div", { class: "pbtns" }, el("button", { type: "button", class: "btn", text: "Nur diese Seite", onclick: () => apply(false) }), el("button", { type: "button", class: "btn primary", text: "Alle Seiten", onclick: () => apply(true) })),
+      el("div", { class: "pbtns" }, el("button", { type: "button", class: "btn", text: "Als Standard für neue Notizen", onclick: () => { state.defTpl = tpl; state.defPaper = paper; savePrefs(); drawDef(); toast("Neue Notizen starten ab jetzt mit „" + tplName(tpl) + "“ (auf diesem Gerät)."); } })), defHint,
       el("div", { class: "phint", text: "Neue Seiten übernehmen die Vorlage der aktuellen Seite. Bild- und PDF-Seiten behalten ihren Hintergrund." }));
   }
   openPop(anchor, menu);
