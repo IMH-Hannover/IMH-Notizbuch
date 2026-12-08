@@ -751,6 +751,7 @@ const el = (tag, attrs = {}, ...kids) => {
   return n;
 };
 const Native = window.IMHNative || null;
+const BG = !!(Native && Native.bg && Native.bg()); // unsichtbare Ansicht des Hintergrund-Abgleichs der Android-Hülle (ab Hüllen-Version 10)
 // Handy ohne Stift: dort wird getippt, nicht gezeichnet
 const isPhone = () => Math.min(screen.width, screen.height) < 600 && matchMedia("(pointer: coarse)").matches && !localStorage.getItem("imh:pen"); // Android-Hülle: meldet Stifttaste, filtert den Handballen
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -1645,7 +1646,7 @@ async function initApp() {
   } catch (e) { state.loadErr = "Die lokale Ablage dieses Geräts ist nicht verfügbar (privates Fenster?)."; }
   state.ready = true; render();
   if (Native) nativeIncoming();
-  setTimeout(() => Rec.recover().catch(() => {}), 1200);
+  if (!BG) setTimeout(() => Rec.recover().catch(() => {}), 1200);
   if (!Native && Auth.email) Auth.load().catch(() => {}); // Anmeldefenster von Google vorladen, damit das Erneuern beim ersten Klick sofort geht
   // einmalig: Kennzeichen „Sprachaufnahme“ für vorhandene Notizen nachtragen
   (async () => { let ch = false; for (const m of [...state.notes.values()]) { if (m.au !== undefined) continue; const r = await Store.get("notes", m.id).catch(() => null); if (!r) continue; const nm = metaOf(r); await Store.put("meta", m.id, nm); if (state.notes.has(m.id)) state.notes.set(m.id, nm); if (nm.au) ch = true; } if (ch && state.view === "lib") renderLibSoon(); })().catch(() => {});
@@ -1657,7 +1658,8 @@ async function initApp() {
     await purgeOldTrash(); if (ch && state.view === "lib") renderLibSoon();
   }, 1500);
   Auth.load().catch(() => {});
-  if (Auth.email) { Sync.soon(800); offerCloud(); }
+  if (BG) bgRun();
+  else if (Auth.email) { Sync.soon(800, true); offerCloud(); } // beim Start zuerst die Leerlauf-Prüfung: war seit dem letzten Abgleich nichts Neues, ist die App sofort aktuell
   else if (!localStorage.getItem("imh:welcomed")) showWelcome();
 }
 
@@ -1856,7 +1858,7 @@ function spaceOfFolder(fid) { let c = fid, g = 0; while (c && g++ < 60) { const 
 const SPACE_PROP = "appProperties has { key='imhSpace' and value='1' } and trashed=false";
 const Sync = {
   running: false, again: false, timer: 0, last: Number(localStorage.getItem("imh:lastSync") || 0), err: "", ids: null, spaces: [],
-  idleOk: false, chgTok: null, fullAt: 0, force: false, // Leerlauf: Änderungsliste statt Voll-Abgleich (siehe quiet)
+  idleOk: false, chgTok: null, fullAt: 0, realAt: 0, force: false, // Leerlauf: Änderungsliste statt Voll-Abgleich (siehe quiet)
   soon(ms = 4000, quiet = false) { if (!quiet) this.force = true; clearTimeout(this.timer); this.timer = setTimeout(() => { const q = !this.force; this.force = false; this.run(q); }, ms); this.refreshUi(); },
   pending() { let n = 0; for (const m of state.notes.values()) if (m.dirty) n++; for (const f of state.folders.values()) if (f.dirty) n++; return n; },
   label() {
@@ -1874,7 +1876,7 @@ const Sync = {
   },
   async resetForAccount() {
     this.ids = null; this.spaces = []; localStorage.removeItem("imh:lastSync"); this.last = 0; this.idleOk = false; this.chgTok = null;
-    for (const k of ["ids", "lib", "spaces"]) await Store.del("kv", k).catch(() => {});
+    for (const k of ["ids", "lib", "spaces", "syncst"]) await Store.del("kv", k).catch(() => {});
     for (const f of await Store.all("folders")) { if (f.isSpace) { await Store.del("folders", f.id); state.folders.delete(f.id); continue; } if (spaceOfFolder(f.id)) continue; f.dirty = true; await Store.put("folders", f.id, f); }
     for (const m of await Store.all("meta")) {
       const r = await Store.get("notes", m.id); if (!r) continue;
@@ -1935,6 +1937,7 @@ const Sync = {
   // Leerlauf-Prüfung: Eine einzige Abfrage der Drive-Änderungsliste statt des Voll-Abgleichs. Nur wenn der letzte volle Lauf sauber endete,
   // lokal nichts wartet und in Drive nichts passiert ist, was Notizen, Ordnerliste, Notizbücher oder Aufträge betrifft. Sonst false → voller Lauf.
   async quiet() {
+    if (!this.fullAt && !this.idleOk) await this.restore(); // frisch gestartet: Stand des letzten sauberen Abgleichs laden (siehe saveState)
     if (!this.idleOk || !this.chgTok || !this.ids || Date.now() - this.fullAt > 10 * 60000 || this.pending()) return false;
     if (Date.now() - (+localStorage.getItem("imh:devcheck") || 0) >= 30 * 60000) return false; // Geräte-Prüfung (Fern-Sperre) bleibt im 30-Minuten-Takt
     if (state.note && state.note.ver !== state.note.savedVer) return false;
@@ -1945,11 +1948,25 @@ const Sync = {
       for (let g = 0; tok && g < 20; g++) {
         const r = await Drive.json(`${DRIVE}/changes?pageToken=${encodeURIComponent(tok)}&pageSize=1000&includeRemoved=true&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,version,parents,trashed,appProperties))`);
         for (const c of r.changes || []) if (this.relevant(c, watch, known)) return false;
-        if (r.newStartPageToken) { this.chgTok = r.newStartPageToken; return true; }
+        if (r.newStartPageToken) { this.chgTok = r.newStartPageToken; this.saveState(); return true; }
         tok = r.nextPageToken;
       }
     } catch {}
     return false;
+  },
+  // Stand des letzten sauberen Abgleichs bleibt auf dem Gerät: Nach einem Neustart genügt dann die Änderungsliste, solange er höchstens 60 Minuten alt ist.
+  async saveState() {
+    if (!this.idleOk || !this.chgTok || !Auth.email) return;
+    await kvPut("syncst", { email: Auth.email, tok: this.chgTok, at: this.realAt, mine: [...Drive.mine].slice(-300) }).catch(() => {});
+  },
+  async restore() {
+    try {
+      const st = await kvGet("syncst"), ids = await kvGet("ids");
+      if (!st || !st.tok || st.email !== Auth.email || !ids || ids.email !== Auth.email || Date.now() - st.at > 60 * 60000) return;
+      this.ids = ids; if (!this.spaces.length) this.spaces = (await kvGet("spaces")) || [];
+      for (const [k, v] of st.mine || []) Drive.mine.set(k, v);
+      this.chgTok = st.tok; this.realAt = st.at; this.fullAt = Date.now(); this.idleOk = true; // der Stand wird gleich über die Änderungsliste bestätigt; sonst setzt der volle Lauf alles neu
+    } catch {}
   },
   relevant(c, watch, known) {
     const f = c.file;
@@ -1977,7 +1994,7 @@ const Sync = {
     try {
       if (state.note && state.note.ver !== state.note.savedVer) await saveNote(state.note);
       const ids = await this.ensureFolders();
-      this.fullAt = Date.now(); this.chgTok = await this.startToken(); // vor dem Abgleich holen: Änderungen währenddessen fängt die nächste Prüfung ab
+      this.fullAt = this.realAt = Date.now(); this.chgTok = await this.startToken(); // vor dem Abgleich holen: Änderungen währenddessen fängt die nächste Prüfung ab
       const spaces = await this.discoverSpaces();
       for (const [sp, sids] of [["", ids], ...spaces.map((s) => [s.id, s.ids])]) {
         try {
@@ -1990,7 +2007,7 @@ const Sync = {
           await this.searchIndex(sids, sp).catch((e) => { if (e && (e.code === "auth" || e.code === "offline")) throw e; });
         } catch (e) { if (sp === "" || e.code === "auth" || e.code === "offline") throw e; if (e.code === "http404") { await Store.del("kv", "spaces").catch(() => {}); } }
       }
-      this.idleOk = !this.again && !this.waitOpen;
+      this.idleOk = !this.again && !this.waitOpen; await this.saveState();
       this.last = Date.now(); localStorage.setItem("imh:lastSync", String(this.last));
       try { await Devices.check(ids); } catch {}
       setTimeout(() => Auftrag.check().catch(() => {}), 500);
@@ -3792,6 +3809,21 @@ function openDriveDialog(mode) {
     el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() })));
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
   document.body.append(scrim); load(); setTimeout(() => q.focus(), 60);
+}
+
+/* ================= Hintergrund-Abgleich (Android-Hülle) ================= */
+// Die Hülle startet alle ~30 Minuten eine unsichtbare Ansicht der App (Native.bg()), solange die App nicht geöffnet ist.
+// Sie gleicht einmal vollständig ab, führt wartende Aufträge aus und meldet sich mit Native.bgDone() zurück. Beim nächsten Öffnen ist alles aktuell.
+async function bgRun() {
+  const t0 = Date.now(), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    if (Auth.email) {
+      await Sync.run();
+      await wait(1500); // Aufträge starten 0,5 s nach dem Abgleich
+      while ((Auftrag.busy || runFolderImport.busy) && Date.now() - t0 < 240000) await wait(1000);
+    }
+  } catch {}
+  try { Native.bgDone(); } catch {}
 }
 
 /* ================= Notiz anlegen / öffnen ================= */
@@ -8541,7 +8573,7 @@ function render() {
 render();
 initApp();
 // App-Updates: neue Version wird im Hintergrund geladen, ein Tipp aktiviert sie
-if ("serviceWorker" in navigator) {
+if (!BG && "serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js").then((reg) => {
     const offer = (w) => {
       if (!w || $(".updbar")) return;

@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
     private static final String APP_URL = "https://imh-hannover.github.io/IMH-Notizbuch/";
     private static final String APP_HOST = "imh-hannover.github.io";
     private static final int REQ_FILE = 1, REQ_GEO = 2, REQ_MIC = 3, REQ_ACCOUNT = 4;
+    static volatile boolean visible; static volatile long stoppedAt; // fuer den Hintergrund-Abgleich (BgSyncService)
     private volatile String lastToken = "";
     private int lastKb = -1;
     private final java.util.ArrayList<File> incoming = new java.util.ArrayList<>();
@@ -147,7 +148,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String lastTouch() { return web.lastTouch; }
         /** Hoehe der Bildschirmtastatur in CSS-Pixeln (ab Android 11; sonst verkleinert das System die Ansicht selbst). */
         @JavascriptInterface public int keyboard() { return android.os.Build.VERSION.SDK_INT >= 30 ? Math.round(Math.max(0, lastKb) / getResources().getDisplayMetrics().density) : 0; }
-        @JavascriptInterface public int version() { return 9; }
+        @JavascriptInterface public int version() { return 10; }
 
         // ---- Dateien, die aus einer anderen App an das Notizbuch geteilt wurden (z. B. PDFs aus Samsung Notes) ----
         @JavascriptInterface public String sharedInfo() {
@@ -209,7 +210,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void signIn(String clientId, String scope, String hint, String prompt) { runOnUiThread(() -> chooseAccount(scope, hint, prompt)); }
         @JavascriptInterface public void signIn(String clientId, String scope, String hint, String prompt, String hd) { runOnUiThread(() -> chooseAccount(scope, hint, prompt)); }
         @JavascriptInterface public void refresh() { runOnUiThread(() -> fetchToken(false)); }
-        @JavascriptInterface public void signOut() { runOnUiThread(() -> { invalidate(); prefs().edit().remove("account").remove("refresh").apply(); }); }
+        @JavascriptInterface public void signOut() { runOnUiThread(() -> { invalidate(); prefs().edit().remove("account").remove("refresh").apply(); BgSyncService.cancel(MainActivity.this); }); }
 
         // ---- Datei aus der Web-App teilen (z. B. PDF): in Stuecken uebergeben, dann Teilen-Dialog ----
         @JavascriptInterface public synchronized boolean fileBegin(String name, String mime) {
@@ -479,6 +480,7 @@ public class MainActivity extends Activity {
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(APP_URL);
         handleAuthIntent(getIntent());
         handleShareIntent(getIntent());
+        if (!prefs().getString("account", "").isEmpty()) BgSyncService.schedule(this); // Abgleich im Hintergrund alle ~30 Minuten
     }
 
     @Override
@@ -491,6 +493,7 @@ public class MainActivity extends Activity {
             String name = result == RESULT_OK && data != null ? data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME) : null;
             if (name == null) { authError("popup_closed"); return; }
             prefs().edit().putString("account", name).apply();
+            BgSyncService.schedule(this);
             fetchToken(true);
             return;
         }
@@ -521,6 +524,8 @@ public class MainActivity extends Activity {
             v -> { if (!"1".equals(v)) moveTaskToBack(true); });
     }
 
+    @Override protected void onStart() { super.onStart(); visible = true; BgSyncService.abort(); } // der Hintergrund-Abgleich weicht sofort
+    @Override protected void onStop() { super.onStop(); visible = false; stoppedAt = System.currentTimeMillis(); }
     @Override protected void onPause() { super.onPause(); web.onPause(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); }
 }
