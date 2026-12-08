@@ -1,6 +1,6 @@
 // Minimaler Google-Drive-Nachbau für Tests
-let seq = 1; const files = new Map();
-function mk(meta, content) { const id = 'f' + (seq++); const f = { id, name: meta.name, mimeType: meta.mimeType || 'application/octet-stream', parents: meta.parents || [], appProperties: meta.appProperties || {}, description: meta.description, version: 1, trashed: false, content: content || Buffer.alloc(0), modifiedTime: new Date().toISOString() }; files.set(id, f); return f; }
+let seq = 1; const files = new Map(); const log = []; const calls = { changes: 0 }; // log: Änderungsliste (Datei-IDs in Reihenfolge)
+function mk(meta, content) { const id = 'f' + (seq++); const f = { id, name: meta.name, mimeType: meta.mimeType || 'application/octet-stream', parents: meta.parents || [], appProperties: meta.appProperties || {}, description: meta.description, version: 1, trashed: false, content: content || Buffer.alloc(0), modifiedTime: new Date().toISOString() }; files.set(id, f); log.push(id); return f; }
 function match(f, q) {
   if (/trashed=false/.test(q) && f.trashed) return false;
   let m;
@@ -23,6 +23,8 @@ function parseMultipart(buf, ctype) {
 async function handle(route) {
   const req = route.request(), url = new URL(req.url()), method = req.method();
   const json = (o, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(o) });
+  if (url.pathname === '/drive/v3/changes/startPageToken') return json({ startPageToken: String(log.length) });
+  if (url.pathname === '/drive/v3/changes') { calls.changes++; const t = +url.searchParams.get('pageToken'); return json({ newStartPageToken: String(log.length), changes: [...new Set(log.slice(t))].map((id) => ({ fileId: id, file: pub(files.get(id)) })) }); }
   if (url.pathname === '/drive/v3/about') return json({ user: who(req) });
   if (url.pathname === '/drive/v3/files' && method === 'GET') { const q = url.searchParams.get('q'); return json({ files: [...files.values()].filter((f) => match(f, q)).map(pub) }); }
   if (url.pathname === '/drive/v3/files' && method === 'POST') { const meta = JSON.parse(req.postData()); return json(pub(mk(meta))); }
@@ -32,15 +34,15 @@ async function handle(route) {
     const f = files.get(m[1]); if (!f) return json({ error: 'nf' }, 404);
     if (method === 'GET' && url.searchParams.get('alt') === 'media') return route.fulfill({ status: 200, body: f.content, contentType: f.mimeType });
     if (method === 'GET') return json(pub(f));
-    if (method === 'PATCH') { const meta = JSON.parse(req.postData()); Object.assign(f, meta); f.version++; return json(pub(f)); }
+    if (method === 'PATCH') { const meta = JSON.parse(req.postData()); Object.assign(f, meta); f.version++; log.push(f.id); return json(pub(f)); }
   }
   if (url.pathname === '/upload/drive/v3/files' && method === 'POST') { const { meta, data } = parseMultipart(req.postDataBuffer(), req.headers()['content-type']); const nf = mk(meta, data); nf.lmu = who(req); return json(pub(nf)); }
   if ((m = /^\/upload\/drive\/v3\/files\/([^/]+)$/.exec(url.pathname)) && method === 'PATCH') {
     const f = files.get(m[1]); if (!f) return json({ error: 'nf' }, 404);
-    const { meta, data } = parseMultipart(req.postDataBuffer(), req.headers()['content-type']); Object.assign(f, meta); f.content = data; f.version++; f.lmu = who(req); f.modifiedTime = new Date().toISOString(); return json(pub(f));
+    const { meta, data } = parseMultipart(req.postDataBuffer(), req.headers()['content-type']); Object.assign(f, meta); f.content = data; f.version++; log.push(f.id); f.lmu = who(req); f.modifiedTime = new Date().toISOString(); return json(pub(f));
   }
   return json({ error: 'unhandled ' + method + ' ' + url.pathname }, 400);
 }
 const GISt = (t) => `window.google={accounts:{oauth2:{initTokenClient:(o)=>({requestAccessToken:()=>setTimeout(()=>o.callback({access_token:'${t}',expires_in:3600}),50)}),revoke:(t,cb)=>cb&&cb()}}};`;
 const GIS = `window.google={accounts:{oauth2:{initTokenClient:(o)=>({requestAccessToken:()=>setTimeout(()=>o.callback({access_token:'tok',expires_in:3600}),50)}),revoke:(t,cb)=>cb&&cb()}}};`;
-module.exports = { mk, files, handle, GIS, GISt, perms };
+module.exports = { mk, files, handle, GIS, GISt, perms, log, calls };

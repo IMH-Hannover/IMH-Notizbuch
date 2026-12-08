@@ -1801,6 +1801,8 @@ document.addEventListener("click", (e) => {
 /* ================= Google Drive ================= */
 const DRIVE = "https://www.googleapis.com/drive/v3", UPLOAD = "https://www.googleapis.com/upload/drive/v3";
 const Drive = {
+  mine: new Map(), // eigene Schreibvorgänge (Datei-ID → Version): die Änderungsliste überspringt sie
+  own(r) { if (r && r.id && r.version != null) this.mine.set(r.id, String(r.version)); return r; },
   async fetch(url, opts = {}) {
     const t = await Auth.token();
     let r;
@@ -1825,13 +1827,13 @@ const Drive = {
   },
   async create(meta, data, type) {
     const m = Drive.multipart(meta, data, type);
-    return Drive.json(`${UPLOAD}/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,version`, { method: "POST", headers: { "Content-Type": m.type }, body: m.body });
+    return Drive.own(await Drive.json(`${UPLOAD}/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,version`, { method: "POST", headers: { "Content-Type": m.type }, body: m.body }));
   },
   async update(id, data, type, meta = {}) {
     const m = Drive.multipart(meta, data, type);
-    return Drive.json(`${UPLOAD}/files/${id}?uploadType=multipart&supportsAllDrives=true&fields=id,name,version`, { method: "PATCH", headers: { "Content-Type": m.type }, body: m.body });
+    return Drive.own(await Drive.json(`${UPLOAD}/files/${id}?uploadType=multipart&supportsAllDrives=true&fields=id,name,version`, { method: "PATCH", headers: { "Content-Type": m.type }, body: m.body }));
   },
-  patchMeta: (id, meta) => Drive.json(`${DRIVE}/files/${id}?supportsAllDrives=true&fields=id,version`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(meta) }),
+  patchMeta: async (id, meta) => Drive.own(await Drive.json(`${DRIVE}/files/${id}?supportsAllDrives=true&fields=id,version`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(meta) })),
   download: (id) => Drive.fetch(`${DRIVE}/files/${id}?alt=media&supportsAllDrives=true`),
   async folder(name, parent) {
     const q = `name='${name.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and '${parent}' in parents and trashed=false`;
@@ -1854,7 +1856,8 @@ function spaceOfFolder(fid) { let c = fid, g = 0; while (c && g++ < 60) { const 
 const SPACE_PROP = "appProperties has { key='imhSpace' and value='1' } and trashed=false";
 const Sync = {
   running: false, again: false, timer: 0, last: Number(localStorage.getItem("imh:lastSync") || 0), err: "", ids: null, spaces: [],
-  soon(ms = 4000) { clearTimeout(this.timer); this.timer = setTimeout(() => this.run(), ms); this.refreshUi(); },
+  idleOk: false, chgTok: null, fullAt: 0, force: false, // Leerlauf: Änderungsliste statt Voll-Abgleich (siehe quiet)
+  soon(ms = 4000, quiet = false) { if (!quiet) this.force = true; clearTimeout(this.timer); this.timer = setTimeout(() => { const q = !this.force; this.force = false; this.run(q); }, ms); this.refreshUi(); },
   pending() { let n = 0; for (const m of state.notes.values()) if (m.dirty) n++; for (const f of state.folders.values()) if (f.dirty) n++; return n; },
   label() {
     if (!Auth.email) return "Nur auf diesem Gerät";
@@ -1870,7 +1873,7 @@ const Sync = {
     if (state.note && state.note.status !== "busy" && state.note.status !== "err") setStatus("ok", this.label());
   },
   async resetForAccount() {
-    this.ids = null; this.spaces = []; localStorage.removeItem("imh:lastSync"); this.last = 0;
+    this.ids = null; this.spaces = []; localStorage.removeItem("imh:lastSync"); this.last = 0; this.idleOk = false; this.chgTok = null;
     for (const k of ["ids", "lib", "spaces"]) await Store.del("kv", k).catch(() => {});
     for (const f of await Store.all("folders")) { if (f.isSpace) { await Store.del("folders", f.id); state.folders.delete(f.id); continue; } if (spaceOfFolder(f.id)) continue; f.dirty = true; await Store.put("folders", f.id, f); }
     for (const m of await Store.all("meta")) {
@@ -1929,13 +1932,52 @@ const Sync = {
     await kvPut("spacesGone", gone);
     return spaces;
   },
-  async run() {
-    if (this.running) { this.again = true; return; }
+  // Leerlauf-Prüfung: Eine einzige Abfrage der Drive-Änderungsliste statt des Voll-Abgleichs. Nur wenn der letzte volle Lauf sauber endete,
+  // lokal nichts wartet und in Drive nichts passiert ist, was Notizen, Ordnerliste, Notizbücher oder Aufträge betrifft. Sonst false → voller Lauf.
+  async quiet() {
+    if (!this.idleOk || !this.chgTok || !this.ids || Date.now() - this.fullAt > 10 * 60000 || this.pending()) return false;
+    if (Date.now() - (+localStorage.getItem("imh:devcheck") || 0) >= 30 * 60000) return false; // Geräte-Prüfung (Fern-Sperre) bleibt im 30-Minuten-Takt
+    if (state.note && state.note.ver !== state.note.savedVer) return false;
+    try {
+      if (state.view === "lib") { const w = await this.pdfWork(this.ids); if (w.todo.length || w.gone.length) return false; }
+      const known = new Map(this.spaces.map((s) => [s.id, s])), watch = new Set([this.ids.root, ...known.keys()]);
+      let tok = this.chgTok;
+      for (let g = 0; tok && g < 20; g++) {
+        const r = await Drive.json(`${DRIVE}/changes?pageToken=${encodeURIComponent(tok)}&pageSize=1000&includeRemoved=true&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,version,parents,trashed,appProperties))`);
+        for (const c of r.changes || []) if (this.relevant(c, watch, known)) return false;
+        if (r.newStartPageToken) { this.chgTok = r.newStartPageToken; return true; }
+        tok = r.nextPageToken;
+      }
+    } catch {}
+    return false;
+  },
+  relevant(c, watch, known) {
+    const f = c.file;
+    if (c.removed || !f) return true; // z. B. Zugriff auf ein geteiltes Notizbuch entzogen
+    if (Drive.mine.get(f.id) === String(f.version)) return false; // eigener Schreibvorgang
+    if (f.name === "_geraete.json" || f.name === "_suche.json") return false; // eigener Takt bzw. nur Suchindex
+    if (known.has(f.id)) { // Ordner eines geteilten Notizbuchs: ändert sich auch bei jeder Notiz darin – nur Eigenschaften/Papierkorb zählen
+      const a = f.appProperties || {}, b = known.get(f.id).props || {};
+      return !!f.trashed || Object.keys({ ...a, ...b }).some((k) => a[k] !== b[k]);
+    }
+    if (f.appProperties?.imhSpace === "1") return true; // neues geteiltes Notizbuch
+    return !f.parents || f.parents.some((p) => watch.has(p)); // Notiz, Ordnerliste oder Auftrag im Notizbuch-Ordner
+  },
+  async startToken() { try { return (await Drive.json(`${DRIVE}/changes/startPageToken?supportsAllDrives=true`)).startPageToken || null; } catch { return null; } },
+  async run(quiet = false) {
+    if (this.running) { if (!quiet) this.again = true; return; }
     if (!Auth.email || navigator.onLine === false) { this.refreshUi(); return; }
-    this.running = true; this.err = ""; this.prevBudget = 6; this.refreshUi();
+    if (quiet) {
+      this.running = true; let ok = false;
+      try { ok = await this.quiet(); } finally { this.running = false; }
+      if (ok && !this.again) { this.last = Date.now(); localStorage.setItem("imh:lastSync", String(this.last)); this.refreshUi(); return; }
+      this.again = false; // der volle Lauf unten deckt es ab
+    }
+    this.running = true; this.err = ""; this.prevBudget = 6; this.idleOk = false; this.refreshUi();
     try {
       if (state.note && state.note.ver !== state.note.savedVer) await saveNote(state.note);
       const ids = await this.ensureFolders();
+      this.fullAt = Date.now(); this.chgTok = await this.startToken(); // vor dem Abgleich holen: Änderungen währenddessen fängt die nächste Prüfung ab
       const spaces = await this.discoverSpaces();
       for (const [sp, sids] of [["", ids], ...spaces.map((s) => [s.id, s.ids])]) {
         try {
@@ -1948,6 +1990,7 @@ const Sync = {
           await this.searchIndex(sids, sp).catch((e) => { if (e && (e.code === "auth" || e.code === "offline")) throw e; });
         } catch (e) { if (sp === "" || e.code === "auth" || e.code === "offline") throw e; if (e.code === "http404") { await Store.del("kv", "spaces").catch(() => {}); } }
       }
+      this.idleOk = !this.again && !this.waitOpen;
       this.last = Date.now(); localStorage.setItem("imh:lastSync", String(this.last));
       try { await Devices.check(ids); } catch {}
       setTimeout(() => Auftrag.check().catch(() => {}), 500);
@@ -2141,13 +2184,17 @@ const Sync = {
   },
   // Jede persönliche Notiz zusätzlich als fertiges PDF in Drive (Ordner „PDF“) – zum Ansehen und zum Verschicken, z. B. durch Claude.
   // Nur wenige je Durchlauf und nur in der Übersicht, damit das Schreiben nicht ruckelt; vorhandene Notizen werden so nach und nach nachgezogen.
-  async pdfs(ids) {
-    if (state.view !== "lib") return;
+  async pdfWork(ids) { // was an PDF-Kopien noch fehlt (nur lokal gerechnet)
     const key = "pdfmap:" + ids.root, map = (await kvGet(key)) || {};
     const metas = (await Store.all("meta")).filter((m) => m && !m.deleted && !m.tr && spaceOfFolder(m.folder || "") === "");
     const alive = new Set(metas.map((m) => m.id));
     const todo = metas.filter((m) => !m.dirty && (!map[m.id] || map[m.id].u !== m.updated)).sort((a, b) => (b.updated || 0) - (a.updated || 0));
     const gone = Object.keys(map).filter((id) => !alive.has(id));
+    return { key, map, todo, gone };
+  },
+  async pdfs(ids) {
+    if (state.view !== "lib") return;
+    const { key, map, todo, gone } = await this.pdfWork(ids);
     if (!todo.length && !gone.length) return;
     const fk = "pdff:" + ids.root; let folder = await kvGet(fk); if (!folder) { folder = await Drive.folder("PDF", ids.root); await kvPut(fk, folder); }
     let have = null;
@@ -2345,8 +2392,10 @@ function applyToOpen(rec, savedLocal) {
   if (rec.chg) { n.fresh = n.fresh || new Set(); for (const p of rec.pages) for (const x of p.items) if (!before.has(x)) n.fresh.add(x); n.freshBy = rec.chg.by; if (n.fresh.size) freshBar(); }
 }
 window.addEventListener("online", () => { if (Native) Auth.needsTap = false; Sync.soon(500); }); // Android: stiller Abruf darf es jederzeit neu versuchen
-setInterval(() => { if (Auth.email && document.visibilityState === "visible") Sync.run(); }, 90000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Auth.email) { if (Native) Auth.needsTap = false; Sync.soon(800); } });
+// Alle 90 s eine Leerlauf-Prüfung (Änderungsliste); ein voller Abgleich nur bei Änderungen, spätestens alle 10 Minuten.
+// Auch bei verdecktem Tab (PC), solange der Zugang gültig ist – Erneuern ginge dort nur per Klick.
+setInterval(() => { if (Auth.email && (document.visibilityState === "visible" || (!Native && Auth.tok && Date.now() < Auth.exp - 120000))) Sync.run(true); }, 90000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Auth.email) { if (Native) Auth.needsTap = false; Sync.soon(800, true); } });
 
 /* ---------- Konto-Anzeige & Begrüßung ---------- */
 function syncBox() {
