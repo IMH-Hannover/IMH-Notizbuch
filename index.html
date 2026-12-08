@@ -3702,7 +3702,7 @@ async function importAny(files, mode) {
   window.addEventListener("drop", (e) => { if (!hasFiles(e)) return; e.preventDefault(); hide(); const files = [...e.dataTransfer.files]; if (files.length && state.ready) importAny(files, state.view === "edit" && state.note ? "edit" : "lib"); });
   // Strg+V: Bild als Seite, Text als Textfeld
   window.addEventListener("paste", (e) => {
-    if (state.view !== "edit" || !state.note || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+    if (state.view !== "edit" || !state.note || /INPUT|TEXTAREA/.test(e.target.tagName) || e.target.isContentEditable || e.target.closest?.(".textedit") || textEd) return; // im Schreibfeld fügt dessen eigener Handler ein
     const files = [...(e.clipboardData?.files || [])];
     if (files.length) { e.preventDefault(); importAny(files, "edit"); return; }
     const t = e.clipboardData?.getData("text/plain"); if (!t || !t.trim()) return;
