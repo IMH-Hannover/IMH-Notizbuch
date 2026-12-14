@@ -1,6 +1,6 @@
 {
-  "name": "IMH Notizbuch",
-  "short_name": "Notizbuch",
+  "name": "IMH Notizen",
+  "short_name": "IMH Notizen",
   "description": "Handschriftliche Notizen mit Stift – offline, synchronisiert mit Google Drive.",
   "lang": "de",
   "start_url": "./",

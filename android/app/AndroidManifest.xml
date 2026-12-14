@@ -11,7 +11,7 @@
         <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
         <package android:name="de.imhhannover.chat" />
     </queries>
-    <application android:label="IMH Notizbuch" android:icon="@mipmap/ic_launcher" android:hardwareAccelerated="true"
+    <application android:label="IMH Notizen" android:icon="@mipmap/ic_launcher" android:hardwareAccelerated="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
@@ -21,7 +21,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- PDFs und Bilder aus anderen Apps annehmen ("Teilen") -->
-            <intent-filter android:label="IMH Notizbuch">
+            <intent-filter android:label="IMH Notizen">
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
