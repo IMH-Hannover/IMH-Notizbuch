@@ -49,3 +49,12 @@ Syntaxprüfung: größtes `<script>` aus index.html extrahieren und `node --chec
 ## Offen
 - Connector läuft (https://notizbuch-connector-500521678983.europe-west3.run.app/mcp, Projektnummer 500521678983, Aufruf ohne Cloud-Run-Rechteprüfung wegen Domain-Richtlinie). In claude.ai bisher nur im Konto buchhaltung@ eingebunden; für alle: Organisationseinstellungen → Connectors.
 - Connector ↔ PDF: `notiz_an_chat_senden` (PDF-Kopie aus Drive über die Brücke `/notizbuch` „senden“, sonst Auftrag `pdfSenden`) und `pdf_importieren` (Auftrag `importe`). Aufträge = `_auftrag_*.json` im Ordner „IMH Notizbuch“, ausgeführt von `Auftrag` in index.html (`JOB_VERSION` 4). Test: `tests/run_auftrag_claude.js`.
+
+## Bereitstellung schnell halten (Vorgabe Jan Niewerth, 15.12.2026)
+
+Gilt für alle IMH-Repositories und alle Bau-Chats.
+
+1. **Nur Geändertes bereitstellen.** Es werden nur die Teile hochgeladen, deren Code (oder Abhängigkeiten/Einstellungen) sich seit der letzten erfolgreichen Bereitstellung geändert hat – z. B. nur die betroffenen Functions/Dienste statt aller. Bei Unsicherheit, was betroffen ist (gemeinsamer Code, Abhängigkeiten, Laufzeit-Einstellungen), wird alles bereitgestellt.
+2. **Nachgelagerte Schritte nur für Neues und Geändertes, parallel.** Freischalten (Aufrufrechte) und Prüfungen nach der Bereitstellung laufen nur für neue und geänderte Teile und gleichzeitig statt nacheinander.
+
+Die Sicherheitsprüfungen selbst entfallen nie (für alles Neue und Geänderte), und die Tests vor der Bereitstellung bleiben.
