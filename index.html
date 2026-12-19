@@ -1987,7 +1987,7 @@ const Sync = {
     if (quiet) {
       this.running = true; let ok = false;
       try { ok = await this.quiet(); } finally { this.running = false; }
-      if (ok && !this.again) { this.last = Date.now(); localStorage.setItem("imh:lastSync", String(this.last)); this.refreshUi(); return; }
+      if (ok && !this.again) { Sign.refresh(); this.last = Date.now(); localStorage.setItem("imh:lastSync", String(this.last)); this.refreshUi(); return; }
       this.again = false; // der volle Lauf unten deckt es ab
     }
     this.running = true; this.err = ""; this.prevBudget = 6; this.idleOk = false; this.refreshUi();
@@ -2010,7 +2010,7 @@ const Sync = {
       this.idleOk = !this.again && !this.waitOpen; await this.saveState();
       this.last = Date.now(); localStorage.setItem("imh:lastSync", String(this.last));
       try { await Devices.check(ids); } catch {}
-      setTimeout(() => Auftrag.check().catch(() => {}), 500);
+      setTimeout(() => Auftrag.check().catch(() => {}), 500); Sign.refresh();
     } catch (e) {
       if (e && e.code === "http404") { this.ids = null; await Store.del("kv", "ids").catch(() => {}); }
       if (e && e.code !== "auth" && e.code !== "offline" && e.code !== "signedout") this.err = e.code || "fehler";
@@ -2486,7 +2486,7 @@ window.addEventListener("resize", () => { clearTimeout(libResizeT); libResizeT =
 const narrow = () => window.innerWidth <= 760;
 const SPACE_ICON = (color) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.3 2.9-5 5.5-5s4.9 1.7 5.5 5"/><circle cx="17" cy="9.5" r="2.5"/><path d="M15.6 14.3c2.6-.4 4.4 1.2 4.9 4.2"/></svg>`;
 const FOLDER_ICON = (color, open) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="${open ? color : "none"}" fill-opacity="${open ? ".22" : "0"}" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
-function goFolder(id) { state.pick = null; state.folder = id; libUi.search = ""; libUi.searching = false; libUi.menu = false; if (narrow()) libUi.side = false; if (isFolderId(id)) for (const p of folderPath(id)) expanded.add(p); saveExpanded(); savePrefs(); render(); }
+function goFolder(id) { if (id === "__sign") Sign.refresh(); state.pick = null; state.folder = id; libUi.search = ""; libUi.searching = false; libUi.menu = false; if (narrow()) libUi.side = false; if (isFolderId(id)) for (const p of folderPath(id)) expanded.add(p); saveExpanded(); savePrefs(); render(); }
 // Kurz tippen = öffnen. Lange drücken und loslassen = Menü. Lange drücken und ziehen = in einen Ordner verschieben.
 let dragActive = false, pressing = false, pendingRender = false;
 function renderLibSoon() { // Neuaufbau nach dem Abgleich: Scrollposition behalten
@@ -2647,7 +2647,7 @@ function pickMove(ids) {
 function renderLib() {
   const app = $("#app"); app.replaceChildren();
   const busy = !!state.importing;
-  if (state.folder !== "__all" && state.folder !== "__root" && state.folder !== "__todo" && state.folder !== "__trash" && !isFolderId(state.folder) && state.ready) state.folder = "__root";
+  if (state.folder !== "__all" && state.folder !== "__root" && state.folder !== "__todo" && state.folder !== "__trash" && !(state.folder === "__sign" && Sign.cfg()) && !isFolderId(state.folder) && state.ready) state.folder = "__root";
   const notes = allNotes();
   // ---- Seitenleiste
   const side = el("nav", { class: "side" + (libUi.side ? "" : " closed"), "aria-label": "Ordner" });
@@ -2666,6 +2666,7 @@ function renderLib() {
   };
   sc.append(srow({ id: "__all", name: "Alle Notizen", icon: ICON.all, count: notes.size }));
   sc.append(srow({ id: "__todo", name: "To-dos", icon: ICON.task, count: [...notes.values()].reduce((a, n) => a + (n.tk || 0), 0) }));
+  if (Sign.cfg() && Auth.email) sc.append(srow({ id: "__sign", name: "Zu unterschreiben", icon: ICON.pen, count: Sign.items.length }));
   sc.append(el("hr", { class: "sdiv" }));
   sc.append(srow({ id: "__root", name: "Ordner", icon: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 7V5h5l2 2h7v10"/><path d="M3 9a1 1 0 0 1 1-1h4l2 2h7a1 1 0 0 1 1 1v8H3z"/></svg>', count: [...state.folders.values()].filter((f) => !f.isSpace).length }));
   const walk = (parent, depth, spaces) => {
@@ -2721,6 +2722,7 @@ function renderLib() {
       el("button", { disabled: !state.ready, onclick: () => { libUi.menu = false; render(); openPlaud(); } }, el("span", { html: ICON.mic }), "Plaud-Rekorder verbinden …"),
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); openDriveDialog("lib"); } }, el("span", { html: DRIVE_ICON }), "Aus Google Drive öffnen …"),
       el("button", { disabled: !state.ready || busy, onclick: () => { libUi.menu = false; render(); startFolderImport(); } }, el("span", { html: DRIVE_ICON }), "Drive-Ordner importieren (mit Unterordnern) …"),
+      el("button", { disabled: !Auth.email, onclick: () => { libUi.menu = false; render(); Sign.settings(); } }, el("span", { html: ICON.pen }), "Eigenbelege unterschreiben …"),
       el("button", { onclick: () => { libUi.menu = false; render(); openSecurity(); } }, el("span", { html: LOCK_ICON }), "Sicherheit & App-Sperre …"),
       el("button", { onclick: () => { libUi.menu = false; render(); openCloudSheet(); } }, el("span", { html: ICON.pen }), "Handschrift & Abschrift …"),
       isFolderId(state.folder) ? el("button", { onclick: () => { libUi.menu = false; openDialog({ kind: "folder", id: state.folder }); } }, el("span", { html: ICON.pen }), "Ordner bearbeiten") : null));
@@ -2744,6 +2746,7 @@ function renderGrid() {
   const f = state.folder;
   if (f === "__todo") { renderTodos(scroll, notes); return; }
   if (f === "__trash") { renderTrash(scroll); return; }
+  if (f === "__sign") { renderSign(scroll); return; }
   let folders = [], list;
   if (f === "__all") list = [...notes.entries()];
   else if (f === "__root") { folders = childFolders(""); list = [...notes.entries()].filter(([, n]) => !n.folder || !state.folders.has(n.folder)); }
@@ -3120,7 +3123,7 @@ function protocolPage(info) {
   for (const ln of ["Der Prüfwert (SHA-256) ist aus dem Bildinhalt aller Seiten berechnet. Jede nachträgliche Änderung", "einer Seite ergibt einen anderen Prüfwert. Einfache elektronische Signatur im Sinne der", "eIDAS-Verordnung – keine qualifizierte elektronische Signatur.", "Erstellt mit IMH Notizbuch."]) { g.fillText(ln, X, y); y += 36; }
   return c;
 }
-async function exportSealedPdf(id) {
+async function exportSealedPdf(id, opts = {}) { // opts: {name, destFolder} – Ablage in einem festen Drive-Ordner (Eigenbelege)
   const say = state.view === "edit" ? (t, ms) => toast(t, ms) : (t) => toastLib(t);
   try {
     const r = await notePdfPages(id, say); if (!r) return;
@@ -3146,13 +3149,13 @@ async function exportSealedPdf(id) {
       } catch { tsa = null; } // Dienst doch nicht erreichbar: ohne Zeitstempel neu aufbauen
     }
     const fileHash = hexOf(await sha256(bytes));
-    const name = (rec.title || "Notiz").replace(/[\\/:*?"<>|]/g, "-") + " (versiegelt).pdf";
+    const name = opts.name || (rec.title || "Notiz").replace(/[\\/:*?"<>|]/g, "-") + " (versiegelt).pdf";
     const blob = new Blob([bytes], { type: "application/pdf" }), file = new File([blob], name, { type: "application/pdf" });
     let drive = null; // Kopie in Google Drive: Google hält Eingangszeit und Prüfwert unabhängig vom Gerät fest
     if (Auth.email && navigator.onLine !== false) {
       try {
         say("Kopie wird in Google Drive abgelegt …");
-        const ids = await Sync.ensureFolders(), folder = await Drive.folder("Versiegelt", ids.root);
+        const folder = opts.destFolder || await Drive.folder("Versiegelt", (await Sync.ensureFolders()).root);
         const f = await Drive.create({ name, parents: [folder], mimeType: "application/pdf", description: `Versiegelt ${fmtStamp(now)} · SHA-256 ${fileHash}`, appProperties: { imhSealed: "1", sha256: fileHash } }, blob, "application/pdf");
         drive = await Drive.json(`${DRIVE}/files/${f.id}?fields=createdTime,sha256Checksum&supportsAllDrives=true`);
       } catch {}
@@ -3164,7 +3167,7 @@ async function exportSealedPdf(id) {
       line("Zeitstempel", tsa ? "unabhängig bestätigt von " + new URL(tsa).hostname + " (im PDF eingebettet)" : "kein Zeitstempeldienst erreichbar – Zeitangaben stammen vom Gerät"),
       tsa && issuers.length ? line("Aussteller laut Zertifikat", issuers.join(" · ")) : null,
       line("Ort", geo ? fmtGeo(geo) : "nicht erfasst – " + gd.why),
-      line("Kopie in Google Drive", drive ? `abgelegt im Ordner „Versiegelt“, Eingang bei Google ${fmtStamp(Date.parse(drive.createdTime))} Uhr${drive.sha256Checksum && drive.sha256Checksum !== fileHash ? " (Prüfwert weicht ab!)" : ""}` : "nicht abgelegt"),
+      line("Kopie in Google Drive", drive ? `abgelegt im Ordner „${opts.destFolder ? "Eigenbelege/Unterschrieben" : "Versiegelt"}“, Eingang bei Google ${fmtStamp(Date.parse(drive.createdTime))} Uhr${drive.sha256Checksum && drive.sha256Checksum !== fileHash ? " (Prüfwert weicht ab!)" : ""}` : "nicht abgelegt"),
       line("Prüfwert der Datei (SHA-256)", el("span", { style: "font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.74rem;word-break:break-all;user-select:text;-webkit-user-select:text", text: fileHash })),
       el("div", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }),
         el("button", { type: "button", class: "btn", onclick: () => sendToChat(() => Promise.resolve(file), say) }, el("span", { html: CHAT_ICON }), "An IMH Chat"),
@@ -3193,6 +3196,85 @@ async function exportNotePdfOther(id) {
     }
     if (state.view === "edit") hideToast();
   } catch (e) { say(e?.msg || "PDF konnte nicht erstellt werden.", 7000); }
+}
+
+/* ================= Eigenbelege unterschreiben (Drive-Ablage „Buchhaltung“) ================= */
+// IMH Finanzen legt Eigenbeleg_<belegId>.pdf in „Eigenbelege/Zu unterschreiben“; hier öffnen, mit dem Stift unterschreiben,
+// „Unterschreiben & ablegen“ erzeugt das versiegelte PDF Eigenbeleg_<belegId>_unterschrieben.pdf in „Eigenbelege/Unterschrieben“.
+// Ordner-IDs je Gerät in localStorage „imh:sign“ ({open, done}); sichtbar nur, wenn gesetzt und der Ordner für das Konto lesbar ist.
+const Sign = {
+  items: [], err: "", busy: false,
+  cfg() { try { const c = JSON.parse(localStorage.getItem("imh:sign") || "null"); return c && c.open && c.done ? c : null; } catch { return null; } },
+  folderId(v) { v = String(v || "").trim(); const m = /\/folders\/([\w-]+)/.exec(v) || /[?&]id=([\w-]+)/.exec(v); return m ? m[1] : /^[\w-]{2,}$/.test(v) ? v : ""; },
+  async refresh() {
+    const c = this.cfg(); if (!c || !Auth.email || navigator.onLine === false || this.busy) return;
+    this.busy = true;
+    try {
+      const q = (f) => `'${f}' in parents and trashed=false and name contains 'Eigenbeleg_'`;
+      const [open, done] = await Promise.all([Drive.list(q(c.open), "id,name,modifiedTime"), Drive.list(q(c.done), "id,name").catch(() => [])]);
+      const doneNames = new Set(done.map((f) => f.name));
+      const out = [];
+      for (const f of open) {
+        const m = /^Eigenbeleg_(.+)\.pdf$/i.exec(f.name); if (!m || /_unterschrieben$/i.test(m[1])) continue;
+        if (doneNames.has(`Eigenbeleg_${m[1]}_unterschrieben.pdf`) || await kvGet("sign:done:" + f.id)) continue; // erledigt: ausblenden, Original bleibt in Drive
+        out.push({ id: f.id, name: f.name, beleg: m[1], t: f.modifiedTime });
+      }
+      out.sort((a, b) => String(b.t).localeCompare(String(a.t)));
+      this.items = out; this.err = "";
+    } catch (e) { this.items = []; this.err = e?.code === "http404" || e?.code === "http403" ? "Kein Zugriff auf den Ordner „Zu unterschreiben“." : "Liste konnte nicht geladen werden."; }
+    finally { this.busy = false; if (state.view === "lib") renderLibSoon(); }
+  },
+  async open(it) {
+    if (state.importing) return;
+    try {
+      const k = await kvGet("sign:" + it.id);
+      if (k?.note && await Store.get("notes", k.note).then((r) => r && !r.deleted).catch(() => false)) { await openNote(k.note); return; }
+      state.importing = true; state.notice = `Eigenbeleg ${it.beleg} wird geladen …`; render();
+      const blob = await (await Drive.download(it.id)).blob();
+      const pages = await pdfToPages(new File([blob], it.name, { type: "application/pdf" }), (a, b) => { state.notice = `Eigenbeleg ${it.beleg}: Seite ${a}/${b} …`; render(); });
+      const id = uid(), now = Date.now();
+      const rec = { id, title: "Eigenbeleg " + it.beleg, folder: "", created: now, updated: now, pinned: false, dirty: true, deleted: false, src: "sign:" + it.id, by: Auth.email, pages: pages.map((p) => ({ ...pageMetaOf(newPage(p)), id: p.id, items: [] })) };
+      await Store.put("notes", id, rec); const m = metaOf(rec); await Store.put("meta", id, m); state.notes.set(id, m);
+      await kvPut("sign:" + it.id, { note: id, name: it.name }); Sync.soon(3000);
+      state.importing = false; state.notice = ""; await openNote(id);
+    } catch (e) { state.importing = false; state.notice = e?.code ? importErr(e) : "Eigenbeleg konnte nicht geladen werden."; render(); }
+  },
+  bar() {
+    $("#signbar")?.remove();
+    $("#stage")?.append(el("div", { class: "freshbar mpanel", id: "signbar" }, el("span", { class: "fdot" }), el("span", { text: "Eigenbeleg: unten unterschreiben" }),
+      el("button", { type: "button", class: "okbtn", text: "Unterschreiben & ablegen", onclick: () => this.finish() })));
+  },
+  async finish() {
+    const n = state.note, c = this.cfg(); if (!n || !c || !String(n.src || "").startsWith("sign:") || this.sealing) return;
+    if (!n.pages.some((p) => p.items.length)) { toast("Bitte zuerst mit dem Stift unterschreiben.", 4000); return; }
+    if (!Auth.email || navigator.onLine === false) { toast("Zum Ablegen ist eine Internetverbindung nötig.", 4000); return; }
+    const fid = n.src.slice(5), k = await kvGet("sign:" + fid), name = (k?.name || "Eigenbeleg_" + n.title.replace(/^Eigenbeleg /, "") + ".pdf").replace(/\.pdf$/i, "") + "_unterschrieben.pdf";
+    this.sealing = true;
+    try {
+      const r = await exportSealedPdf(n.id, { name, destFolder: c.done });
+      if (r && r.drive) { await kvPut("sign:done:" + fid, Date.now()); this.items = this.items.filter((x) => x.id !== fid); $("#signbar")?.remove(); toast("Abgelegt: " + name, 5000); }
+      else toast("Ablegen in Drive hat nicht geklappt – nicht als erledigt markiert. Bitte erneut versuchen.", 7000);
+    } finally { this.sealing = false; }
+  },
+  settings() {
+    const c = this.cfg() || {};
+    const a = el("input", { value: c.open || "", placeholder: "Ordner-Link oder ID", "aria-label": "Ordner Zu unterschreiben" }), b = el("input", { value: c.done || "", placeholder: "Ordner-Link oder ID", "aria-label": "Ordner Unterschrieben" });
+    const save = () => { const o = this.folderId(a.value), d = this.folderId(b.value); if (!o || !d) { toastLib("Bitte beide Ordner angeben (Drive-Link oder ID)."); return; } try { localStorage.setItem("imh:sign", JSON.stringify({ open: o, done: d })); } catch {} scrim.remove(); this.items = []; this.refresh(); render(); };
+    const scrim = el("div", { class: "scrim" }, el("div", { class: "sheet" }, el("h2", { text: "Eigenbelege unterschreiben" }),
+      el("p", { class: "phint", text: "Drive-Ordner „Eigenbelege/Zu unterschreiben“ und „Eigenbelege/Unterschrieben“ (Link oder ID, einmalig pro Gerät). Nur mit Drive-Zugriff auf die Ablage „Buchhaltung“ sichtbar." }),
+      el("label", { text: "Zu unterschreiben" }), a, el("label", { text: "Unterschrieben (Ablage)" }), b,
+      el("div", { class: "row split" }, c.open ? el("button", { type: "button", class: "btn ghost", text: "Entfernen", onclick: () => { try { localStorage.removeItem("imh:sign"); } catch {} this.items = []; scrim.remove(); if (state.folder === "__sign") state.folder = "__root"; render(); } }) : el("span"),
+        el("span", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), el("button", { type: "button", class: "btn primary", text: "Speichern", onclick: save })))));
+    document.body.append(scrim);
+  },
+};
+function renderSign(scroll) {
+  if (!Sign.cfg()) { scroll.append(el("div", { class: "empty" }, "Noch nicht eingerichtet: ⋮ → „Eigenbelege unterschreiben …“.")); return; }
+  if (Sign.err) scroll.append(el("div", { class: "notice", text: Sign.err }));
+  scroll.append(el("div", { class: "sectitle", text: "Zu unterschreiben" }));
+  if (!Sign.items.length) { scroll.append(el("div", { class: "empty" }, Sign.busy ? "Lade …" : "Nichts zu unterschreiben.")); return; }
+  scroll.append(el("div", { class: "grid" }, Sign.items.map((it) => el("button", { class: "card", type: "button", style: "text-align:left;padding:16px", onclick: () => Sign.open(it) },
+    el("b", { text: "Eigenbeleg " + it.beleg }), el("div", { style: "opacity:.7;font-size:.85rem", text: fmtStamp(Date.parse(it.t)) + " · Öffnen & unterschreiben" })))));
 }
 
 /* ================= Import: Bilder & PDF ================= */
@@ -3844,13 +3926,14 @@ async function openNote(id, preset, fresh) {
   state.note = { id, title: rec.title || "Notiz", folder: rec.folder || "", created: rec.created || Date.now(), pinned: !!rec.pinned,
     pages: (rec.pages || []).map((p) => { const pg = newPage(p); pg.items = (p.items || []).map(decodeItem).filter(Boolean); return pg; }),
     cust: !!rec.cust, pd: Array.isArray(rec.pd) ? rec.pd : [], au: Array.isArray(rec.au) ? rec.au : [], undo: [], redo: [], loading: false, status: "ok", statusText: Sync.label(), saveTimer: 0, previewTimer: 0, saving: null, removedPages: [], ver: 0, savedVer: 0 };
-  const n = state.note;
+  const n = state.note; n.src = rec.src || "";
   if (!n.pages.length) n.pages.push(newPage(blankLike(null)));
   n.fresh = new Set(); n.freshBy = rec.chg?.by || "";
   if (rec.seen && rec.chg) { const seen = new Set(rec.seen); for (const p of rec.pages || []) for (const x of p.items || []) if (!seen.has(hashStr(x))) n.fresh.add(x); }
   if (rec.chg || !rec.seen) markSeen(id);
   render();
   if (n.fresh.size) setTimeout(() => { freshBar(); E.requestDraw(); }, 200);
+  if (String(n.src).startsWith("sign:") && Sign.cfg() && !(await kvGet("sign:done:" + n.src.slice(5)))) Sign.bar();
   if (fresh) { n.ver++; saveNote(n); }
   if (isPhone()) { // Notiz am Handy: Textwerkzeug; eine leere Notiz öffnet sofort das Schreibfeld mit Tastatur
     setTool("text");
