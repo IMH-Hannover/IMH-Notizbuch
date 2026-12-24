@@ -35,6 +35,7 @@ Live: https://imh-hannover.github.io/IMH-Notizbuch/ (GitHub Pages, Push auf `mai
 ## Synchronisierung (Ablauf)
 - Start/Rückkehr/alle 45 s: `Sync.quiet` fragt die Drive-Änderungsliste ab (Merker `syncst` bleibt auf dem Gerät, beliebig alt), lädt Geändertes sofort und gleichzeitig (`pullMany`, 6 parallel) und zeigt es laufend an (`showSoon`). Erst danach der volle Lauf (`run`): zuerst alle Notizbücher holen, dann hochladen, PDF-Kopien, Suchindex.
 - `meta.dr` = Drive-Stand je Notiz (`driveOf`): Listenvergleiche laufen darüber, ohne jede Notiz ganz zu lesen. Wer `notes` schreibt, muss `meta` über `metaOf` mitschreiben.
+- Web-App: Zugang (max. 1 h) liegt in localStorage `imh:tok` (`Auth.keep/recall/drop`), damit nach Neustart ohne Klick synchronisiert wird (Freigabe des Nutzers, nur persönliche PCs).
 - `syncLibrary(ids, sp, true)` liest nur; ein Ladefehler der Ordnerliste bricht ab, damit sie nie überschrieben wird.
 
 ## Gestaltung

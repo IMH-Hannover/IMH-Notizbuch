@@ -1838,9 +1838,20 @@ const Auth = {
   _done(r) {
     if (r.error) return this._fail(r);
     this.tok = r.access_token; this.exp = Date.now() + (r.expires_in || 3600) * 1000; this.needsTap = false; this.autoFails = 0;
+    if (this.picking) this.drop(); else this.keep(); // Kontowahl läuft: erst merken, wenn feststeht, welches Konto es ist (_afterSignIn)
     const p = this.pend; this.pend = []; p.forEach((x) => x.res(this.tok)); Sync.refreshUi();
   },
-  _fail(e) { this.needsTap = true; const p = this.pend; this.pend = []; p.forEach((x) => x.rej({ code: "auth", detail: e?.type || e?.error || "" })); Sync.refreshUi(); },
+  // Web-App: Der Zugang (höchstens 1 Stunde gültig) bleibt im Browser dieses Geräts, damit nach einem Neustart sofort synchronisiert wird – ohne Klick.
+  // Weg ist er beim Abmelden, Kontowechsel, Räumen des Geräts und sobald Google ihn ablehnt. Android holt sich den Zugang selbst.
+  picking: false,
+  keep() { if (Native || !this.tok || !this.email) return; try { localStorage.setItem("imh:tok", JSON.stringify({ t: this.tok, x: this.exp, m: this.email })); } catch {} },
+  drop() { try { localStorage.removeItem("imh:tok"); } catch {} },
+  recall() {
+    if (Native) return;
+    try { const o = JSON.parse(localStorage.getItem("imh:tok") || "null"); if (!o) return; if (o.t && o.m === this.email && Date.now() < o.x - 120000) { this.tok = o.t; this.exp = o.x; } else this.drop(); } catch { this.drop(); }
+  },
+  reject() { this.tok = null; this.drop(); }, // von Google abgelehnt
+  _fail(e) { this.picking = false; this.needsTap = true; const p = this.pend; this.pend = []; p.forEach((x) => x.rej({ code: "auth", detail: e?.type || e?.error || "" })); Sync.refreshUi(); },
   _request(opts, ms) {
     return new Promise((res, rej) => {
       const w = { res, rej }; this.pend.push(w);
@@ -1861,7 +1872,7 @@ const Auth = {
     const about = await Drive.json("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)");
     const email = about.user?.emailAddress || "";
     if (this.email && email && this.email !== email) await Sync.resetForAccount();
-    this.email = email; localStorage.setItem("imh:email", email); localStorage.setItem("imh:welcomed", "1");
+    this.email = email; localStorage.setItem("imh:email", email); localStorage.setItem("imh:welcomed", "1"); this.picking = false; this.keep();
     $(".scrim.welcome")?.remove();
     Sync.refreshUi(); Sync.run(); offerCloud();
   },
@@ -1869,15 +1880,17 @@ const Auth = {
     if (Native && !ANDROID_CLIENT_ID) { toastLib("Die Google-Anmeldung in der Android-App wird noch eingerichtet. Notizen werden vorerst nur auf diesem Gerät gespeichert."); return; }
     if (Native) this.load();
     if (!this.client) { this.load().then(() => toastLib("Bitte noch einmal auf „Anmelden“ tippen.")).catch(() => toastLib("Keine Verbindung zu Google. Bitte Internet prüfen.")); return; }
-    this.needsTap = false;
+    this.needsTap = false; this.picking = true;
     this._request({ prompt: choose || !this.email ? "select_account" : "", login_hint: choose ? undefined : this.email || undefined, interactive: true }, 180000)
-      .then(() => this._afterSignIn()).catch((e) => { if (e?.detail !== "popup_closed") toastLib("Anmeldung nicht abgeschlossen" + (Native && e?.detail ? " (" + e.detail + ")" : "") + "."); Sync.refreshUi(); });
+      .then(() => this._afterSignIn()).catch((e) => { this.picking = false; if (e?.detail !== "popup_closed") toastLib("Anmeldung nicht abgeschlossen" + (Native && e?.detail ? " (" + e.detail + ")" : "") + "."); Sync.refreshUi(); });
   },
   signOut() {
     try { if (Native) Native.signOut(); else if (this.tok) google.accounts.oauth2.revoke(this.tok, () => {}); } catch {}
-    this.tok = null; this.exp = 0; this.email = ""; localStorage.removeItem("imh:email"); Sync.refreshUi();
+    this.reject(); this.exp = 0; this.email = ""; localStorage.removeItem("imh:email"); Sync.refreshUi();
   },
 };
+
+Auth.recall();
 
 // Web-App (PC, Browser): Google gibt einen neuen Zugang nur aus einer Nutzeraktion heraus (sonst blockiert der Browser das Anmeldefenster).
 // Deshalb erneuert die App den Zugang von selbst beim nächsten Klick auf die Oberfläche – rechtzeitig vor Ablauf, ohne dass man „Anmeldung erneuern“ suchen muss.
@@ -1900,7 +1913,7 @@ const Drive = {
     let r;
     try { r = await fetchT(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: "Bearer " + t } }, url.startsWith(UPLOAD) || url.includes("alt=media") ? 300000 : 60000); }
     catch (e) { throw { code: "offline", detail: String(e?.message || e) }; }
-    if (r.status === 401) { Auth.tok = null; throw { code: "auth" }; }
+    if (r.status === 401) { Auth.reject(); throw { code: "auth" }; }
     if (!r.ok) throw { code: "http" + r.status, detail: (await r.text().catch(() => "")).slice(0, 300) };
     return r;
   },
@@ -4832,7 +4845,7 @@ const ChatTasks = {
     try { r = await fetchT(CHAT_ORIGIN + "/notizbuch", { method: "POST", headers: { Authorization: "Bearer " + t, "Content-Type": "application/json" }, body: JSON.stringify({ aktion, ...data }) }, 120000); }
     catch { throw { code: "net" }; }
     const j = await r.json().catch(() => ({}));
-    if (r.status === 401) { Auth.tok = null; throw { code: "auth", msg: j.fehler }; }
+    if (r.status === 401) { Auth.reject(); throw { code: "auth", msg: j.fehler }; }
     if (!r.ok) throw { code: "http" + r.status, msg: j.fehler || "" };
     return j;
   },
@@ -5798,7 +5811,7 @@ const Cloud = {
     if (navigator.onLine === false) throw { code: "offline" };
     const t = await Auth.token();
     const r = await fetchT(url, { method: "POST", headers: { Authorization: "Bearer " + t, "Content-Type": "application/json", "x-goog-user-project": GCP_PROJECT }, body: JSON.stringify(body) }, 300000);
-    if (r.status === 401) { Auth.tok = null; throw { code: "auth" }; }
+    if (r.status === 401) { Auth.reject(); throw { code: "auth" }; }
     if (!r.ok) {
       const d = (await r.text().catch(() => "")).slice(0, 600);
       if (r.status === 403 && /scope|insufficient/i.test(d)) localStorage.removeItem("imh:cloud");
