@@ -11,8 +11,12 @@
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Manrope:wght@400;500;600;700&family=Caveat:wght@500;600&display=swap">
+<link rel="preload" href="vendor/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Caveat:wght@500;600&display=swap">
 <style>
+/* Schriften der Oberfläche wie IMH Finanzen (SIL Open Font License, siehe vendor/fonts). Der Notizinhalt bleibt bei Manrope/Caveat, sonst verschieben sich bestehende Texte. */
+@font-face{font-family:"Inter";font-style:normal;font-display:swap;font-weight:100 900;src:url(vendor/fonts/inter-latin-wght-normal.woff2) format("woff2")}
+@font-face{font-family:"Space Grotesk";font-style:normal;font-display:swap;font-weight:300 700;src:url(vendor/fonts/space-grotesk-latin-wght-normal.woff2) format("woff2")}
 *,*::before,*::after{box-sizing:border-box}
 body{margin:0;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 [hidden]{display:none!important}
@@ -23,8 +27,9 @@ img{max-width:100%}
   --accent:#243a5e; --accent-soft:#e8ebf0; --danger:#a4343a; --gold:#a8844f;
   --paper:#fffdf9; --grid:#c9d8e8; --desk:#e7e3dc; --sel:#e9e4dc; --crumb:#ebe7e0; --chip:rgba(29,31,36,.84); --chip-fg:#fbfaf7;
   --shadow:0 1px 2px rgba(48,36,24,.07), 0 8px 20px -8px rgba(48,36,24,.22);
-  --f-display:"Newsreader", "Iowan Old Style", Georgia, serif;
-  --f-body:"Manrope", "Segoe UI", system-ui, sans-serif;
+  --f-display:"Space Grotesk", "Inter", system-ui, sans-serif;
+  --f-body:"Inter", "Segoe UI", system-ui, sans-serif;
+  --f-note:"Manrope", "Segoe UI", system-ui, sans-serif; /* Notizinhalt, muss zu FONT() passen */
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#171614; --panel:#201f1c; --fg:#ece8e1; --muted:#a39d93; --line:#34312c;
@@ -197,7 +202,7 @@ body{-webkit-touch-callout:none}
 .textframe .tfbar{position:absolute;right:0;top:-36px;display:flex;gap:4px;pointer-events:auto}
 .textframe .tfbtn.danger{color:var(--danger)}
 .textframe .tfbtn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:3px 9px;font-weight:700;font-size:.85rem;color:var(--accent);box-shadow:0 1px 4px rgba(0,0,0,.12)}
-.textedit{position:absolute;border:0;border-radius:3px;box-shadow:0 0 0 1px rgba(36,58,94,.24);background:transparent;padding:0;margin:0;resize:none;overflow:hidden;line-height:1.3;font-family:var(--f-body);font-weight:500;outline:none;border-radius:2px;white-space:pre-wrap;overflow-wrap:break-word;touch-action:auto;user-select:text;-webkit-user-select:text}
+.textedit{position:absolute;border:0;border-radius:3px;box-shadow:0 0 0 1px rgba(36,58,94,.24);background:transparent;padding:0;margin:0;resize:none;overflow:hidden;line-height:1.3;font-family:var(--f-note);font-weight:500;outline:none;border-radius:2px;white-space:pre-wrap;overflow-wrap:break-word;touch-action:auto;user-select:text;-webkit-user-select:text}
 .menu{position:absolute;z-index:20;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.22);padding:6px;display:flex;flex-direction:column;min-width:230px}
 .menu button{display:flex;align-items:center;gap:10px;text-align:left;border:0;background:transparent;border-radius:7px;padding:11px 12px;font-weight:600}
 .menu button:hover{background:var(--accent-soft)}
@@ -669,12 +674,93 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)!
 .mmsyms{display:flex;gap:8px}.mmsyms button:first-child{background:var(--accent-soft);color:var(--fg)}
 .mmopt{display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:0;background:transparent;padding:8px 10px;border-radius:10px;color:var(--fg);min-width:250px;gap:2px}
 .mmopt span{font-size:.78rem;color:var(--muted)}.mmopt.on{background:var(--accent-soft)}.mmopt:hover{background:var(--sel)}
-.mmtext{position:absolute;z-index:8;box-sizing:border-box;width:260px;font:600 16px var(--f-body);padding:0 .7em;text-align:center;border-radius:10px;border:2px solid var(--accent);background:var(--panel);color:#25221e;outline:3px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:2px;box-shadow:var(--shadow)}.mmtext::placeholder{color:#a39d93;font-style:italic}
+.mmtext{position:absolute;z-index:8;box-sizing:border-box;width:260px;font:600 16px var(--f-note);padding:0 .7em;text-align:center;border-radius:10px;border:2px solid var(--accent);background:var(--panel);color:#25221e;outline:3px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:2px;box-shadow:var(--shadow)}.mmtext::placeholder{color:#a39d93;font-style:italic}
 .mmlupe{position:absolute;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));height:min(44vh,380px);z-index:9;background:var(--panel);border-radius:18px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--line)}
 .mmlcv{flex:1;width:100%;min-height:0;touch-action:none;display:block;cursor:crosshair}
 .mmlbar{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--line);font-size:.8rem;color:var(--muted)}.mmlbar span{flex:1}
 .mmimg{display:flex;align-items:center;justify-content:center}.mmimg img{max-width:92vw;max-height:88vh;border-radius:12px;box-shadow:var(--shadow)}
 .mmout{width:100%;font:500 14px/1.5 var(--f-body);min-height:260px;white-space:pre}
+
+/* ================= Gestaltung wie IMH Finanzen: Navy-Leiste, goldene Akzente, klare Überschriften (Werte aus dessen gestaltung.css) ================= */
+:root{--navy:#243a5e;--navy-2:#1b2d4a;--gold-hell:#d9bb8a;--gold-text:#7a5d32;--muted:#5d6169;--line:#ddd8cf;--r-karte:14px;
+  --kopf-flaeche:color-mix(in srgb,var(--navy) 5%,var(--panel));--linie-sanft:color-mix(in srgb,var(--line) 75%,transparent);
+  --schatten:0 1px 2px rgba(29,31,36,.05),0 3px 10px rgba(29,31,36,.05);--gold-schein:0 2px 12px color-mix(in srgb,var(--gold) 28%,transparent)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--navy:#22375a;--navy-2:#1c2a40;--gold-text:#d2b47f;--muted:#9aa0aa;--line:#34373e;
+  --kopf-flaeche:color-mix(in srgb,#5b7fb8 11%,var(--panel));--linie-sanft:var(--line);--schatten:0 1px 2px rgba(0,0,0,.35),0 3px 12px rgba(0,0,0,.25)}}
+:root[data-theme="dark"]{--navy:#22375a;--navy-2:#1c2a40;--gold-text:#d2b47f;--muted:#9aa0aa;--line:#34373e;
+  --kopf-flaeche:color-mix(in srgb,#5b7fb8 11%,var(--panel));--linie-sanft:var(--line);--schatten:0 1px 2px rgba(0,0,0,.35),0 3px 12px rgba(0,0,0,.25)}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px;box-shadow:none}
+/* Seitenleiste */
+.side{background:var(--navy);color:#fff;border-right:0;--sfg:rgba(255,255,255,.8)}
+.side :focus-visible{outline-color:var(--gold-hell)}
+.sidehead{padding:18px 10px 12px 18px}
+.brand{font-weight:600;font-size:1.32rem;letter-spacing:.01em;gap:11px}
+.brand span{color:var(--gold-hell)}.brand>b{font-weight:600}
+.brand i{background:#fff}.brand i::after{background:var(--gold)}
+.brand.big span{color:var(--gold-text)}.brand.big i{background:var(--navy)}
+.side .ibtn{color:#fff}.side .ibtn:hover,.side .srow:hover{background:rgba(255,255,255,.08)}
+.side .srow{color:var(--sfg);border-radius:9px;font-size:.94rem}
+.side .srow.on{background:rgba(255,255,255,.13);color:#fff;font-weight:600;box-shadow:inset 3px 0 0 var(--gold-hell)}
+.side .srow.droptarget{background:rgba(255,255,255,.18);box-shadow:inset 0 0 0 2px var(--gold-hell)}
+.side .srow .cnt,.side .chev,.side .sharedhint{color:rgba(255,255,255,.68)}
+.side .sdiv{border-top:1px solid rgba(255,255,255,.16)}
+.side .flabel{padding-left:12px;font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;font-weight:600;color:rgba(255,255,255,.68)}
+.side .sidescroll{scrollbar-color:rgba(255,255,255,.3) transparent}
+.side .syncbox{border-top-color:rgba(255,255,255,.16)}
+.side .avatar{background:var(--gold-hell);color:var(--navy-2)}
+.side .sbtext span{color:rgba(255,255,255,.72)}.side .sbtext span.warn{color:#ffc9b8}
+.side .syncbox>.btn.primary{background:var(--gold-hell);border-color:var(--gold-hell);color:#1b2d4a}
+.side .accmenu{color:var(--fg)}
+/* Überschriften mit Gold-Balken */
+.sectitle,.sheet h2,.phead b{font-family:var(--f-display);font-weight:700;letter-spacing:-.01em;line-height:1.2}
+.sectitle{display:flex;align-items:center;gap:12px;font-size:clamp(23px,1.2vw + 14px,30px);margin:10px 2px 18px}
+.sectitle::before,.sheet h2::before,.sheet .phead b::before{content:"";flex:none;width:5px;height:.9em;border-radius:3px;background:var(--gold)}
+.sectitle.sub{font-size:19px;gap:10px;margin:26px 2px 14px}.sectitle.sub::before{width:4px}
+.sectitle .stn{font:500 .84rem var(--f-body);letter-spacing:0;color:var(--muted);align-self:flex-end;padding-bottom:.3em}
+.sheet h2,.sheet .phead b{display:flex;align-items:center;gap:10px;font-size:1.32rem;min-width:0;overflow-wrap:anywhere}
+.titlebtn{font-weight:650}
+/* Karten: helle Fläche, feiner Rand, Gold beim Zeigen und Auswählen */
+.grid{gap:18px}
+.mainscroll .card{background:linear-gradient(var(--gold),var(--gold)) top/100% 3px no-repeat,var(--panel);border:1px solid var(--linie-sanft);border-radius:var(--r-karte);box-shadow:var(--schatten);overflow:hidden;padding:12px 9px 12px;transition:border-color .15s,box-shadow .15s,transform .12s var(--ease)}
+.mainscroll .card .thumb{border-radius:8px;box-shadow:0 0 0 1px var(--linie-sanft)}
+.mainscroll .card.stack .thumb{box-shadow:0 0 0 1px var(--linie-sanft),3px 3px 0 -1px var(--paper),3px 3px 0 0 var(--line)}
+.mainscroll .card .t{font-size:.98rem;font-weight:600;line-height:1.25}
+.mainscroll .card .d{font-size:.74rem;letter-spacing:.02em;text-transform:none}
+.mainscroll .card .d.up{color:var(--gold-text)}
+.mainscroll .card:hover .thumb{transform:none}
+.mainscroll .card.picked{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),var(--gold-schein)}
+.mainscroll .card.picked .thumb{outline:0}
+.card.picked .thumb .pickmark{background:var(--gold);color:#fff}
+.ftile .nm{font-weight:600;font-size:.86rem;line-height:1.15}.ftile.big .nm{font-size:.98rem}
+.ftile .fr{border-color:var(--linie-sanft);box-shadow:var(--schatten)}
+@media (hover:hover){.mainscroll .card:hover{border-color:var(--gold);box-shadow:var(--gold-schein)}.ftile:hover .fr{border-color:var(--gold);box-shadow:var(--gold-schein)}}
+.ftile.droptarget .fr{box-shadow:0 0 0 3px var(--gold)}
+.crumbs{background:var(--panel);border:1px solid var(--linie-sanft);border-radius:10px}
+.crumbs button{border-radius:8px}.crumbs button:last-of-type{color:var(--fg)}
+.search{border-radius:10px}
+.empty,.notice{background:var(--panel);border:1px solid var(--linie-sanft);border-left:4px solid var(--gold);border-radius:var(--r-karte);box-shadow:var(--schatten)}
+.tdnote{border-color:var(--linie-sanft)!important;border-radius:var(--r-karte)!important;box-shadow:inset 4px 0 0 var(--gold),var(--schatten)!important}
+.tdnote{background:var(--panel);border:1px solid;padding:12px 14px 14px 18px}.tdhead{justify-content:flex-start}.tdhead .tdtoggle{margin-left:auto;font-family:var(--f-body)}
+.tdnt{font-weight:650;font-size:1.05rem}
+.snip mark{background:color-mix(in srgb,var(--gold) 32%,transparent);color:inherit;border-radius:3px}
+/* Dialoge, Menüs, Knöpfe */
+.sheet label:is(.toggle,.prow){flex-direction:row;align-items:center;justify-content:space-between;gap:12px;color:var(--fg)}
+.sheet input.sw-toggle{width:46px;height:28px;min-height:0;padding:0;border:0;border-radius:999px;background:color-mix(in srgb,var(--muted) 35%,transparent)}
+.sheet input.sw-toggle:checked{background:var(--accent)}
+.sheet .toggle input[type=checkbox]:not(.sw-toggle){width:36px;height:22px;min-height:0;padding:0;border:0;border-radius:999px}
+.sheet{border-radius:16px;box-shadow:inset 0 3px 0 var(--gold),0 0 0 1px var(--linie-sanft),0 24px 60px -20px rgba(20,14,8,.45)}
+.lmenu,.menu{border-radius:12px}
+.btn{border-radius:9px}
+.btn.primary{background:var(--navy);border-color:var(--navy);color:#fff}.btn.primary:hover:not(:disabled){background:var(--navy-2)}
+.btn:not(.primary):not(.ghost):hover{border-color:var(--gold)}
+.newfab:hover{border-color:var(--gold)}
+.fab{background:var(--navy);color:#fff}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) :is(.btn.primary,.fab){background:#34558c;border-color:#34558c}}
+:root[data-theme="dark"] :is(.btn.primary,.fab){background:#34558c;border-color:#34558c}
+/* Editor: goldene Haarlinie unter der Leiste, aktives Werkzeug mit goldenem Ring */
+.tbar{border-bottom:2px solid color-mix(in srgb,var(--gold) 70%,transparent)}
+.tool.on{box-shadow:inset 0 0 0 2px var(--gold)}
+#t-colors .tool.on,#t-sizes .tool.on{box-shadow:none}
 </style>
 
 </head>
@@ -1634,17 +1720,21 @@ function fullText(r) {
 }
 const norm = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss");
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
-const metaOf = (r) => ({ id: r.id, title: r.title, folder: r.folder || "", created: r.created, updated: r.updated, pages: r.pages.map((p) => p.id), dirty: !!r.dirty, deleted: !!r.deleted, pinned: !!r.pinned, au: (r.au || []).length, tk: r.pages.reduce((a, p) => a + (p.items || []).filter((x) => typeof x === "string" && x[0] === "T" && x.includes('"task":') && !x.includes('"done":1')).length, 0), chg: r.chg || null, tr: r.trashed || 0, ft: fullText(r), ...((r.au || []).some((a) => a.src) ? { aus: r.au.map((a) => a.src).filter(Boolean) } : {}) });
+// dr: Drive-Stand der Notiz (Datei, Version, Notizbuch, Vorschaubilder) – damit der Abgleich nicht jede Notiz komplett lesen muss
+const driveOf = (r) => ({ i: r.drive?.id || "", v: String(r.drive?.version ?? ""), s: r.drive?.space || "", p: Object.values(r.drive?.prev || {}).map((p) => p.name) });
+const metaOf = (r) => ({ id: r.id, dr: driveOf(r), title: r.title, folder: r.folder || "", created: r.created, updated: r.updated, pages: r.pages.map((p) => p.id), dirty: !!r.dirty, deleted: !!r.deleted, pinned: !!r.pinned, au: (r.au || []).length, tk: r.pages.reduce((a, p) => a + (p.items || []).filter((x) => typeof x === "string" && x[0] === "T" && x.includes('"task":') && !x.includes('"done":1')).length, 0), chg: r.chg || null, tr: r.trashed || 0, ft: fullText(r), ...((r.au || []).some((a) => a.src) ? { aus: r.au.map((a) => a.src).filter(Boolean) } : {}) });
 
 async function initApp() {
   Lock.boot();
+  if (Native && Auth.email && navigator.onLine !== false) Auth.token().catch(() => {}); // Zugang schon holen, während die lokale Ablage lädt
   try {
     const [metas, folders] = await Promise.all([Store.all("meta"), Store.all("folders")]);
     state.notes = new Map(metas.filter((m) => m && !m.deleted).map((m) => [m.id, m]));
     state.folders = new Map(folders.filter((f) => f && !f.deleted).map((f) => [f.id, f]));
+    state.ready = true; render(); // Übersicht sofort zeigen, erkannte Handschrift (für die Suche) lädt danach
     await Ocr.load().catch(() => {});
   } catch (e) { state.loadErr = "Die lokale Ablage dieses Geräts ist nicht verfügbar (privates Fenster?)."; }
-  state.ready = true; render();
+  if (!state.ready || state.loadErr) { state.ready = true; render(); }
   if (Native) nativeIncoming();
   if (!BG) setTimeout(() => Rec.recover().catch(() => {}), 1200);
   if (!Native && Auth.email) Auth.load().catch(() => {}); // Anmeldefenster von Google vorladen, damit das Erneuern beim ersten Klick sofort geht
@@ -1654,12 +1744,12 @@ async function initApp() {
   { const w = localStorage.getItem("imh:wiped"); if (w) { localStorage.removeItem("imh:wiped"); setTimeout(() => toastLib(w), 600); } }
   setTimeout(async () => { // ältere Notizen für die Volltextsuche erfassen, alten Papierkorb leeren
     let ch = false;
-    for (const m of [...state.notes.values()]) if (!("ft" in m)) { const r = await Store.get("notes", m.id).catch(() => null); if (r) { const nm = metaOf(r); await Store.put("meta", m.id, nm).catch(() => {}); state.notes.set(m.id, nm); ch = true; } }
+    for (const m of [...state.notes.values()]) if (!("ft" in m) || !m.dr) await withRecLock(m.id, async () => { const r = await Store.get("notes", m.id).catch(() => null); if (r) { const nm = metaOf(r); await Store.put("meta", m.id, nm).catch(() => {}); if (state.notes.has(m.id)) state.notes.set(m.id, nm); ch = true; } });
     await purgeOldTrash(); if (ch && state.view === "lib") renderLibSoon();
   }, 1500);
   Auth.load().catch(() => {});
   if (BG) bgRun();
-  else if (Auth.email) { Sync.soon(800, true); offerCloud(); } // beim Start zuerst die Leerlauf-Prüfung: war seit dem letzten Abgleich nichts Neues, ist die App sofort aktuell
+  else if (Auth.email) { Sync.soon(0, true); offerCloud(); } // beim Start sofort die Änderungsliste: Neues aus Drive erscheint direkt, der volle Abgleich läuft danach im Hintergrund
   else if (!localStorage.getItem("imh:welcomed")) showWelcome();
 }
 
@@ -1934,27 +2024,45 @@ const Sync = {
     await kvPut("spacesGone", gone);
     return spaces;
   },
-  // Leerlauf-Prüfung: Eine einzige Abfrage der Drive-Änderungsliste statt des Voll-Abgleichs. Nur wenn der letzte volle Lauf sauber endete,
-  // lokal nichts wartet und in Drive nichts passiert ist, was Notizen, Ordnerliste, Notizbücher oder Aufträge betrifft. Sonst false → voller Lauf.
+  // Schnellprüfung über die Drive-Änderungsliste (eine Abfrage statt Voll-Abgleich). Geänderte Notizen und Ordner werden sofort und gleichzeitig geladen
+  // und angezeigt. true = nichts weiter zu tun; false = der volle Lauf räumt im Anschluss auf (Hochladen, PDF-Kopien, Papierkorb, Aufträge).
   async quiet() {
     if (!this.fullAt && !this.idleOk) await this.restore(); // frisch gestartet: Stand des letzten sauberen Abgleichs laden (siehe saveState)
-    if (!this.idleOk || !this.chgTok || !this.ids || Date.now() - this.fullAt > 10 * 60000 || this.pending()) return false;
-    if (Date.now() - (+localStorage.getItem("imh:devcheck") || 0) >= 30 * 60000) return false; // Geräte-Prüfung (Fern-Sperre) bleibt im 30-Minuten-Takt
-    if (state.note && state.note.ver !== state.note.savedVer) return false;
+    if (!this.chgTok || !this.ids) return false;
     try {
-      if (state.view === "lib") { const w = await this.pdfWork(this.ids); if (w.todo.length || w.gone.length) return false; }
       const known = new Map(this.spaces.map((s) => [s.id, s])), watch = new Set([this.ids.root, ...known.keys()]);
-      let tok = this.chgTok;
+      const idsOf = (sp) => (sp ? known.get(sp).ids : this.ids), notes = new Map(), libs = new Set();
+      let tok = this.chgTok, next = null, hit = false;
       for (let g = 0; tok && g < 20; g++) {
-        const r = await Drive.json(`${DRIVE}/changes?pageToken=${encodeURIComponent(tok)}&pageSize=1000&includeRemoved=true&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,version,parents,trashed,appProperties))`);
-        for (const c of r.changes || []) if (this.relevant(c, watch, known)) return false;
-        if (r.newStartPageToken) { this.chgTok = r.newStartPageToken; this.saveState(); return true; }
+        const r = await Drive.json(`${DRIVE}/changes?pageToken=${encodeURIComponent(tok)}&pageSize=1000&includeRemoved=true&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,version,modifiedTime,parents,trashed,appProperties,lastModifyingUser(displayName,emailAddress)))`);
+        for (const c of r.changes || []) {
+          if (!this.relevant(c, watch, known)) continue;
+          hit = true;
+          const f = c.file, par = !c.removed && f && !f.trashed && (f.parents || []).find((p) => watch.has(p)); if (!par) continue;
+          const sp = par === this.ids.root ? "" : par;
+          if (f.name === "_bibliothek.json") libs.add(sp); else if (/^notiz_.+\.json$/.test(f.name || "")) notes.set(f.id, [f.name.replace(/^notiz_|\.json$/g, ""), f, sp]);
+        }
+        if (r.newStartPageToken) { next = r.newStartPageToken; break; }
         tok = r.nextPageToken;
       }
+      if (hit) {
+        await Promise.all([...libs].map((sp) => this.syncLibrary(idsOf(sp), sp, true))); if (libs.size) this.showSoon();
+        await this.pullMany([...notes.values()]);
+        return false;
+      }
+      // Nichts Neues. Der volle Lauf entfällt nur, wenn der letzte sauber endete, nicht zu lange her ist und hier nichts wartet.
+      if (!next || !this.idleOk || Date.now() - this.fullAt > 10 * 60000 || this.pending()) return false;
+      if (Date.now() - (+localStorage.getItem("imh:devcheck") || 0) >= 30 * 60000) return false; // Geräte-Prüfung (Fern-Sperre) bleibt im 30-Minuten-Takt
+      if (state.note && state.note.ver !== state.note.savedVer) return false;
+      if (state.view === "lib") { const w = await this.pdfWork(this.ids); if (w.todo.length || w.gone.length) return false; }
+      this.chgTok = next; this.saveState(); return true;
     } catch {}
     return false;
   },
-  // Stand des letzten sauberen Abgleichs bleibt auf dem Gerät: Nach einem Neustart genügt dann die Änderungsliste, solange er höchstens 60 Minuten alt ist.
+  // Geladene Notizen laufend anzeigen statt erst am Ende des Abgleichs (gebündelt; nicht, während jemand in die Suche tippt)
+  showT: 0,
+  showSoon() { this.changed = true; if (this.showT) return; this.showT = setTimeout(() => { this.showT = 0; if (this.changed && document.activeElement?.id !== "lib-search") { this.changed = false; renderLibSoon(); } }, 250); },
+  // Stand des letzten sauberen Abgleichs bleibt auf dem Gerät: Nach einem Neustart zeigt die Änderungsliste sofort, was seither neu ist; ist er höchstens 60 Minuten alt, entfällt der volle Lauf ganz.
   async saveState() {
     if (!this.idleOk || !this.chgTok || !Auth.email) return;
     await kvPut("syncst", { email: Auth.email, tok: this.chgTok, at: this.realAt, mine: [...Drive.mine].slice(-300) }).catch(() => {});
@@ -1962,10 +2070,11 @@ const Sync = {
   async restore() {
     try {
       const st = await kvGet("syncst"), ids = await kvGet("ids");
-      if (!st || !st.tok || st.email !== Auth.email || !ids || ids.email !== Auth.email || Date.now() - st.at > 60 * 60000) return;
+      if (!st || !st.tok || st.email !== Auth.email || !ids || ids.email !== Auth.email ) return;
       this.ids = ids; if (!this.spaces.length) this.spaces = (await kvGet("spaces")) || [];
       for (const [k, v] of st.mine || []) Drive.mine.set(k, v);
-      this.chgTok = st.tok; this.realAt = st.at; this.fullAt = Date.now(); this.idleOk = true; // der Stand wird gleich über die Änderungsliste bestätigt; sonst setzt der volle Lauf alles neu
+      this.chgTok = st.tok; this.realAt = st.at; if (Date.now() - st.at > 60 * 60000) return; // älter: Neues sofort holen, danach trotzdem voll abgleichen
+      this.fullAt = Date.now(); this.idleOk = true; // der Stand wird gleich über die Änderungsliste bestätigt; sonst setzt der volle Lauf alles neu
     } catch {}
   },
   relevant(c, watch, known) {
@@ -1996,10 +2105,16 @@ const Sync = {
       const ids = await this.ensureFolders();
       this.fullAt = this.realAt = Date.now(); this.chgTok = await this.startToken(); // vor dem Abgleich holen: Änderungen währenddessen fängt die nächste Prüfung ab
       const spaces = await this.discoverSpaces();
-      for (const [sp, sids] of [["", ids], ...spaces.map((s) => [s.id, s.ids])]) {
+      this.moved = [];
+      const books = [["", ids], ...spaces.map((s) => [s.id, s.ids])];
+      // Erst alles Neue aus allen Notizbüchern holen und anzeigen (gleichzeitig), danach hochladen und aufräumen
+      const pulled = await Promise.all(books.map(async ([sp, sids]) => { try { await this.syncLibrary(sids, sp, true); await this.pullNotes(sids, sp); return null; } catch (e) { return e || {}; } }));
+      for (const e of pulled) if (e && (e.code === "auth" || e.code === "offline")) throw e;
+      if (this.moved.length) await this.pullMany(this.moved.splice(0)); // zwischen Notizbüchern verschoben: alter Ort ist jetzt aufgeräumt
+      for (const [k, [sp, sids]] of books.entries()) {
         try {
-          await this.syncLibrary(sids, sp); // Ordnerliste zuerst, damit Notizen in Unterordnern bleiben und Umsortierungen sofort sichtbar sind
-          await this.pullNotes(sids, sp);
+          if (pulled[k]) throw pulled[k];
+          if ([...state.folders.values()].some((x) => x.dirty)) await this.syncLibrary(sids, sp); // Ordnerliste vor den Notizen hochladen, damit sie auf anderen Geräten im richtigen Unterordner landen
           await this.pushNotes(sids, sp);
           if (sp) await this.akte(sp).catch((e) => { if (e && (e.code === "auth" || e.code === "offline")) throw e; });
           else await this.pdfs(sids).catch((e) => { if (e && (e.code === "auth" || e.code === "offline")) throw e; });
@@ -2023,48 +2138,63 @@ const Sync = {
     }
   },
   noteSpace(rec) { return spaceOfFolder(rec.folder || ""); },
+  moved: [],
+  // Mehrere Notizen gleichzeitig laden (höchstens 6), die zuletzt geänderten zuerst
+  async pullMany(list) {
+    list.sort((a, b) => (Date.parse(b[1].modifiedTime) || 0) - (Date.parse(a[1].modifiedTime) || 0));
+    let next = 0, done = 0, err = null;
+    const work = async () => {
+      while (!err && next < list.length) {
+        try { await this.pullOne(...list[next++]); } catch (e) { err = err || e || {}; }
+        if (++done % 5 === 0) { this.prog = `(${done} von ${list.length} Notizen geladen)`; this.refreshUi(); }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, list.length) }, work));
+    if (err) throw err;
+  },
+  async pullOne(nid, f, sp) {
+    let local = await Store.get("notes", nid);
+    if (local && local.drive && local.drive.id === f.id && String(local.drive.version) === String(f.version)) return;
+    if (local && local.drive && local.drive.id && local.drive.id !== f.id) { this.moved.push([nid, f, sp]); return; } // liegt bereits in einem anderen Notizbuch (oder wurde gerade verschoben, siehe run)
+    if (openBusy(nid)) { this.waitOpen = true; return; } // geöffnete Notiz wird gerade bearbeitet (Strich, Radieren, Verschieben, Text): später übernehmen
+    let rr; try { rr = await (await Drive.download(f.id)).json(); }
+    catch (e) { if (e && (e.code === "auth" || e.code === "offline")) throw e; return; } // eine kaputte Datei hält den übrigen Abgleich nicht auf
+    if (!rr || !rr.id || !Array.isArray(rr.pages)) return;
+    if (state.note && state.note.id === nid && state.note.ver !== state.note.savedVer) await saveNote(state.note);
+    await withRecLock(nid, async () => {
+    local = await Store.get("notes", nid); // frisch lesen: während des Downloads kann gespeichert worden sein
+    if (openBusy(nid)) { this.waitOpen = true; return; } // inzwischen begonnene Eingabe nicht unterbrechen – noch nichts gespeichert, nächster Lauf holt es
+    if (sp && !(rr.folder && state.folders.has(rr.folder))) rr.folder = spaceFolderId(sp);
+    const base = { pages: rr.pages.map((p) => p.id), items: Object.fromEntries(rr.pages.map((p) => [p.id, p.items || []])) };
+    let rec;
+    if (!local || !local.dirty) rec = { ...rr, dirty: false, deleted: !!rr.deleted, ...(local && local.gone ? { gone: local.gone } : {}) };
+    else rec = { ...merge3(local, rr, local.drive && local.drive.base), dirty: true, deleted: !!local.deleted };
+    rec.drive = { ...(local && local.drive), id: f.id, version: f.version, base, space: sp };
+    rec.seen = local?.seen; // was hier schon gesehen wurde
+    const by = f.lastModifyingUser;
+    if (sp && by && by.emailAddress && by.emailAddress.toLowerCase() !== (Auth.email || "").toLowerCase()) rec.chg = { by: by.displayName || by.emailAddress, at: Date.parse(f.modifiedTime) || Date.now() };
+    else if (local?.chg) rec.chg = local.chg;
+    await Store.put("notes", nid, rec); const m = metaOf(rec); await Store.put("meta", nid, m); this.showSoon();
+    if (rec.deleted) state.notes.delete(nid); else state.notes.set(nid, m);
+    if (state.note && state.note.id === nid) applyToOpen(rec, local);
+    else if (!rec.deleted) { const n = { id: nid, pages: rec.pages.slice(0, 1).map((p) => { const pg = newPage(p); pg.items = (p.items || []).map(decodeItem).filter(Boolean); return pg; }) }; makeThumb(n); }
+    });
+  },
   async pullNotes(ids, sp) {
     const files = await Drive.list(`'${ids.root}' in parents and trashed=false and name contains 'notiz_'`, "id,name,version,modifiedTime,appProperties,lastModifyingUser(displayName,emailAddress)");
     const remote = new Map(files.map((f) => [f.name.replace(/^notiz_|\.json$/g, ""), f]));
-    let done = 0;
-    for (const [nid, f] of remote) {
-      let local = await Store.get("notes", nid);
-      if (local && local.drive && local.drive.id === f.id && String(local.drive.version) === String(f.version)) continue;
-      if (++done % 5 === 0) { this.prog = `(${done} Notizen geladen)`; this.refreshUi(); }
-      if (local && local.drive && local.drive.id && local.drive.id !== f.id) continue; // liegt bereits in einem anderen Notizbuch
-      if (openBusy(nid)) { this.waitOpen = true; continue; } // geöffnete Notiz wird gerade bearbeitet (Strich, Radieren, Verschieben, Text): später übernehmen
-      let rr; try { rr = await (await Drive.download(f.id)).json(); }
-      catch (e) { if (e && (e.code === "auth" || e.code === "offline")) throw e; continue; } // eine kaputte Datei hält den übrigen Abgleich nicht auf
-      if (!rr || !rr.id || !Array.isArray(rr.pages)) continue;
-      if (state.note && state.note.id === nid && state.note.ver !== state.note.savedVer) await saveNote(state.note);
-      await withRecLock(nid, async () => {
-      local = await Store.get("notes", nid); // frisch lesen: während des Downloads kann gespeichert worden sein
-      if (openBusy(nid)) { this.waitOpen = true; return; } // inzwischen begonnene Eingabe nicht unterbrechen – noch nichts gespeichert, nächster Lauf holt es
-      if (sp && !(rr.folder && state.folders.has(rr.folder))) rr.folder = spaceFolderId(sp);
-      const base = { pages: rr.pages.map((p) => p.id), items: Object.fromEntries(rr.pages.map((p) => [p.id, p.items || []])) };
-      let rec;
-      if (!local || !local.dirty) rec = { ...rr, dirty: false, deleted: !!rr.deleted, ...(local && local.gone ? { gone: local.gone } : {}) };
-      else rec = { ...merge3(local, rr, local.drive && local.drive.base), dirty: true, deleted: !!local.deleted };
-      rec.drive = { ...(local && local.drive), id: f.id, version: f.version, base, space: sp };
-      rec.seen = local?.seen; // was hier schon gesehen wurde
-      const by = f.lastModifyingUser;
-      if (sp && by && by.emailAddress && by.emailAddress.toLowerCase() !== (Auth.email || "").toLowerCase()) rec.chg = { by: by.displayName || by.emailAddress, at: Date.parse(f.modifiedTime) || Date.now() };
-      else if (local?.chg) rec.chg = local.chg;
-      await Store.put("notes", nid, rec); const m = metaOf(rec); await Store.put("meta", nid, m); this.changed = true;
-      if (rec.deleted) state.notes.delete(nid); else state.notes.set(nid, m);
-      if (state.note && state.note.id === nid) applyToOpen(rec, local);
-      else if (!rec.deleted) { const n = { id: nid, pages: rec.pages.slice(0, 1).map((p) => { const pg = newPage(p); pg.items = (p.items || []).map(decodeItem).filter(Boolean); return pg; }) }; makeThumb(n); }
-      });
-    }
+    const metas = new Map((await Store.all("meta")).map((m) => [m.id, m]));
+    await this.pullMany([...remote].filter(([nid, f]) => { const d = metas.get(nid)?.dr; return !(d && d.i === f.id && d.v === String(f.version)); }).map(([nid, f]) => [nid, f, sp]));
     // in Drive gelöschte Notizen dieses Notizbuchs auch hier entfernen (nur wenn hier nichts Ungespeichertes wartet)
     for (const m of await Store.all("meta")) {
-      if (remote.has(m.id)) continue;
+      if (remote.has(m.id) || (m.dr && (!m.dr.i || m.dr.s !== sp))) continue;
       const r = await Store.get("notes", m.id);
       if (r && r.drive && r.drive.id && (r.drive.space || "") === sp && !r.dirty && !(state.note && state.note.id === m.id)) { await Store.del("notes", m.id); await Store.del("meta", m.id); state.notes.delete(m.id); this.changed = true; }
     }
   },
   async pushNotes(ids, sp) {
     for (const m of await Store.all("meta")) {
+      if (!m.dirty && !m.deleted && m.dr && (!m.dr.i || m.dr.p.length)) continue; // nichts hochzuladen
       const rec = await Store.get("notes", m.id); if (!rec) continue;
       const target = rec.deleted ? (rec.drive ? rec.drive.space || "" : this.noteSpace(rec)) : this.noteSpace(rec);
       if (target !== sp) continue;
@@ -2072,7 +2202,7 @@ const Sync = {
         if (!rec.deleted && rec.drive && rec.drive.id && !(rec.drive.prev && Object.keys(rec.drive.prev).length)) {
           if ((this.prevBudget = (this.prevBudget ?? 6)) <= 0) { this.again = true; continue; }
           if (!(await this.adoptPreviews(ids, rec))) { this.prevBudget--; await this.pushPreviews(ids, rec); }
-          const fresh = await Store.get("notes", m.id); if (fresh && fresh.drive && fresh.drive.id === rec.drive.id) { fresh.drive.prev = rec.drive.prev; await Store.put("notes", m.id, fresh); }
+          await withRecLock(m.id, async () => { const fresh = await Store.get("notes", m.id); if (fresh && fresh.drive && fresh.drive.id === rec.drive.id) { fresh.drive.prev = rec.drive.prev; await Store.put("notes", m.id, fresh); const nm = metaOf(fresh); await Store.put("meta", m.id, nm); if (state.notes.has(m.id)) state.notes.set(m.id, nm); } });
         }
         continue;
       }
@@ -2261,13 +2391,16 @@ const Sync = {
     }
     for (const [pid, o] of Object.entries(rec.drive.prev)) if (!rec.pages.some((p) => p.id === pid)) { try { await Drive.patchMeta(o.fid, { trashed: true }); } catch {} delete rec.drive.prev[pid]; }
   },
-  async syncLibrary(ids, sp) {
+  async syncLibrary(ids, sp, readOnly = false) { // readOnly: nur Ordner aus Drive übernehmen, nichts hochladen
     const libKey = sp ? "lib:" + sp : "lib";
     let lib = await kvGet(libKey) || {};
     const files = await Drive.list(`'${ids.root}' in parents and name='_bibliothek.json' and trashed=false`);
     const f = files[0];
     let remoteFolders = [];
-    if (f && String(f.version) !== String(lib.version)) { try { remoteFolders = (await (await Drive.download(f.id)).json()).folders || []; } catch {} }
+    if (f && String(f.version) !== String(lib.version)) {
+      const res = await Drive.download(f.id); // schlägt das Laden fehl, bricht der Lauf ab – sonst würde die Ordnerliste anderer Geräte überschrieben
+      try { remoteFolders = (await res.json()).folders || []; } catch (e) { if (!(e instanceof SyntaxError)) throw { code: "offline", detail: "Ordnerliste" }; }
+    }
     const all = await Store.all("folders");
     const byId = new Map(all.map((x) => [x.id, x]));
     // Zugehörigkeit über alle Ordner bestimmen – auch gelöschte, sonst landet die Löschmarke im falschen Notizbuch und der Ordner kehrt zurück
@@ -2283,13 +2416,14 @@ const Sync = {
     }
     for (const x of await Store.all("folders")) { const b = byId.get(x.id); if (!b || (x.updated || 0) > (b.updated || 0)) byId.set(x.id, x); } // währenddessen angelegte/geänderte Ordner nicht verlieren
     state.folders = new Map([...byId.values()].filter((x) => !x.deleted).map((x) => [x.id, x]));
+    if (readOnly) { if (f && String(f.version) !== String(lib.version)) await kvPut(libKey, { ...lib, version: f.version }); return; }
     const mine = [...byId.values()].filter(inSpace);
     const folderPath = (id) => { const parts = []; let c = id, g = 0; while (c && byId.has(c) && g++ < 50) { parts.unshift(byId.get(c).name); c = byId.get(c).parent || ""; } return parts.join(" / "); };
     const notes = [];
     for (const m of await Store.all("meta")) {
       if (m.deleted || spaceOfFolder(m.folder) !== sp) continue;
-      const r = await Store.get("notes", m.id);
-      notes.push({ id: m.id, titel: m.title, ordner: folderPath(m.folder), geaendert: new Date(m.updated || 0).toISOString(), seiten: m.pages.length, vorschau: Object.values((r && r.drive && r.drive.prev) || {}).map((p) => p.name) });
+      const dr = m.dr || driveOf((await Store.get("notes", m.id)) || {});
+      notes.push({ id: m.id, titel: m.title, ordner: folderPath(m.folder), geaendert: new Date(m.updated || 0).toISOString(), seiten: m.pages.length, vorschau: dr.p });
     }
     const folders = mine.map(({ dirty, ...x }) => x);
     const doc = { hinweis: "Übersicht des IMH-Notizbuchs" + (sp ? " (geteilt)" : "") + ". Vorschaubilder jeder Seite liegen im Ordner „Vorschau“.", folders, notes };
@@ -2309,9 +2443,9 @@ const Sync = {
     const notes = {};
     for (const m of await Store.all("meta")) {
       if (m.deleted) continue;
-      const r = await Store.get("notes", m.id); if (!r || !r.drive || !r.drive.id || (r.drive.space || "") !== sp) continue;
-      const hw = {}; for (const p of r.pages || []) { const o = Ocr.map[p.id]; if (o && o.t) hw[p.id] = o.t; }
-      notes[m.id] = { v: String(r.drive.version), u: r.updated || 0, t: m.ft ?? fullText(r), ...(m.tr ? { tr: 1 } : {}), ...(Object.keys(hw).length ? { hw } : {}) };
+      const r = m.dr && m.ft != null ? null : await Store.get("notes", m.id), dr = m.dr || driveOf(r || {}); if (!dr.i || dr.s !== sp) continue;
+      const hw = {}; for (const pid of m.pages || []) { const o = Ocr.map[pid]; if (o && o.t) hw[pid] = o.t; }
+      notes[m.id] = { v: dr.v, u: m.updated || 0, t: m.ft ?? fullText(r || {}), ...(m.tr ? { tr: 1 } : {}), ...(Object.keys(hw).length ? { hw } : {}) };
     }
     const key = "idx:" + sp, old = (await kvGet(key)) || {};
     const f = (await Drive.list(`'${ids.root}' in parents and name='_suche.json' and trashed=false`, "id,version"))[0];
@@ -2409,10 +2543,10 @@ function applyToOpen(rec, savedLocal) {
   if (rec.chg) { n.fresh = n.fresh || new Set(); for (const p of rec.pages) for (const x of p.items) if (!before.has(x)) n.fresh.add(x); n.freshBy = rec.chg.by; if (n.fresh.size) freshBar(); }
 }
 window.addEventListener("online", () => { if (Native) Auth.needsTap = false; Sync.soon(500); }); // Android: stiller Abruf darf es jederzeit neu versuchen
-// Alle 90 s eine Leerlauf-Prüfung (Änderungsliste); ein voller Abgleich nur bei Änderungen, spätestens alle 10 Minuten.
+// Alle 45 s eine Leerlauf-Prüfung (Änderungsliste); ein voller Abgleich nur bei Änderungen, spätestens alle 10 Minuten.
 // Auch bei verdecktem Tab (PC), solange der Zugang gültig ist – Erneuern ginge dort nur per Klick.
-setInterval(() => { if (Auth.email && (document.visibilityState === "visible" || (!Native && Auth.tok && Date.now() < Auth.exp - 120000))) Sync.run(true); }, 90000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Auth.email) { if (Native) Auth.needsTap = false; Sync.soon(800, true); } });
+setInterval(() => { if (Auth.email && (document.visibilityState === "visible" || (!Native && Auth.tok && Date.now() < Auth.exp - 120000))) Sync.run(true); }, 45000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Auth.email) { if (Native) Auth.needsTap = false; Sync.soon(100, true); } });
 
 /* ---------- Konto-Anzeige & Begrüßung ---------- */
 function syncBox() {
@@ -2443,7 +2577,7 @@ function accountMenu(box) {
 }
 function showWelcome() {
   const sheet = el("div", { class: "sheet welcome-sheet" },
-    el("div", { class: "brand big" }, el("i"), "IMH Notizbuch"),
+    el("div", { class: "brand big" }, el("i"), el("b", {}, "IMH ", el("span", { text: "Notizen" }))),
     el("p", { text: "Melde dich mit deinem Google-Konto an. Deine Notizen werden dann in deinem Google Drive gesichert und sind auf allen Geräten verfügbar. Schreiben kannst du jederzeit auch ohne Internet." }),
     el("button", { class: "btn primary gbtn", onclick: () => Auth.signIn(true) }, el("span", { html: ICON.google }), "Mit Google anmelden"),
     el("button", { class: "btn ghost", text: "Später – erst einmal nur auf diesem Gerät", onclick: () => { localStorage.setItem("imh:welcomed", "1"); scrim.remove(); } }));
@@ -2459,6 +2593,7 @@ function toastLib(text) {
 const FOLDER_COLORS = ["#7d7a74", "#8e2f3a", "#b0652e", "#bf963a", "#5f7f63", "#2f4a6d", "#6c4a6e", "#b8707a"];
 const FOLDER_COLOR_N = ["Schiefer", "Bordeaux", "Cognac", "Ocker", "Salbei", "Navy", "Pflaume", "Rosé"];
 const folderColor = (f) => FOLDER_COLORS[f?.color] || FOLDER_COLORS[0];
+const sideColor = (f) => `color-mix(in srgb,${folderColor(f)} 42%,#fff)`; // auf der dunklen Seitenleiste aufgehellt
 function folderPath(id) {
   const parts = []; let cur = id, g = 0;
   while (cur && state.folders.has(cur) && g++ < 50) { parts.unshift(cur); cur = state.folders.get(cur).parent || ""; }
@@ -2673,7 +2808,7 @@ function renderLib() {
     for (const [id, f] of childFolders(parent)) {
       if (depth === 0 && !!f.isSpace !== !!spaces) continue;
       const kids = childFolders(id).length > 0, open = expanded.has(id);
-      sc.append(srow({ id, fid: true, name: f.name || "Ordner", depth, chev: kids ? open : null, icon: f.isSpace ? SPACE_ICON(folderColor(f)) : FOLDER_ICON(folderColor(f), state.folder === id), count: countDeep(id) }));
+      sc.append(srow({ id, fid: true, name: f.name || "Ordner", depth, chev: kids ? open : null, icon: f.isSpace ? SPACE_ICON(sideColor(f)) : FOLDER_ICON(sideColor(f), state.folder === id), count: countDeep(id) }));
       if (kids && open) walk(id, depth + 1);
     }
   };
@@ -2684,7 +2819,7 @@ function renderLib() {
   walk("", 0, true);
   const tc = trashedNotes().length;
   if (tc || state.folder === "__trash") { sc.append(el("hr", { class: "sdiv" })); sc.append(srow({ id: "__trash", name: "Papierkorb", icon: ICON.trash, count: tc })); }
-  side.append(el("div", { class: "sidehead" }, el("div", { class: "brand" }, el("i"), "IMH Notizbuch"),
+  side.append(el("div", { class: "sidehead" }, el("div", { class: "brand" }, el("i"), el("b", {}, "IMH ", el("span", { text: "Notizen" }))),
     el("button", { class: "ibtn", title: "Neuer Ordner", "aria-label": "Neuer Ordner", html: ICON.newfolder, disabled: !state.ready, onclick: () => openDialog({ kind: "newFolder" }) })), sc);
   side.append(syncBox());
 
@@ -2733,6 +2868,7 @@ function renderLib() {
   app.append(el("div", { class: "lib" }, side, narrow() && libUi.side ? el("div", { class: "scrimside", onclick: () => { libUi.side = false; render(); } }) : null, main));
   renderGrid();
 }
+const pageTitle = (text, n) => el("div", { class: "sectitle" }, el("span", { text }), n ? el("span", { class: "stn", text: n === 1 ? "1 Notiz" : n + " Notizen" }) : null);
 function renderGrid() {
   const scroll = $("#libscroll"); if (!scroll) return;
   scroll.replaceChildren();
@@ -2754,11 +2890,12 @@ function renderGrid() {
   list.sort((a, b) => (b[1].pinned ? 1 : 0) - (a[1].pinned ? 1 : 0) || (b[1].updated || 0) - (a[1].updated || 0));
   const shared = f === "__root" ? folders.filter(([, x]) => x.isSpace) : [];
   if (f === "__root") folders = folders.filter(([, x]) => !x.isSpace);
-  if (f === "__root") scroll.append(el("div", { class: "sectitle", text: "Ordner" }));
+  if (f === "__root") scroll.append(pageTitle("Ordner"));
+  else scroll.append(pageTitle(f === "__all" ? "Alle Notizen" : state.folders.get(f)?.name || "Ordner", list.length));
   if (folders.length) scroll.append(el("div", { class: "ftiles" }, folders.map(([id, fo]) => folderTile(id, fo, f === "__root"))));
   else if (f === "__root") scroll.append(el("div", { class: "empty", style: "margin-bottom:22px" }, el("b", { text: "Noch keine Ordner." }), el("br"), "Lege über das Ordner-Symbol oben links oder ⋮ → „Neuer Ordner“ einen an."));
-  if (f === "__root" && shared.length) { scroll.append(el("div", { class: "sectitle", text: "Geteilte Notizbücher" })); scroll.append(el("div", { class: "ftiles" }, shared.map(([id, fo]) => folderTile(id, fo, true)))); }
-  if (f === "__root" && list.length && (folders.length || shared.length)) scroll.append(el("div", { class: "sectitle", text: "Notizen" }));
+  if (f === "__root" && shared.length) { scroll.append(el("div", { class: "sectitle sub", text: "Geteilte Notizbücher" })); scroll.append(el("div", { class: "ftiles" }, shared.map(([id, fo]) => folderTile(id, fo, true)))); }
+  if (f === "__root" && list.length && (folders.length || shared.length)) scroll.append(el("div", { class: "sectitle sub", text: "Notizen" }));
   if (list.length) scroll.append(el("div", { class: "grid" }, list.map(([id, n]) => noteCard(id, n))));
   else if (f !== "__root") scroll.append(el("div", { class: "empty" }, el("b", { text: notes.size ? "Hier liegen noch keine Notizen." : "Noch keine Notizen." }), el("br"),
     "Der runde Stift-Knopf unten rechts öffnet ein kariertes A4-Blatt in diesem Ordner. Langes Drücken auf eine Notiz oder einen Ordner öffnet Umbenennen, Verschieben und Löschen."));
@@ -3476,7 +3613,7 @@ const Lock = {
     const key = (k) => el("button", { type: "button", class: "lkkey", text: k, onclick: () => { if (k === "⌫") pin = pin.slice(0, -1); else if (pin.length < 8) pin += k; msg.textContent = ""; paint(); if (pin.length >= c.len) tryPin(); } });
     const bio = c.cred ? el("button", { type: "button", class: "btn primary lkbio", onclick: () => this.bio() }, el("span", { html: LOCK_ICON }), "Mit Fingerabdruck / Gesicht entsperren") : null;
     const ov = el("div", { class: "lockov", id: "lockov" }, el("div", { class: "lkbox" },
-      el("div", { class: "brand big" }, el("i"), "IMH Notizbuch"), el("p", { class: "lksub", text: "Gesperrt – PIN eingeben" }), dots, msg,
+      el("div", { class: "brand big" }, el("i"), el("b", {}, "IMH ", el("span", { text: "Notizen" }))), el("p", { class: "lksub", text: "Gesperrt – PIN eingeben" }), dots, msg,
       el("div", { class: "lkpad" }, ...["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(key), el("span"), key("0"), key("⌫")), bio));
     paint(); document.body.append(ov);
     const kb = (e) => { if (!this.locked) return document.removeEventListener("keydown", kb, true); if (/^[0-9]$/.test(e.key)) { e.preventDefault(); pin += e.key; paint(); if (pin.length >= c.len) tryPin(); } else if (e.key === "Backspace") { pin = pin.slice(0, -1); paint(); } e.stopPropagation(); };
@@ -5523,6 +5660,7 @@ function renderSearch(scroll, notes, q) {
 // Papierkorb
 function renderTrash(scroll) {
   const list = trashedNotes();
+  scroll.append(pageTitle("Papierkorb", list.length));
   scroll.append(el("div", { class: "trhead" }, el("p", { class: "phint", text: `Gelöschte Notizen bleiben ${TRASH_DAYS} Tage hier und werden danach endgültig entfernt – auch in Google Drive.` }),
     list.length ? (() => { let armed = false; const b = el("button", { type: "button", class: "btn ghost small", text: "Papierkorb leeren", onclick: async () => {
       if (!armed) { armed = true; b.textContent = "Wirklich alle endgültig löschen?"; return; }

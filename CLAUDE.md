@@ -32,10 +32,20 @@ Live: https://imh-hannover.github.io/IMH-Notizbuch/ (GitHub Pages, Push auf `mai
   Datenformat dort in `connector/src/format.js` gespiegelt – bei Formatänderungen in index.html mitziehen. Die App schreibt dafür `_suche.json` je Notizbuch (`Sync.searchIndex`).
   Veröffentlichen: GitHub-Aktion „Connector bereitstellen“ (Push auf main unter `connector/`). Tests: `cd connector && npm test`, `tests/run_connector.js`.
 
+## Synchronisierung (Ablauf)
+- Start/Rückkehr/alle 45 s: `Sync.quiet` fragt die Drive-Änderungsliste ab (Merker `syncst` bleibt auf dem Gerät, beliebig alt), lädt Geändertes sofort und gleichzeitig (`pullMany`, 6 parallel) und zeigt es laufend an (`showSoon`). Erst danach der volle Lauf (`run`): zuerst alle Notizbücher holen, dann hochladen, PDF-Kopien, Suchindex.
+- `meta.dr` = Drive-Stand je Notiz (`driveOf`): Listenvergleiche laufen darüber, ohne jede Notiz ganz zu lesen. Wer `notes` schreibt, muss `meta` über `metaOf` mitschreiben.
+- `syncLibrary(ids, sp, true)` liest nur; ein Ladefehler der Ordnerliste bricht ab, damit sie nie überschrieben wird.
+
+## Gestaltung
+- Wie IMH Finanzen: letzter CSS-Block „Gestaltung wie IMH Finanzen“ (Navy-Seitenleiste, goldene Kanten, Überschriften mit Gold-Balken `.sectitle`/`pageTitle`). Oberfläche Inter + Space Grotesk (`vendor/fonts`).
+- Notizinhalt bleibt Manrope/Caveat (`--f-note`, `FONT`, `mmFont`), sonst verschieben sich bestehende Texte.
+
 ## Testen
 Playwright (Chromium vorinstalliert). Kein lokaler Server nötig: die Tests liefern die Dateien über `ctx.route` aus und hängen an das Ende der IIFE ein
 `Object.assign(window,{…})`, damit Interna erreichbar sind. Google Drive, GIS, Vision, Vertex, IMH Chat und Pipedrive sind nachgebaut (`tests/drivemock.js`).
 Aufruf aus einem Arbeitsordner außerhalb des Repos (Screenshots landen im aktuellen Ordner): `node /home/user/imh-notizbuch/tests/run_chat.js`.
+Funktionsprüfung quer durch die App: `tests/run_funktionen.js` (Gruppen uebersicht, editor, stift, dateien, sicherheit), Schnellstart der Synchronisierung: `tests/run_sync_schnell.js`.
 Syntaxprüfung: größtes `<script>` aus index.html extrahieren und `node --check`.
 
 ## Mindmap

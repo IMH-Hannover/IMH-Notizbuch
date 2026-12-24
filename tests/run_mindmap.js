@@ -23,7 +23,7 @@ const scribble = (x, y, w) => { const out = []; for (let i = 0; i <= 24; i++) ou
 const scr = (p, id) => p.evaluate((id) => { const pg = state.note.pages[0], r = mmRect(pg, id); const [a, b] = E.toScreen(pg, r[0], r[1]), [c, d] = E.toScreen(pg, r[2], r[3]), q = document.getElementById('stage').getBoundingClientRect(); return { x: (a + c) / 2, y: (b + d) / 2, x0: a, y0: b, x1: c, y1: d, X: q.left + (a + c) / 2, Y: q.top + (b + d) / 2 }; }, id);
 
 (async () => {
-  const b = await chromium.launch();
+  const b = await chromium.launch({ env: { ...process.env, LC_ALL: 'C.UTF-8' } });
   const ctx = await b.newContext({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 1 });
   await ctx.route('http://localhost:8765/**', serve);
   await ctx.route('https://accounts.google.com/**', (r) => r.fulfill({ contentType: 'text/javascript', body: GIS })); await ctx.route('https://www.googleapis.com/**', handle);
