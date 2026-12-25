@@ -45,7 +45,7 @@ async function vertex(route) {
   console.log('Kontextmenü Schreibfeld blockiert:', await p.evaluate(() => { const d = document.createElement('div'); d.className = 'textedit'; document.querySelector('#stage').append(d); const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); d.dispatchEvent(e); d.remove(); return e.defaultPrevented; }),
     '| Fläche blockiert:', await p.evaluate(() => { const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); document.querySelector('#stage').dispatchEvent(e); return e.defaultPrevented; }));
   // 4. Deal verknüpft → Abschrift → automatisch an Pipedrive
-  await p.evaluate(() => { localStorage.setItem('imh:pd', 'TESTKEY'); state.note.pd = [{ id: 4711, title: 'Wiesingstraße', org: '' }]; markDirtyAll(); });
+  await p.evaluate(() => { localStorage.setItem('imh:pd', 'TESTKEY'); localStorage.setItem('imh:dealziel', 'pd'); state.note.pd = [{ id: 4711, title: 'Wiesingstraße', org: '' }]; markDirtyAll(); });
   await p.evaluate(() => Rec.start()); await p.waitForTimeout(7000); await p.evaluate(() => Rec.stop()); await p.waitForTimeout(7000);
   const notes = pd.filter((x) => x.path.endsWith('/notes'));
   console.log('Pipedrive-Notizen:', notes.length, notes[0] && JSON.parse(notes[0].body).deal_id, notes[0] && JSON.parse(notes[0].body).content.slice(0, 260));

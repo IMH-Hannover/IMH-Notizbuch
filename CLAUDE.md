@@ -15,7 +15,7 @@ Live: https://imh-hannover.github.io/IMH-Notizbuch/ (GitHub Pages, Push auf `mai
   Abschnitte per Suche nach `/* =====` bzw. `/* -----` finden, z. B. „Codierung“, „Zeichnen“, „Synchronisierung“, „Aufgaben → IMH Chat“,
   „Pipedrive“, „Google Cloud: Handschrifterkennung“, „Abschrift und Zusammenfassung“, „Auswahl (Lasso)“, „Eingabe“, „Render“.
 - `sw.js` Offline/Updates · `android/` WebView-Hülle (Paket de.imh.notizbuch, `Native.*`-Brücke) · `vendor/pdfjs`.
-- Datenmodell: Notiz `{id, title, folder, pages:[{id, tpl, h, paper, items}], au:[Aufnahmen], pd:[Pipedrive-Deals]}`.
+- Datenmodell: Notiz `{id, title, folder, pages:[{id, tpl, h, paper, items}], au:[Aufnahmen], pd:[Pipedrive-Deals], crm:[CRM-Verknüpfungen]}`.
   Items im Speicher als Objekte, auf Platte als Strings (`encodeItem`/`decodeItem`): `t:0` Strich, `t:1` Form, `t:2` Text (`txt`, `task`, `box`, `hw`), `t:3` Bild.
   Seitenbreite `PW`; Koordinaten in Seiteneinheiten.
 - IndexedDB-Stores: notes, meta (`metaOf`: Kachel-Daten, `ft` = Suchtext), folders, blobs, kv. Sync mit Google Drive (Ordner „IMH Notizbuch“), Drei-Wege-Merge `merge3`.
@@ -25,7 +25,9 @@ Live: https://imh-hannover.github.io/IMH-Notizbuch/ (GitHub Pages, Push auf `mai
 ## Anbindungen
 - **Google Cloud Projekt `imh-notizbuch`** (bezahltes Rechnungskonto): Vision (Handschrift, `Cloud`, `Ocr` für die Suche) und Vertex AI/Gemini (`Vx`, `Transcribe`: Abschrift + Zusammenfassung von Aufnahmen). Header `x-goog-user-project: imh-notizbuch`.
 - **IMH Chat** (Repo IMH-Hannover-Team/IMH-Chat): Aufgaben über `POST https://imh-chat.web.app/notizbuch` (`ChatTasks`, Google-Token als Bearer). Plaketten `it.task = {id, l:"chat", due, done}`; alte `l` = Google-Tasks-Liste. PDF-Übergabe per postMessage (`sendToChat`).
-- **Pipedrive** (`PD`, persönlicher API-Schlüssel je Gerät in localStorage `imh:pd`): Deal verknüpfen, PDF anhängen, Gesprächszusammenfassungen automatisch als Deal-Notiz (`pdSendSummaries`, gesendet in `tr.pd`).
+- **IMH CRM** (`CRM`, `openCrmDeals`, Repo IMH-CRM, dort `docs/notizbuch.md`): „Deal“ verknüpft eine Notiz mit Deals; danach geht nach jeder Bearbeitung eine Kopie (PDF, Text, erkannter Text, Gesprächszusammenfassungen, nie Aufnahmen) per `POST …/crmNotizbuch` ans CRM. Nur eigene, ausdrücklich bestätigte Verknüpfungen (`crm:[{id, t, p, von, v, am, aus?, w?}]`, Gelöstes bleibt als Merker, `crmMerge`).
+  Übertragen wird erst nach dem Abgleich mit Drive (Dateiversion = Fassung), beim Schließen oder nach 60 s Ruhe, nur bei geändertem Inhalt (`CRM.hash`). Stand je Gerät in kv `crmst`, Anzeige `#crmchip`. Freigabe `userinfo.email` je Gerät (`imh:crmid`). Knoten-Deal `crm:{id,t}` ist nur ein Verweis. Test: `tests/run_crm.js`.
+- **Pipedrive** (nur noch mit `imh:dealziel` = `pd`, umschaltbar im Deal-Dialog; bis zur Umstellung) (`PD`, persönlicher API-Schlüssel je Gerät in localStorage `imh:pd`): Deal verknüpfen, PDF anhängen, Gesprächszusammenfassungen automatisch als Deal-Notiz (`pdSendSummaries`, gesendet in `tr.pd`).
 - **Plaud-Rekorder** (Abschnitt „Audiodateien importieren & Plaud-Rekorder“): inoffizielle Plaud-Web-API, nur in der Android-Hülle (`Native.http`, ab Hüllen-Version 9, wegen CORS). Anmeldung per E-Mail-Code (`imh:plaud` in localStorage: api, ut, Workspace-Token wt), alle 5 Min. neue Aufnahmen → eigene Notiz mit `au.src = "plaud:<id>"`, Abschrift über `Transcribe`, danach Zusammenfassung auf die Seite (`audioNoteFill`). Audiodateien gehen außerdem über Datei-Import, Ziehen und Android-Teilen. Test: `tests/run_plaud.js`.
 - To-dos entstehen nur per Lasso → Aufgabe (gezeichnete Kästchen sind abgeschaltet).
 - **Claude-Connector** (`connector/`, MCP-Server auf Cloud Run in `imh-notizbuch`, Doku `connector/README.md`): liest/ergänzt dieselben Drive-Dateien, nie überschreiben.
@@ -55,7 +57,7 @@ Syntaxprüfung: größtes `<script>` aus index.html extrahieren und `node --chec
 - Knoten unveränderlich behandeln (`mmUpdate` → `replaceItems`), sonst greifen Rückgängig und Zusammenführen nicht. Tests: `tests/run_mindmap.js` (Tablet/PC), `tests/run_mindmap_handy.js` (Handy, KI nachgebaut).
 - KI über `Vx` (Gemini): `mmIdeas` (Äste erweitern), `mmMake` (Mindmap aus Text/Foto). `mmToText` Handschrift → `tx`. Fokus `MMS.focus` (nur Ast, in `mmLayout`).
 - Rahmen `bd:1` und Fazit-Klammer `sm` am Knoten (`N.bdB`/`N.smB` in `mmLayout`), Gliederung als Word (`mmDocx`) und Google Doc (`mmOutlineHtml` → Drive), Handgesten `mmGesture` (Kreis → Knoten, Linie → Pfeil/Ast).
-- Aufgaben-Übersicht `mmTasksSheet` (mehrere Knoten → IMH Chat), Deal am Knoten `pd:{id,t}` (`mmDealPop`), Pfeil-Beschriftung `tx` am `L`-Item (`mmLinkEdit`, Treffer über `MMS.lp`), Präsentieren `mmShow`. Format in `connector/src/format.js` gespiegelt.
+- Aufgaben-Übersicht `mmTasksSheet` (mehrere Knoten → IMH Chat), Deal am Knoten `crm:{id,t}`, alt `pd:{id,t}` (`mmDealPop`, `mmPdPop`), Pfeil-Beschriftung `tx` am `L`-Item (`mmLinkEdit`, Treffer über `MMS.lp`), Präsentieren `mmShow`. Format in `connector/src/format.js` gespiegelt.
 
 ## Offen
 - Connector läuft (https://notizbuch-connector-500521678983.europe-west3.run.app/mcp, Projektnummer 500521678983, Aufruf ohne Cloud-Run-Rechteprüfung wegen Domain-Richtlinie). In claude.ai bisher nur im Konto buchhaltung@ eingebunden; für alle: Organisationseinstellungen → Connectors.

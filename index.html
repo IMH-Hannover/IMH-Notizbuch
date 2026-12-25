@@ -364,6 +364,15 @@ body{-webkit-touch-callout:none}
 .pdrow{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-size:.95rem}
 .pdrow span,.pdpick span{font-size:.8rem;color:var(--muted)}
 .pdrow.on{border-color:var(--accent);box-shadow:0 0 0 2px rgba(42,92,143,.15)}
+.crmbody{display:flex;flex-direction:column;gap:14px;min-width:0}.crmlinks{display:flex;flex-direction:column;gap:8px}.crmlinks:empty{display:none}.crmlinks>.phint{margin:0}
+.crmlink{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+.crmt{display:flex;flex-direction:column;gap:2px;flex:1 1 180px;min-width:0;overflow-wrap:anywhere}.crmt span{font-size:.8rem;color:var(--muted)}.crmk{display:flex;gap:6px;flex-wrap:wrap}
+.crmlink.ok .crms{color:#2e7d4f;font-weight:600}.crmlink.err .crms{color:var(--danger);font-weight:600}
+.crmwer{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:10px;border:1px solid var(--gold,#b8894a);font-size:.92rem;line-height:1.45}.crmwer p{margin:0}
+.crmsheet .pdrow:disabled{opacity:.55}
+.crmchip{display:inline-flex;align-items:center;gap:6px;flex:none;height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--muted);font-size:.75rem;font-weight:600;white-space:nowrap;cursor:pointer;max-width:300px;overflow:hidden}
+.crmchip[hidden]{display:none}.crmchip i{width:8px;height:8px;border-radius:50%;background:#d49a1c;flex:none}.crmchip.ok i{background:#3a9a5b}.crmchip.err i{background:var(--danger)}.crmchip.err{color:var(--danger);border-color:currentColor}.crmchip .kurz{display:none}
+@media (max-width:1180px){.crmchip .lang{display:none}.crmchip .kurz{display:inline}}
 .pdpick{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:10px;background:rgba(42,92,143,.07)}
 .thumb .chgbadge{position:absolute;left:6px;top:6px;padding:2px 8px;border-radius:999px;background:#d68c00;color:#fff;font-size:.72rem;font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.25)}
 .freshbar{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:6px 8px 6px 14px;border-radius:999px;background:var(--panel);box-shadow:0 4px 16px rgba(0,0,0,.18);font-size:.9rem;z-index:6;white-space:nowrap}
@@ -1706,12 +1715,13 @@ const fetchT = (url, opts = {}, ms = 60000) => { const ctl = new AbortController
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej({ code: "timeout" }), ms))]);
 const retry = (fn) => fn();
 const kvGet = (k) => Store.get("kv", k).catch(() => undefined), kvPut = (k, v) => Store.put("kv", k, v).catch(() => {});
-// Suchtext einer Notiz: getippter Text, Pipedrive-Deals, Vorlagenname
+// Suchtext einer Notiz: getippter Text, Deals, Vorlagenname
 function fullText(r) {
   const out = [];
   for (const p of r.pages || []) for (const x of p.items || []) if (typeof x === "string" && x[0] === "T") { try { const t = JSON.parse(x.slice(1)).txt; if (t) out.push(t); } catch {} }
   else if (typeof x === "string" && x[0] === "N") { try { const o = JSON.parse(x.slice(1)); out.push(o.tx || "", o.r || "", o.n || "", o.sm || ""); } catch {} }
   for (const d of r.pd || []) out.push(d.title, d.org || "");
+  for (const d of crmAktiv(r)) out.push(d.t);
   for (const a of r.au || []) if (a.tr) { const m = a.tr.sum || {}; out.push(m.titel || "", m.kurz || "", ...(m.punkte || []), ...(m.todos || []).map((t) => t.was || "")); }
   const f = (r.pages || []).map((p) => p.tpl).find((t) => t && t.startsWith("f_")); if (f) { const k = f.split("_")[1]; if (FORMS[k]) out.push(FORMS[k].name); }
   if (typeof Ocr !== "undefined") out.push(Ocr.textOf(r));
@@ -1722,7 +1732,7 @@ const norm = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
 // dr: Drive-Stand der Notiz (Datei, Version, Notizbuch, Vorschaubilder) – damit der Abgleich nicht jede Notiz komplett lesen muss
 const driveOf = (r) => ({ i: r.drive?.id || "", v: String(r.drive?.version ?? ""), s: r.drive?.space || "", p: Object.values(r.drive?.prev || {}).map((p) => p.name) });
-const metaOf = (r) => ({ id: r.id, dr: driveOf(r), title: r.title, folder: r.folder || "", created: r.created, updated: r.updated, pages: r.pages.map((p) => p.id), dirty: !!r.dirty, deleted: !!r.deleted, pinned: !!r.pinned, au: (r.au || []).length, tk: r.pages.reduce((a, p) => a + (p.items || []).filter((x) => typeof x === "string" && x[0] === "T" && x.includes('"task":') && !x.includes('"done":1')).length, 0), chg: r.chg || null, tr: r.trashed || 0, ft: fullText(r), ...((r.au || []).some((a) => a.src) ? { aus: r.au.map((a) => a.src).filter(Boolean) } : {}) });
+const metaOf = (r) => ({ id: r.id, dr: driveOf(r), title: r.title, folder: r.folder || "", created: r.created, updated: r.updated, pages: r.pages.map((p) => p.id), dirty: !!r.dirty, deleted: !!r.deleted, pinned: !!r.pinned, au: (r.au || []).length, tk: r.pages.reduce((a, p) => a + (p.items || []).filter((x) => typeof x === "string" && x[0] === "T" && x.includes('"task":') && !x.includes('"done":1')).length, 0), chg: r.chg || null, tr: r.trashed || 0, ft: fullText(r), ...(r.crm?.length ? { crm: r.crm } : {}), ...((r.au || []).some((a) => a.src) ? { aus: r.au.map((a) => a.src).filter(Boolean) } : {}) });
 
 async function initApp() {
   Lock.boot();
@@ -1777,7 +1787,7 @@ async function updateNoteMeta(id, patch) {
   if (state.note && state.note.id === id) { if (patch.title) state.note.title = patch.title; if (patch.folder != null) state.note.folder = patch.folder; }
   Sync.soon();
 }
-async function deleteNote(id) { await updateNoteMeta(id, { trashed: Date.now() }); } // in den Papierkorb
+async function deleteNote(id) { const l = crmAktiv(state.notes.get(id)); await updateNoteMeta(id, { trashed: Date.now() }); if (l.length) toastLib("Die Kopie dieser Notiz im CRM bleibt. Zum Entfernen die Notiz wiederherstellen und die Verknüpfung lösen."); } // in den Papierkorb
 async function restoreNote(id) { await updateNoteMeta(id, { trashed: 0 }); }
 async function purgeNote(id) { await updateNoteMeta(id, { deleted: true }); thumbUrls.delete(id); }   // endgültig
 const TRASH_DAYS = 30;
@@ -1976,10 +1986,12 @@ const Sync = {
   refreshUi() {
     const box = $("#syncbox"); if (box) box.replaceWith(syncBox());
     if (state.note && state.note.status !== "busy" && state.note.status !== "err") setStatus("ok", this.label());
+    crmChip();
   },
   async resetForAccount() {
     this.ids = null; this.spaces = []; localStorage.removeItem("imh:lastSync"); this.last = 0; this.idleOk = false; this.chgTok = null;
-    for (const k of ["ids", "lib", "spaces", "syncst"]) await Store.del("kv", k).catch(() => {});
+    CRM.st = null; localStorage.removeItem("imh:crmid");
+    for (const k of ["ids", "lib", "spaces", "syncst", "crmst"]) await Store.del("kv", k).catch(() => {});
     for (const f of await Store.all("folders")) { if (f.isSpace) { await Store.del("folders", f.id); state.folders.delete(f.id); continue; } if (spaceOfFolder(f.id)) continue; f.dirty = true; await Store.put("folders", f.id, f); }
     for (const m of await Store.all("meta")) {
       const r = await Store.get("notes", m.id); if (!r) continue;
@@ -2109,7 +2121,7 @@ const Sync = {
     if (quiet) {
       this.running = true; let ok = false;
       try { ok = await this.quiet(); } finally { this.running = false; }
-      if (ok && !this.again) { Sign.refresh(); this.last = Date.now(); localStorage.setItem("imh:lastSync", String(this.last)); this.refreshUi(); return; }
+      if (ok && !this.again) { Sign.refresh(); CRM.soon(); this.last = Date.now(); localStorage.setItem("imh:lastSync", String(this.last)); this.refreshUi(); return; }
       this.again = false; // der volle Lauf unten deckt es ab
     }
     this.running = true; this.err = ""; this.prevBudget = 6; this.idleOk = false; this.refreshUi();
@@ -2143,7 +2155,7 @@ const Sync = {
       if (e && e.code === "http404") { this.ids = null; await Store.del("kv", "ids").catch(() => {}); }
       if (e && e.code !== "auth" && e.code !== "offline" && e.code !== "signedout") this.err = e.code || "fehler";
     } finally {
-      this.running = false; this.prog = ""; this.refreshUi(); Ocr.soon(6000);
+      this.running = false; this.prog = ""; this.refreshUi(); Ocr.soon(6000); CRM.soon();
       if (this.changed) { this.changed = false; renderLibSoon(); }
       if (this.waitOpen) { this.waitOpen = false; this.again = false; this.waitN = Math.min((this.waitN || 0) + 1, 5); this.soon(Math.min(60000, 2000 * 2 ** this.waitN)); } // geöffnete Notiz in Bearbeitung: 4 s, 8 s … höchstens 60 s
       else if (this.again) { this.again = false; this.waitN = 0; this.soon(1500); }
@@ -2182,6 +2194,7 @@ const Sync = {
     let rec;
     if (!local || !local.dirty) rec = { ...rr, dirty: false, deleted: !!rr.deleted, ...(local && local.gone ? { gone: local.gone } : {}) };
     else rec = { ...merge3(local, rr, local.drive && local.drive.base), dirty: true, deleted: !!local.deleted };
+    { const l = crmMerge(local?.crm, rr.crm); if (l.length) rec.crm = l; else delete rec.crm; if (JSON.stringify(l) !== JSON.stringify(rr.crm || [])) rec.dirty = true; } // Deal-Verknüpfungen beider Stände; was Drive fehlt, geht wieder hoch
     rec.drive = { ...(local && local.drive), id: f.id, version: f.version, base, space: sp };
     rec.seen = local?.seen; // was hier schon gesehen wurde
     const by = f.lastModifyingUser;
@@ -2230,7 +2243,7 @@ const Sync = {
         const cv = await Drive.json(`${DRIVE}/files/${rec.drive.id}?fields=version&supportsAllDrives=true`).catch((e) => { if (e.code === "auth" || e.code === "offline") throw e; return null; });
         if (cv && String(cv.version) !== String(rec.drive.version)) { this.again = true; continue; }
       }
-      const body = JSON.stringify({ v: 3, id: rec.id, title: rec.title, folder: rec.folder || "", created: rec.created, updated: rec.updated, pinned: !!rec.pinned, ...(rec.pd?.length ? { pd: rec.pd } : {}), ...(rec.au?.length ? { au: rec.au } : {}), ...(rec.trashed ? { trashed: rec.trashed } : {}), ...(rec.cust ? { cust: true } : {}), ...(rec.by ? { by: rec.by } : {}), ...(rec.src ? { src: rec.src } : {}), pages: rec.pages });
+      const body = JSON.stringify({ v: 3, id: rec.id, title: rec.title, folder: rec.folder || "", created: rec.created, updated: rec.updated, pinned: !!rec.pinned, ...(rec.pd?.length ? { pd: rec.pd } : {}), ...(rec.crm?.length ? { crm: rec.crm } : {}), ...(rec.au?.length ? { au: rec.au } : {}), ...(rec.trashed ? { trashed: rec.trashed } : {}), ...(rec.cust ? { cust: true } : {}), ...(rec.by ? { by: rec.by } : {}), ...(rec.src ? { src: rec.src } : {}), pages: rec.pages });
       let res = null;
       if (rec.drive && rec.drive.id) {
         try { res = await Drive.update(rec.drive.id, body, "application/json", { description: rec.title }); }
@@ -2515,7 +2528,8 @@ function merge3(local, remote, base) {
     pages.push({ ...metaSrc, id, items });
   }
   const au = [...(remote.au || [])]; for (const a of local.au || []) { const i = au.findIndex((x) => x.id === a.id); if (i < 0) au.push(a); else if (a.tr && (a.tr.at || 0) > (au[i].tr?.at || 0)) au[i] = { ...au[i], tr: a.tr }; }
-  return { ...remote, au, cust: !!newer.cust, by: newer.by || "", trashed: newer.trashed || 0, title: newer.title, folder: newer.folder, pinned: newer.pinned, updated: Math.max(local.updated || 0, remote.updated || 0), pages, ...(local.gone ? { gone: local.gone } : {}) };
+  const crm = crmMerge(local.crm, remote.crm);
+  return { ...remote, au, ...(crm.length ? { crm } : {}), cust: !!newer.cust, by: newer.by || "", trashed: newer.trashed || 0, title: newer.title, folder: newer.folder, pinned: newer.pinned, updated: Math.max(local.updated || 0, remote.updated || 0), pages, ...(local.gone ? { gone: local.gone } : {}) };
 }
 // Läuft in der geöffneten Notiz gerade eine Eingabe? Dann warten Änderungen aus Drive bis danach.
 const openBusy = (nid) => !!state.note && state.note.id === nid && state.view === "edit" && (!!E.busy?.() || !!textEd || !!mmTextEl || !!MMS.drag);
@@ -2529,7 +2543,7 @@ function applyToOpen(rec, savedLocal) {
   const memEnc = n.pages.map((p) => p.items.map(encodeCached));
   const unsaved = n.ver !== n.savedVer || (!!savedLocal && (savedLocal.pages.length !== n.pages.length || savedLocal.pages.some((p, i) => p.id !== n.pages[i].id || (p.items || []).length !== memEnc[i].length || (p.items || []).some((x, k) => x !== memEnc[i][k]))));
   if (unsaved) {
-    const mem = { updated: Date.now(), title: n.title, folder: n.folder, pinned: n.pinned, gone: savedLocal?.gone, pages: n.pages.map((p) => ({ ...pageMetaOf(p), id: p.id, items: p.items.map(encodeCached) })) };
+    const mem = { updated: Date.now(), crm: n.crm, title: n.title, folder: n.folder, pinned: n.pinned, gone: savedLocal?.gone, pages: n.pages.map((p) => ({ ...pageMetaOf(p), id: p.id, items: p.items.map(encodeCached) })) };
     const b = savedLocal ? { pages: savedLocal.pages.map((p) => p.id), items: Object.fromEntries(savedLocal.pages.map((p) => [p.id, p.items || []])) } : null;
     rec = merge3(mem, rec, b);
   }
@@ -2545,6 +2559,7 @@ function applyToOpen(rec, savedLocal) {
     return pg;
   });
   n.pd = Array.isArray(rec.pd) ? rec.pd : []; // fehlt das Feld in Drive, ist die Liste dort leer (z. B. letzte Aufnahme gelöscht)
+  n.crm = crmMerge(n.crm, rec.crm); crmChip();
   n.au = Array.isArray(rec.au) ? rec.au : [];
   n.cust = !!rec.cust;
   n.title = rec.title; const ti = $("#note-title"); if (ti) ti.textContent = rec.title;
@@ -3074,13 +3089,13 @@ async function buildPdf(pages, seal) { // pages: [{jpeg: Uint8Array, w, h (px), 
   if (seal) blob.seal = { brAt, cAt };
   return blob;
 }
-async function notePdfFile(id, say) {
-    const r = await notePdfPages(id, say); if (!r) return null;
+async function notePdfFile(id, say, k) {
+    const r = await notePdfPages(id, say, k); if (!r) return null;
     const blob = await buildPdf(r.out), rec = r.rec;
     const name = (rec.title || "Notiz").replace(/[\\/:*?"<>|]/g, "-") + ".pdf";
     return { file: new File([blob], name, { type: "application/pdf" }), blob, name, rec };
 }
-async function notePdfPages(id, say) {
+async function notePdfPages(id, say, k = {}) { // k: kleinere Breite W und Bildgüte q, wenn die Datei sonst zu groß wird
     await Promise.all([IMH_LOGO_READY, FIN_LOGO_READY]);
     if (state.note && state.note.id === id && state.note.ver !== state.note.savedVer) await saveNote(state.note);
     const rec = await Store.get("notes", id); if (!rec) return null;
@@ -3088,13 +3103,13 @@ async function notePdfPages(id, say) {
     for (let i = 0; i < rec.pages.length; i++) {
       say(`PDF wird erstellt: Seite ${i + 1} von ${rec.pages.length} …`);
       const pg = newPage(rec.pages[i]); pg.items = (rec.pages[i].items || []).map(decodeItem).filter(Boolean);
-      const W = 1400, s = W / PW, H = Math.round(pg.h * s);
+      const W = k.W || 1400, s = W / PW, H = Math.round(pg.h * s);
       const c = document.createElement("canvas"); c.width = W; c.height = H;
       let img = null; if (pg.bg) img = await loadImgOnce(pg.bg);
       if (pg.bg && !img) throw { code: "bg", msg: `Seite ${i + 1}: Das Hintergrundbild (PDF/Foto) ist noch nicht auf diesem Gerät. Bitte mit Internetverbindung erneut versuchen.` }; // nie mit grauer Seite exportieren
       if (isMM(pg)) await mmPreload(pg);
       paintPage(c.getContext("2d"), pg, s, { img, gridColor: "#d4deea", gridWidth: 1.4 });
-      const jpeg = new Uint8Array(await (await canvasBlob(c, "image/jpeg", 0.86)).arrayBuffer());
+      const jpeg = new Uint8Array(await (await canvasBlob(c, "image/jpeg", k.q || 0.86)).arrayBuffer());
       c.width = c.height = 1;
       out.push({ jpeg, w: W, h: H, pw: 595.28, ph: 595.28 * pg.h / PW });
     }
@@ -4052,7 +4067,7 @@ async function bgRun() {
     if (Auth.email) {
       await Sync.run();
       await wait(1500); // Aufträge starten 0,5 s nach dem Abgleich
-      while ((Auftrag.busy || runFolderImport.busy) && Date.now() - t0 < 240000) await wait(1000);
+      while ((Auftrag.busy || runFolderImport.busy || CRM.busy) && Date.now() - t0 < 240000) await wait(1000);
     }
   } catch {}
   try { Native.bgDone(); } catch {}
@@ -4075,7 +4090,7 @@ async function openNote(id, preset, fresh) {
   state.view = "edit";
   state.note = { id, title: rec.title || "Notiz", folder: rec.folder || "", created: rec.created || Date.now(), pinned: !!rec.pinned,
     pages: (rec.pages || []).map((p) => { const pg = newPage(p); pg.items = (p.items || []).map(decodeItem).filter(Boolean); return pg; }),
-    cust: !!rec.cust, pd: Array.isArray(rec.pd) ? rec.pd : [], au: Array.isArray(rec.au) ? rec.au : [], undo: [], redo: [], loading: false, status: "ok", statusText: Sync.label(), saveTimer: 0, previewTimer: 0, saving: null, removedPages: [], ver: 0, savedVer: 0 };
+    cust: !!rec.cust, pd: Array.isArray(rec.pd) ? rec.pd : [], crm: Array.isArray(rec.crm) ? rec.crm : [], au: Array.isArray(rec.au) ? rec.au : [], undo: [], redo: [], loading: false, status: "ok", statusText: Sync.label(), saveTimer: 0, previewTimer: 0, saving: null, removedPages: [], ver: 0, savedVer: 0 };
   const n = state.note; n.src = rec.src || "";
   if (!n.pages.length) n.pages.push(newPage(blankLike(null)));
   n.fresh = new Set(); n.freshBy = rec.chg?.by || "";
@@ -4129,7 +4144,7 @@ function saveNote(n) {
     const ver = n.ver;
     try { await withRecLock(n.id, async () => {
       const old = (await Store.get("notes", n.id)) || {};
-      const rec = { ...old, id: n.id, title: n.title, folder: n.folder || "", created: n.created || Date.now(), pinned: !!n.pinned, cust: !!n.cust, by: Auth.email || old.by || "", pd: n.pd || [], au: n.au || [], updated: Date.now(),
+      const rec = { ...old, id: n.id, title: n.title, folder: n.folder || "", created: n.created || Date.now(), pinned: !!n.pinned, cust: !!n.cust, by: Auth.email || old.by || "", pd: n.pd || [], crm: n.crm || [], au: n.au || [], updated: Date.now(),
         pages: n.pages.map((p) => ({ ...pageMetaOf(p), id: p.id, items: p.items.map(encodeCached) })), dirty: true, deleted: false };
       rec.seen = seenOf(rec); delete rec.chg;
       { // hier Gelöschtes merken, damit es beim Zusammenführen mit Drive nicht zurückkommt
@@ -4176,7 +4191,8 @@ function renderEditor() {
     el("div", { class: "trow top" },
       tb("t-back", "Zur Bibliothek", ICON.back, closeNote),
       el("div", { class: "titlebox" }, titleIn,
-        el("button", { type: "button", class: "status", id: "status", title: n.statusText || "Gespeichert", "aria-label": "Speicherstatus", onclick: (e) => toast(e.currentTarget.title, 2500) }, el("i", { html: CLOUD }), el("span", { class: "stx", text: n.statusText || "Gespeichert" }))),
+        el("button", { type: "button", class: "status", id: "status", title: n.statusText || "Gespeichert", "aria-label": "Speicherstatus", onclick: (e) => toast(e.currentTarget.title, 2500) }, el("i", { html: CLOUD }), el("span", { class: "stx", text: n.statusText || "Gespeichert" })),
+        el("button", { type: "button", class: "crmchip", id: "crmchip", hidden: true, onclick: () => openCrmDeals() })),
       el("div", { class: "trow acts" },
         tb("t-undo", "Rückgängig", ICON.undo, undo),
         tb("t-redo", "Wiederholen", ICON.redo, redo),
@@ -4221,7 +4237,7 @@ function renderEditor() {
   app.append(bar, stage);
   if (state.barMin) bar.classList.add("min"), mini.classList.add("on");
   syncToolbar(); syncMini();
-  E.attach(stage);
+  E.attach(stage); CRM.load().then(crmChip);
 }
 function setBarMin(v) {
   state.barMin = v; savePrefs(); closePops();
@@ -4554,7 +4570,7 @@ function toggleInsertMenu(anchor) {
       tile(IC.list, "To-dos", openTaskList, open),
       tile(ICON.task, "Aufgabe → IMH Chat", () => openTaskDialog({ notes: noteRef() })),
       tile(IC.at, "Erwähnen", openMention),
-      tile(IC.deal, "Pipedrive-Deal", openPdAttach, n.pd?.length ? "✓" : 0),
+      tile(IC.deal, dealZiel() === "pd" ? "Pipedrive-Deal" : "CRM-Deal", openDeal, (dealZiel() === "pd" ? n.pd?.length : crmAktiv(n).length) ? "✓" : 0),
       spaceOfFolder(n.folder || "") ? tile(LOCK_ICON, n.cust ? "Für Kunden: ja" : "Für Kunden", openCustShare, n.cust ? "✓" : 0) : null),
     sec("Extras",
       tile(ICON.mic, "Aufnahmen", openAudioList, n.au?.length || 0),
@@ -5107,6 +5123,7 @@ function akteHtml(space, recs, pdfFolder) {
     const tplName = (() => { const f = (r.pages || []).map((p) => p.tpl).find((t) => t && t.startsWith("f_")); const k = f && f.split("_")[1]; return k && FORMS[k] ? FORMS[k].name : ""; })();
     out.push(`<p>Geändert: ${dt(r.updated)}${r.by ? " von " + esc(r.by) : ""} · angelegt: ${dt(r.created || r.updated)} · ${r.pages.length} Seite${r.pages.length === 1 ? "" : "n"}${tplName ? " · Vorlage: " + esc(tplName) : ""} · Für Kunden freigegeben: ${r.cust ? "ja" : "nein (intern)"}<br>PDF: ${esc((r.title || "Notiz").replace(/[\\/:*?"<>|#]/g, "-").slice(0, 80))} [${r.id}].pdf</p>`);
     if (r.pd?.length) out.push(`<p>Pipedrive-Deal: ${r.pd.map((d) => esc(d.title) + (d.org ? " (" + esc(d.org) + ")" : "")).join("; ")}</p>`);
+    if (crmAktiv(r).length) out.push(`<p>CRM-Deal: ${crmAktiv(r).map((d) => esc(d.t) + (d.p ? " (" + esc(d.p) + ")" : "")).join("; ")}</p>`);
     const texts = [], todos = [], ment = []; let ink = 0, photos = 0;
     r.pages.forEach((p, i) => {
       if (p.ph) photos++;
@@ -5183,7 +5200,258 @@ function openCustShare() {
   document.body.append(scrim);
 }
 
-/* ---------- Pipedrive ---------- */
+/* ---------- CRM-Deals ----------
+   Verknüpfte Notizen gehen als Kopie (PDF, Text, Gesprächszusammenfassungen; nie Tonaufnahmen) ans IMH CRM: nur sie, nur nach ausdrücklicher Bestätigung und danach
+   nach jeder Bearbeitung. Das CRM holt nie etwas aus Drive. Beschrieben in IMH-CRM, docs/notizbuch.md.
+   n.crm = [{ id: Deal, t: Titel, p: Pipeline, von: E-Mail, v: Verknüpfung, am, aus?: gelöst am, w?: „behalten“ | „entfernen“ }]. Gelöste bleiben als Merker stehen, damit sie beim
+   Zusammenführen zweier Geräte nicht wiederkommen. Übertragen wird erst, was in Drive gesichert ist: Dessen Versionsnummer entscheidet im CRM, welche Fassung die neuere ist. */
+const CRM_URL = "https://europe-west3-imh-chat.cloudfunctions.net/crmNotizbuch", CRM_APP = "https://imh-crm.web.app";
+const EMAIL_SCOPE = "https://www.googleapis.com/auth/userinfo.email";
+const CRM_RUHE = 60000, CRM_PDF_MAX = 20 * 1048576, CRM_MAX = { text: 30000, erkannt: 30000, zusammenfassung: 20000 };
+// Wohin „Deal“ führt: CRM, bis zur Umstellung je Gerät auch noch Pipedrive
+const dealZiel = () => { try { return localStorage.getItem("imh:dealziel") === "pd" ? "pd" : "crm"; } catch { return "crm"; } };
+const setDealZiel = (z) => { try { if (z === "pd") localStorage.setItem("imh:dealziel", "pd"); else localStorage.removeItem("imh:dealziel"); } catch {} };
+const openDeal = () => (dealZiel() === "pd" ? openPdAttach() : openCrmDeals());
+const crmAktiv = (r) => (r?.crm || []).filter((l) => !l.aus);
+const crmDealUrl = (id) => `${CRM_APP}/#karte/${encodeURIComponent(id)}`;
+const dealUrl = (d) => (typeof d.id === "string" ? crmDealUrl(d.id) : dealZiel() === "pd" ? PD.dealUrl(d.id) : crmDealUrl("pd-deal-" + d.id)); // alte Pipedrive-Nummern treffen im CRM den übernommenen Deal
+// Beide Stände vereinen: Neues bleibt, Gelöstes bleibt gelöst
+function crmMerge(a, b) {
+  const m = new Map();
+  for (const l of [...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])]) { if (!l || !l.v || !l.id) continue; const o = m.get(l.v); m.set(l.v, !o ? l : (l.aus || 0) > (o.aus || 0) ? { ...o, ...l } : { ...l, ...o }); }
+  const l = [...m.values()].sort((x, y) => (x.am || 0) - (y.am || 0) || (x.v < y.v ? -1 : 1)), viel = l.filter((x) => x.aus).slice(0, -50); // alte Merker fallen irgendwann weg
+  return l.filter((x) => !viel.includes(x));
+}
+const CRM = {
+  busy: "", again: false, timer: 0, st: null, eilig: "",
+  // st je Verknüpfung (nur auf diesem Gerät): h zuletzt übertragener Inhalt, f/ver geprüfte Drive-Fassung, at Stand im CRM, err Meldung, next frühester neuer Versuch, n Versuche, done gelöst gemeldet
+  async load() { if (!this.st) { const s = await kvGet("crmst"); this.st = s && s.email === Auth.email ? s.m : {}; } return this.st; },
+  save() { return kvPut("crmst", { email: Auth.email, m: this.st }); },
+  mine: (l) => !!Auth.email && l.von === Auth.email.toLowerCase(),
+  async call(aktion, data = {}) {
+    if (navigator.onLine === false) throw { code: "offline" };
+    const t = await Auth.token(); let r;
+    try { r = await fetchT(CRM_URL, { method: "POST", headers: { Authorization: "Bearer " + t, "Content-Type": "application/json" }, body: JSON.stringify({ aktion, ...data }) }, 180000); }
+    catch { throw { code: "net" }; }
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) return j;
+    if (r.status === 401) { Auth.reject(); throw { code: "auth" }; }
+    if (j.grund === "email") localStorage.removeItem("imh:crmid");
+    throw { code: "http" + r.status, status: r.status, grund: j.grund || "", msg: j.fehler || "" };
+  },
+  why(e) {
+    if (e?.code === "offline" || navigator.onLine === false) return "Keine Internetverbindung – wird nachgeholt.";
+    if (e?.code === "signedout") return "Bitte zuerst in der Übersicht mit Google anmelden.";
+    if (e?.code === "auth") return "Google-Anmeldung abgelaufen – bitte in der Übersicht auf das Konto tippen.";
+    if (e?.code === "net") return "Das CRM ist gerade nicht erreichbar.";
+    return e?.msg || "Das CRM meldet einen Fehler (" + (e?.code || "unbekannt") + ").";
+  },
+  // Das CRM erkennt die Person an der E-Mail-Adresse im Google-Zugang. Muss direkt aus einem Tippen heraus aufgerufen werden.
+  get frei() { return localStorage.getItem("imh:crmid") === "1"; },
+  freigeben() {
+    if (!Auth.email) return Promise.reject({ code: "signedout" });
+    if (!Auth.client) { Auth.load().catch(() => {}); return Promise.reject({ code: "http", msg: "Bitte noch einmal tippen." }); }
+    Auth.needsTap = false;
+    return Auth._request({ scope: Cloud.scopes(false) + " " + EMAIL_SCOPE, include_granted_scopes: true, login_hint: Auth.email, prompt: "" }, 180000).then(() => { localStorage.setItem("imh:crmid", "1"); });
+  },
+  // Verknüpfungen einer Notiz ändern (geöffnet oder nicht)
+  async setLinks(id, fn) {
+    const n = state.note?.id === id ? state.note : null;
+    if (n) { n.crm = fn(n.crm || []); markDirtyAll(); return; }
+    const r = await Store.get("notes", id); if (r) await updateNoteMeta(id, { crm: fn(r.crm || []) });
+  },
+  // Inhalt, an dem „hat sich etwas geändert“ hängt: ohne Ordner, Anheften und Verknüpfungen, auf jedem Gerät gleich
+  async hash(r) {
+    const s = JSON.stringify(["v1", r.title || "", r.pages.map((p) => [p.id, p.h || 0, p.bg || "", p.tpl || "", p.paper || "", p.sc || 0, p.ph || 0, p.items || []]), (r.au || []).filter((a) => a.tr?.sum).map((a) => [a.id, a.tr.sum])]);
+    return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  },
+  texte(r) {
+    const viele = r.pages.length > 1, seite = (i, t) => (t ? (viele ? `Seite ${i + 1}:\n` : "") + t : "");
+    const text = r.pages.map((p, i) => {
+      const pg = newPage(p); pg.items = (p.items || []).map(decodeItem).filter(Boolean);
+      if (isMM(pg)) return seite(i, crmMindmap(pg));
+      return seite(i, pg.items.filter((it) => it.t === 2 && it.txt && it.txt.trim()).sort((a, b) => a.y - b.y || a.x - b.x).map((it) => (it.box ? (it.box.d ? "[x] " : "[ ] ") : it.task ? (it.task.done ? "[erledigt] " : "[offen] ") : it.mn ? "@" : "") + it.txt.trim()).join("\n"));
+    }).filter(Boolean).join("\n\n");
+    const erkannt = r.pages.map((p, i) => { const o = Ocr.map[p.id]; return seite(i, o && o.t && Ocr.needs(p) && o.h === Ocr.hashOf(p) ? o.t : ""); }).filter(Boolean).join("\n\n");
+    const aus = { text, erkannt, zusammenfassung: (r.au || []).filter((a) => a.tr?.sum).map(trSummaryText).join("\n\n———\n\n") };
+    let gekuerzt = false; for (const k in CRM_MAX) if (aus[k].length > CRM_MAX[k]) { aus[k] = aus[k].slice(0, CRM_MAX[k]); gekuerzt = true; }
+    return { ...aus, ...(gekuerzt ? { gekuerzt } : {}) };
+  },
+  soon(ms = 1500) { clearTimeout(this.timer); this.timer = setTimeout(() => this.run().catch(() => {}), ms); },
+  // Notizen mit eigener Verknüpfung, bei denen etwas aussteht (nur Kachel-Daten, ohne jede Notiz zu lesen)
+  offen(m) {
+    const S = this.st || {}, l = (m.crm || []).filter((x) => this.mine(x));
+    return { loesen: l.filter((x) => x.aus && !S[x.v]?.done), senden: m.tr || m.deleted ? [] : l.filter((x) => !x.aus && !(S[x.v]?.h && S[x.v].f === m.dr?.i && S[x.v].ver === m.dr?.v)) };
+  },
+  async run() {
+    if (this.busy) { this.again = true; return; }
+    if (!Auth.email || navigator.onLine === false) { this.refresh(); return; }
+    await this.load(); let wait = Infinity, halt = false;
+    const spaeter = (ms) => { wait = Math.min(wait, ms); };
+    for (const m of [...state.notes.values()]) {
+      if (halt || !(m.crm || []).length) continue;
+      const S = this.st, faellig = (l) => { const a = S[l.v], t = (a?.next || 0) - Date.now(); if (t <= 0 || (!l.aus && a.fv !== m.dr?.v)) return true; spaeter(t); return false; } /* neue Fassung: gleich versuchen */, o = this.offen(m), L = o.loesen.filter(faellig), T = o.senden.filter(faellig);
+      if (!L.length && !T.length) continue;
+      this.busy = m.id; this.refresh();
+      try {
+        for (const l of L) await this.versuch(l, async () => {
+          const r = await this.call("loesen", { deal: l.id, notiz: m.id, verknuepfung: l.v, kopie: l.w === "entfernen" ? "entfernen" : "behalten" });
+          S[l.v] = { done: 1 }; if (state.note?.id === m.id) toast(r.kopie === "entfernt" ? `Kopie aus „${l.t}“ entfernt ✓` : `Verknüpfung mit „${l.t}“ gelöst ✓`, 3500);
+        });
+        if (T.length) {
+          // erst in Drive sichern; während des Schreibens in Ruhe lassen
+          if (m.dirty || !m.dr?.i || !m.dr.v) { spaeter(20000); continue; }
+          const ruhe = CRM_RUHE - (Date.now() - (state.notes.get(state.note?.id)?.updated || 0)), schreibt = state.view === "edit" && !!state.note && (openBusy(state.note.id) || state.note.ver !== state.note.savedVer);
+          if (schreibt || (state.view === "edit" && ruhe > 0 && this.eilig !== m.id)) { spaeter(schreibt ? 5000 : ruhe); continue; }
+          await this.senden(m.id, T);
+        }
+      } catch (e) { if (e?.code === "offline" || e?.code === "auth" || e?.code === "signedout") halt = true; else console.warn("CRM", e?.code || e); }
+      finally { this.busy = ""; await this.save(); this.refresh(); }
+    }
+    for (const m of state.notes.values()) for (const l of m.crm || []) { const t = (this.st[l.v]?.next || 0) - Date.now(); if (t > 0 && this.mine(l) && !this.st[l.v].done) spaeter(t); }
+    if (this.again) { this.again = false; wait = Math.min(wait, 500); }
+    if (wait < Infinity && !halt) this.soon(Math.max(500, Math.min(wait, 1800000)));
+  },
+  // Einen Aufruf ausführen und Fehler an der Verknüpfung festhalten. Verbindungs- und Anmeldefehler halten den ganzen Lauf an.
+  async versuch(l, fn, ver) {
+    const S = this.st;
+    try { await fn(); }
+    catch (e) {
+      if (e?.code === "offline") throw e;
+      const a = S[l.v] || {}, n = (a.n || 0) + 1;
+      if (e?.grund === "geloest") { S[l.v] = { ...a, done: 1, err: "", next: 0 }; return "geloest"; }
+      const err = e?.code === "bg" ? "Ein Bild oder PDF dieser Notiz ist noch nicht auf diesem Gerät." : this.why(e);
+      // Gelöst wird endgültig nichts mehr, wenn der Deal für die Person nicht mehr erreichbar ist
+      if (l.aus && (e?.status === 404 || e?.grund === "fremd")) { S[l.v] = { ...a, done: 1, err: "", fehl: err }; return ""; }
+      const lang = e?.status && e.status < 500 && e.status !== 409; // braucht einen Menschen: selten von selbst wiederholen
+      S[l.v] = { ...a, n, err, fv: ver, next: e?.code === "auth" || e?.code === "signedout" ? 0 : Date.now() + (lang ? 3600000 : Math.min(1800000, 30000 * 2 ** (n - 1))) };
+      if (e?.code === "auth" || e?.code === "signedout") throw e;
+    }
+    return "";
+  },
+  async senden(id, links) {
+    const S = this.st, rec = await Store.get("notes", id); if (!rec || rec.dirty || rec.trashed || rec.deleted || !rec.drive?.id) return;
+    const f = rec.drive.id, ver = String(rec.drive.version), h = await this.hash(rec), gut = (l, at) => { S[l.v] = { h, f, ver, at }; }, T = [];
+    for (const l of links) {
+      if (S[l.v]?.h === h) { gut(l, S[l.v].at); continue; } // nur verschoben, angeheftet o. Ä.
+      if (S[l.v]?.h) { T.push(l); continue; }
+      const g = await this.versuch(l, async () => { const k = (await this.call("stand", { deal: l.id, notiz: id })).kopie; if (k?.eigene && k.verknuepft && k.hash === h) gut(l, k.am); else T.push(l); }, ver); // ein anderes Gerät war schneller
+      if (g === "geloest") await this.beendet(id, l);
+    }
+    if (!T.length) return;
+    if (Cloud.on()) await Ocr.note(rec);
+    const daten = this.texte(rec); let r = null, pdf = "";
+    for (const k of [{}, { W: 1000, q: 0.7 }]) {
+      try { r = await notePdfFile(id, () => {}, k); } catch (e) { for (const l of T) await this.versuch(l, async () => { throw e; }, ver); return; }
+      // inzwischen weitergeschrieben: Text und PDF müssen zur selben Fassung gehören, der nächste Lauf nimmt die neue
+      if (!r || r.rec.dirty || String(r.rec.drive?.version) !== ver || r.rec.drive?.id !== f) { this.again = true; return; }
+      if (r.blob.size <= CRM_PDF_MAX) { pdf = await blobB64(r.blob); break; }
+    }
+    for (const l of T) {
+      const g = await this.versuch(l, async () => {
+        const a = await this.call("uebertragen", { deal: l.id, notiz: id, verknuepfung: l.v, datei: f, version: Number(ver), geaendert: rec.updated || 0, hash: h, titel: rec.title || "Notiz", ...daten, pdf, ...(pdf ? {} : { ohnePdf: "gross" }) });
+        const neu = !S[l.v]?.h; gut(l, a.am); if (neu && this.eilig === id && state.note?.id === id) toast(`Notiz liegt am Deal „${l.t}“ ✓`, 3500);
+      }, ver);
+      if (g === "geloest") await this.beendet(id, l);
+    }
+    if (this.eilig === id) this.eilig = "";
+  },
+  // Auf einem anderen Gerät gelöst, hier noch nicht angekommen
+  beendet(id, l) { return this.setLinks(id, (x) => x.map((y) => (y.v === l.v && !y.aus ? { ...y, aus: Date.now(), w: "behalten" } : y))); },
+  zeit(iso) { const d = new Date(iso); return (d.toDateString() === new Date().toDateString() ? "" : d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) + " ") + d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }); },
+  // Stand einer Verknüpfung in Worten
+  stand(id, l) {
+    if (!this.mine(l)) return { k: "ok", t: `übertragen von ${l.von}` };
+    const s = this.st?.[l.v] || {}, m = state.notes.get(id), n = state.note?.id === id ? state.note : null;
+    if (s.err) return { k: "err", t: s.err, at: s.at };
+    if (this.busy === id) return { k: "busy", t: "wird übertragen …", at: s.at };
+    const neu = !s.h || !m || m.dirty || s.f !== m.dr?.i || s.ver !== m.dr?.v || (n && n.ver !== n.savedVer);
+    if (neu) return { k: "wait", t: navigator.onLine === false ? "Offline – wird nachgeholt" : s.at ? `Stand ${this.zeit(s.at)}, Änderungen folgen` : "wird gleich übertragen", at: s.at };
+    return { k: "ok", t: `im CRM, Stand ${this.zeit(s.at)}`, at: s.at };
+  },
+  refresh() { crmChip(); window.dispatchEvent(new CustomEvent("imh-crm")); },
+};
+// Mindmap als Gliederung; ohne die Deals an den Knoten: Sie können in Pipelines liegen, die nicht alle sehen dürfen
+function crmMindmap(pg) {
+  const L = mmLayout(pg), out = []; if (!L.root) return "";
+  const walk = (N, d) => { const n = N.n || mmItem(pg, N.id); out.push((d ? "  ".repeat(d - 1) + "- " : "") + (mmLabel(n) || "(Handschrift)") + (n.task ? (n.task.done ? " [erledigt]" : " [offen]") : "")); if (n.n) out.push("  ".repeat(d) + "  Notiz: " + n.n.replace(/\s+/g, " ")); if (n.sm) out.push("  ".repeat(d) + "  ⇒ Fazit: " + n.sm); for (const K of N.kids) walk(K, d + 1); };
+  walk(L.nodes.get(L.root), 0); return out.join("\n");
+}
+// Anzeige neben dem Titel: im CRM, Stand 14:05
+function crmChip() {
+  const c = $("#crmchip"), n = state.note; if (!c) return;
+  const l = crmAktiv(n); c.hidden = !l.length; if (!l.length) return;
+  const s = l.map((x) => CRM.stand(n.id, x)), e = s.find((x) => x.k === "err") || s.find((x) => x.k === "busy") || s.find((x) => x.k === "wait") || s[0];
+  c.className = "crmchip " + e.k; c.title = "CRM: " + e.t; c.setAttribute("aria-label", "CRM-Deal: " + e.t);
+  c.replaceChildren(el("i"), el("span", { class: "lang", text: e.k === "err" ? "CRM: nicht übertragen" : e.k === "ok" ? e.t : "CRM: " + e.t }), el("span", { class: "kurz", text: e.k === "err" ? "CRM!" : e.k === "busy" ? "CRM …" : e.at ? CRM.zeit(e.at).split(" ").pop() : "CRM" }));
+}
+async function openCrmDeals(vorwahl) {
+  const n = state.note; if (!n) return;
+  await CRM.load();
+  const body = el("div", { class: "crmbody" }), sheet = el("div", { class: "sheet pdsheet crmsheet" }, body), zu = () => { window.removeEventListener("imh-crm", neu); scrim.remove(); };
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) zu(); } }, sheet);
+  let ansicht = "liste"; const neu = () => { if (!scrim.isConnected) return window.removeEventListener("imh-crm", neu); if (ansicht === "liste") linked(); };
+  const errP = () => el("p", { class: "phint", role: "alert", style: "color:var(--danger)", hidden: true }), zeige = (p, e) => { p.hidden = false; p.textContent = CRM.why(e); };
+  const kopf = (t) => el("h2", { text: t }), btn = (t, f, c = "ghost") => el("button", { type: "button", class: "btn " + c, text: t, onclick: f });
+  const zeile = (d) => [d.kontakt && d.kontakt !== d.titel ? d.kontakt : "", d.pipeline, d.phase, d.status === "gewonnen" || d.status === "verloren" ? d.status : ""].filter(Boolean).join(" · ");
+  const links = el("div", { class: "crmlinks" });
+  function linked() {
+    const l = crmAktiv(n), weg = (n.crm || []).filter((x) => x.aus && x.w === "entfernen" && CRM.mine(x) && (!CRM.st[x.v]?.done || CRM.st[x.v]?.fehl)), da = new Set(l.map((x) => x.id)), alt = (n.pd || []).filter((d) => !da.has("pd-deal-" + d.id));
+    links.replaceChildren(...[
+      l.length ? el("div", { class: "psub", text: "Verknüpft" }) : null,
+      ...l.map((x) => { const s = CRM.stand(n.id, x); return el("div", { class: "crmlink " + s.k }, el("div", { class: "crmt" }, el("b", { text: x.t }), el("span", { text: x.p || "" }), el("span", { class: "crms", text: s.t })),
+        el("div", { class: "crmk" }, s.k === "err" ? btn("Erneut", () => { const a = CRM.st[x.v]; if (a) { a.next = 0; a.n = 0; } CRM.eilig = n.id; CRM.run(); }, "small") : null, el("a", { class: "btn small", href: crmDealUrl(x.id), target: "_blank", rel: "noopener", text: "Öffnen" }), CRM.mine(x) ? btn("Lösen", () => loesen(x), "small") : null)); }),
+      ...weg.map((x) => el("p", { class: "phint", style: "color:var(--danger)", text: CRM.st[x.v]?.fehl ? `Die Kopie an „${x.t}“ konnte nicht entfernt werden: ${CRM.st[x.v].fehl}` : `Die Kopie an „${x.t}“ ist noch nicht entfernt${CRM.st[x.v]?.err ? ": " + CRM.st[x.v].err : navigator.onLine === false ? ": offline, wird nachgeholt." : " …"}` })),
+      alt.length ? el("div", { class: "psub", text: "Bisher mit Pipedrive verknüpft" }) : null,
+      ...alt.map((d) => el("div", { class: "crmlink" }, el("div", { class: "crmt" }, el("b", { text: d.title }), el("span", { text: "noch nicht im CRM – überträgt nichts" })), el("div", { class: "crmk" }, btn("Im CRM verknüpfen", () => pruefen({ pipedriveId: d.id }, d.title), "small")))),
+    ].filter(Boolean));
+  }
+  const q = el("input", { type: "search", placeholder: "Deal, Kunde oder Objekt suchen …", autocomplete: "off", "aria-label": "Deal suchen" }), res = el("div", { class: "pdlist" });
+  let timer = 0, seq = 0;
+  q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(async () => {
+    const t = q.value.trim(), my = ++seq; if (t.length < 2) { res.replaceChildren(); return; }
+    res.replaceChildren(el("p", { class: "phint", text: "Suche …" }));
+    try {
+      const r = await CRM.call("suchen", { suche: t }); if (my !== seq) return;
+      const da = new Set(crmAktiv(n).map((x) => x.id));
+      res.replaceChildren(...(r.deals.length ? r.deals.map((d) => el("button", { type: "button", class: "pdrow", disabled: da.has(d.id), onclick: () => pruefen({ deal: d.id }, d.titel) }, el("b", { text: d.titel }), el("span", { text: da.has(d.id) ? "schon verknüpft" : zeile(d) }))) : [el("p", { class: "phint", text: "Kein Deal gefunden, den du sehen darfst." })]), ...(r.mehr ? [el("p", { class: "phint", text: "Es gibt mehr Treffer. Bitte genauer suchen." })] : []));
+    } catch (e) { if (my === seq) { if (!CRM.frei) return liste(); const p = errP(); zeige(p, e); res.replaceChildren(p); } }
+  }, 300); });
+  function liste() {
+    ansicht = "liste"; linked(); const err = errP();
+    const frei = CRM.frei ? [q, res] : [el("p", { class: "phint", text: "Einmal je Gerät: Google fragt, ob das Notizbuch deine E-Mail-Adresse bestätigen darf. Daran erkennt dich das CRM und zeigt nur Deals, die du sehen darfst." }), err,
+      btn("Mit dem CRM verbinden", async (ev) => { const b = ev.currentTarget; b.disabled = true; try { await CRM.freigeben(); CRM.soon(200); vorwahl ? pruefen(vorwahl.d, vorwahl.t) : liste(); } catch (e) { b.disabled = false; err.hidden = false; err.textContent = e?.code === "auth" ? "Die Freigabe wurde nicht erteilt." : CRM.why(e); } }, "primary")];
+    body.replaceChildren(kopf("Mit CRM-Deal verknüpfen"), links, ...frei, el("div", { class: "row split" }, btn("Pipedrive benutzen", () => { setDealZiel("pd"); zu(); openPdAttach(); }), btn("Schließen", zu)));
+    if (CRM.frei && !Native) setTimeout(() => q.focus(), 50);
+  }
+  // Vor dem Verknüpfen: wer die Notiz dann sieht
+  async function pruefen(ziel, titel) {
+    ansicht = "pruefen"; body.replaceChildren(kopf("Mit Deal verknüpfen?"), el("p", { class: "phint", text: `„${titel}“ wird geprüft …` }));
+    let r; try { if (!CRM.frei) { vorwahl = { d: ziel, t: titel }; return liste(); } r = await CRM.call("deal", { ...ziel, notiz: n.id }); }
+    catch (e) { const p = errP(); zeige(p, e?.status === 404 ? { msg: "Diesen Deal gibt es im CRM nicht, oder du darfst ihn nicht sehen." } : e); if (!CRM.frei) { vorwahl = { d: ziel, t: titel }; return liste(); } return body.replaceChildren(kopf("Mit Deal verknüpfen?"), p, el("div", { class: "row" }, btn("Zurück", liste))); }
+    if (!scrim.isConnected) return; vorwahl = null;
+    const d = r.deal, fremd = r.kopie && !r.kopie.eigene, P = r.personen, geteilt = !!spaceOfFolder(n.folder || ""), voll = crmAktiv(n).length >= 10;
+    body.replaceChildren(...[kopf("Mit Deal verknüpfen?"), el("div", { class: "pdpick" }, el("b", { text: d.titel }), el("span", { text: zeile(d) })),
+      fremd ? el("p", { style: "margin:0", text: `Diese Notiz ist mit dem Deal schon verknüpft, und zwar von ${r.kopie.von}.` }) : voll ? el("p", { style: "margin:0", text: "Mehr als zehn Deals je Notiz gehen nicht." }) : el("div", { class: "crmwer" },
+        el("p", {}, el("b", { text: "Danach sehen diese Notiz alle, die den Deal sehen dürfen" }), ` – zurzeit ${P.length === 1 ? "nur " : ""}${P.slice(0, 12).join(", ")}${P.length > 12 ? ` und ${P.length - 12} weitere` : ""} (Pipeline „${d.pipeline}“).`),
+        el("p", { text: `Übertragen wird eine Kopie: Titel, Text, alle Seiten als PDF${(n.au || []).length ? " und Gesprächszusammenfassungen" : ""} – jetzt und automatisch nach jeder Änderung${geteilt ? ", auch nach Änderungen der anderen in diesem geteilten Notizbuch" : ""}.` }),
+        el("p", { text: "Nicht übertragen werden Tonaufnahmen und deine anderen Notizen. Auf dein Drive greift das CRM nicht zu." })),
+      el("div", { class: "row split" }, btn("Zurück", liste), fremd || voll ? null : btn("Verknüpfen und übertragen", async () => {
+        const l = { id: d.id, t: d.titel.slice(0, 200), p: d.pipeline, von: Auth.email.toLowerCase(), v: crypto.randomUUID(), am: Date.now() };
+        CRM.eilig = n.id; await CRM.setLinks(n.id, (x) => [...x, l]); if (state.note === n) { clearTimeout(n.saveTimer); await saveNote(n); } Sync.soon(200); CRM.refresh(); liste();
+      }, "primary"))].filter(Boolean));
+  }
+  function loesen(x) {
+    ansicht = "loesen";
+    const tu = (w) => async () => { await CRM.setLinks(n.id, (l) => l.map((y) => (y.id === x.id && !y.aus && CRM.mine(y) ? { ...y, aus: Date.now(), w } : y))); if (state.note === n) { clearTimeout(n.saveTimer); await saveNote(n); } CRM.refresh(); CRM.soon(50); liste(); };
+    body.replaceChildren(kopf("Verknüpfung lösen"), el("p", { style: "margin:0", text: `Die Notiz wird nicht mehr an „${x.t}“ übertragen. Was soll mit der Kopie im CRM geschehen?` }),
+      btn("Kopie behalten", tu("behalten"), "primary"), el("p", { class: "phint", text: "Der letzte Stand bleibt für alle am Deal lesbar." }), btn("Kopie entfernen", tu("entfernen")), el("p", { class: "phint", text: "Text und PDF werden im CRM gelöscht. Deine Notiz bleibt." }), el("div", { class: "row" }, btn("Abbrechen", liste)));
+  }
+  window.addEventListener("imh-crm", neu);
+  document.body.append(scrim); if (vorwahl && CRM.frei) pruefen(vorwahl.d, vorwahl.t); else liste();
+}
+
+/* ---------- Pipedrive (bis zur Umstellung, siehe dealZiel) ---------- */
 const PD_DOMAIN = "ensimmobilienmanagement-hannoverohg";
 const PD = {
   get token() { try { return localStorage.getItem("imh:pd") || ""; } catch { return ""; } },
@@ -5234,7 +5502,7 @@ function openPdToken(after) {
     el("h2", { text: "Pipedrive verbinden" }),
     el("p", { class: "phint", text: "Einmalig pro Gerät: In Pipedrive oben rechts auf dein Profilbild → „Persönliche Einstellungen“ → „API“ → persönlichen API-Schlüssel kopieren und hier einfügen. Der Schlüssel bleibt nur auf diesem Gerät gespeichert." }),
     el("label", {}, "Persönlicher API-Schlüssel", inp), err,
-    el("div", { class: "row split" }, PD.token ? el("button", { type: "button", class: "btn ghost", text: "Trennen", onclick: () => { try { localStorage.removeItem("imh:pd"); } catch {} scrim.remove(); toast("Pipedrive getrennt.", 2500); } }) : el("span"),
+    el("div", { class: "row split" }, PD.token ? el("button", { type: "button", class: "btn ghost", text: "Trennen", onclick: () => { try { localStorage.removeItem("imh:pd"); } catch {} scrim.remove(); toast("Pipedrive getrennt.", 2500); } }) : el("button", { type: "button", class: "btn ghost", text: "CRM benutzen", onclick: () => { setDealZiel("crm"); scrim.remove(); openCrmDeals(); } }),
       el("span", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), ok)));
   const scrim = el("div", { class: "scrim" }, sheet); document.body.append(scrim); setTimeout(() => inp.focus(), 50);
 }
@@ -5288,7 +5556,7 @@ async function openPdAttach() {
     el("h2", { text: "An Pipedrive-Deal anhängen" }), q, res, pick,
     el("label", {}, "Zusammenfassung", memo),
     el("label", { class: "mnrow" }, withPdf, el("span", { text: "Notiz als PDF anhängen" })), err,
-    el("div", { class: "row split" }, el("button", { type: "button", class: "btn ghost", text: "Schlüssel …", onclick: () => { scrim.remove(); openPdToken(); } }),
+    el("div", { class: "row split" }, el("button", { type: "button", class: "btn ghost", text: "Schlüssel …", onclick: () => { scrim.remove(); openPdToken(); } }), el("button", { type: "button", class: "btn ghost", text: "CRM benutzen", onclick: () => { setDealZiel("crm"); scrim.remove(); openCrmDeals(); } }),
       el("span", { class: "row" }, el("button", { type: "button", class: "btn ghost", text: "Abbrechen", onclick: () => scrim.remove() }), go)));
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) scrim.remove(); } }, sheet);
   document.body.append(scrim); setTimeout(() => q.focus(), 50);
@@ -5366,7 +5634,7 @@ async function openMention() {
   const sheet = el("form", { class: "sheet", onsubmit: async (e) => {
     e.preventDefault();
     // Freigabe für Gmail sofort (im Tipp) anfordern, sonst blockiert der Browser das Fenster
-    const consent = !localStorage.getItem("imh:gmail") && Auth.client ? Auth._request({ scope: SCOPES + " " + GMAIL_SCOPE, include_granted_scopes: true, login_hint: Auth.email, prompt: "" }, 120000) : null;
+    const consent = !localStorage.getItem("imh:gmail") && Auth.client ? Auth._request({ scope: Cloud.scopes(false) + " " + GMAIL_SCOPE, include_granted_scopes: true, login_hint: Auth.email, prompt: "" }, 120000) : null;
     consent?.catch(() => {});
     const to = [...members.filter((m) => m.cb.checked).map((m) => m.email), ...extra.value.split(/[,;\s]+/).map((x) => x.trim()).filter((x) => /.+@.+\..+/.test(x))];
     if (!to.length) { err.hidden = false; err.textContent = "Bitte mindestens einen Empfänger wählen."; consent?.catch(() => {}); return; }
@@ -5797,7 +6065,7 @@ const CLOUD_SCOPE = "https://www.googleapis.com/auth/cloud-platform", GCP_PROJEC
 const blobB64 = (b) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1] || ""); fr.onerror = () => rej(fr.error); fr.readAsDataURL(b); });
 const Cloud = {
   on() { return localStorage.getItem("imh:cloud") === "1"; },
-  scopes(withCloud) { return [SCOPES, localStorage.getItem("imh:gmail") ? GMAIL_SCOPE : "", withCloud || this.on() ? CLOUD_SCOPE : ""].filter(Boolean).join(" "); },
+  scopes(withCloud) { return [SCOPES, localStorage.getItem("imh:gmail") ? GMAIL_SCOPE : "", withCloud || this.on() ? CLOUD_SCOPE : "", CRM.frei ? EMAIL_SCOPE : ""].filter(Boolean).join(" "); },
   // Freigabe anfordern – muss direkt aus einem Tippen heraus aufgerufen werden (sonst blockiert der Browser das Fenster)
   enable() {
     if (this.on()) return Promise.resolve(true);
@@ -5854,6 +6122,16 @@ const Ocr = {
   textOf(r) { if (!this.loaded) return ""; const out = []; for (const p of r.pages || []) { const o = this.map[p.id]; if (o && o.t) out.push(o.t); } return out.join(" • "); },
   needs(p) { return !!p.bg || (p.items || []).some((x) => typeof x === "string" && (x[0] === "q" || (x[0] === "N" && x.includes('"k":')))); },
   hashOf(p) { return hashStr(JSON.stringify([p.items, p.bg])); },
+  // eine Notiz sofort (für die Kopie ans CRM); was nicht gelingt, fehlt im Text und steht nur im PDF
+  async note(r) {
+    await this.load(); let ch = false;
+    for (const p of r.pages || []) {
+      if (!this.needs(p)) continue; const h = this.hashOf(p); if (this.map[p.id]?.h === h) continue;
+      try { const pg = newPage(p); pg.items = (p.items || []).map(decodeItem).filter(Boolean); this.map[p.id] = { h, t: (await visionText((await renderPreview(pg)).blob)).replace(/\s+/g, " ").slice(0, 6000) }; ch = true; }
+      catch (e) { if (e?.code === "offline" || e?.code === "auth") break; }
+    }
+    if (ch) this.save();
+  },
   soon(ms = 5000) { clearTimeout(this.timer); this.timer = setTimeout(() => this.run().catch(() => {}), ms); },
   async run(budget = 25) {
     if (this.running || !Cloud.on() || !Auth.email || navigator.onLine === false) return;
@@ -6032,7 +6310,7 @@ const Transcribe = {
       }
       await this.store(noteId, au.id, { segs, sum, at: Date.now(), m: model });
       this.busy.delete(au.id);
-      if (sum && PD.token) pdSendSummaries(noteId, au.id).then((k) => { if (k && state.note?.id === noteId) toast("Zusammenfassung an Pipedrive-Deal übergeben ✓", 3500); }).catch(() => {});
+      if (sum && PD.token && dealZiel() === "pd") pdSendSummaries(noteId, au.id).then((k) => { if (k && state.note?.id === noteId) toast("Zusammenfassung an Pipedrive-Deal übergeben ✓", 3500); }).catch(() => {});
       setTimeout(() => audioNoteFill(noteId, au.id).catch(() => {}), 300);
       if (state.note?.id === noteId) { toast(segs.length ? "Abschrift fertig ✓" : "In der Aufnahme wurde nichts Gesprochenes erkannt.", 4000); if ($(".scrim .aulist")) { $(".scrim .aulist").closest(".scrim").remove(); openAudioList(); } }
     } catch (e) {
@@ -6090,7 +6368,8 @@ function openTranscript(a) {
   const redo = el("button", { type: "button", class: "btn ghost", text: "Neu erstellen", onclick: () => { if (!armed) { armed = true; redo.textContent = "Wirklich neu?"; return; } scrim.remove(); Transcribe.run(n.id, a); openAudioList(); } });
   sheet.append(el("div", { class: "row" },
     el("button", { type: "button", class: "btn ghost", text: "Schließen", onclick: () => scrim.remove() }), redo,
-    s.titel || s.kurz ? (() => { // an verknüpfte Pipedrive-Deals (automatisch nach der Abschrift; hier von Hand bzw. für einen neu verknüpften Deal)
+    (s.titel || s.kurz) && dealZiel() === "crm" ? el("button", { type: "button", class: "btn ghost", text: crmAktiv(n).length ? "✓ geht ans CRM" : "→ CRM-Deal", onclick: () => { scrim.remove(); openCrmDeals(); } }) : null,
+    (s.titel || s.kurz) && dealZiel() === "pd" ? (() => { // an verknüpfte Pipedrive-Deals (automatisch nach der Abschrift; hier von Hand bzw. für einen neu verknüpften Deal)
       const all = (n.pd || []).length && (n.pd || []).every((d) => (a.tr.pd || []).includes(d.id));
       const b = el("button", { type: "button", class: "btn ghost", text: all ? "✓ in Pipedrive" : "→ Pipedrive", onclick: async () => {
         if (!PD.token) { openPdToken(); return; }
@@ -6801,7 +7080,7 @@ function mmEnc(it) {
   if (it.t === 5) return "L" + JSON.stringify({ a: it.a, b: it.b, ...(it.tx ? { tx: it.tx } : {}) });
   const o = { id: it.id, pa: it.pa || "", o: Math.round((it.o || 0) * 1e4) / 1e4, u: it.u || 0 };
   if (it.sd) o.sd = it.sd; if (it.l) o.l = it.l; if (it.xy) o.xy = it.xy.map((v) => Math.round(v * 10) / 10);
-  if (it.c) o.c = it.c; if (it.s) o.s = it.s; if (it.n) o.n = it.n; if (it.im) o.im = it.im; if (it.f) o.f = 1; if (it.tx) o.tx = it.tx; if (it.r) o.r = it.r; if (it.pd) o.pd = { id: it.pd.id, t: it.pd.t || "" }; if (it.bd) o.bd = 1; if (it.sm) o.sm = it.sm;
+  if (it.c) o.c = it.c; if (it.s) o.s = it.s; if (it.n) o.n = it.n; if (it.im) o.im = it.im; if (it.f) o.f = 1; if (it.tx) o.tx = it.tx; if (it.r) o.r = it.r; if (it.pd) o.pd = { id: it.pd.id, t: it.pd.t || "" }; if (it.crm) o.crm = { id: it.crm.id, t: it.crm.t || "" }; if (it.bd) o.bd = 1; if (it.sm) o.sm = it.sm;
   if (it.task) o.task = { id: it.task.id, l: it.task.l, ...(it.task.due ? { due: it.task.due } : {}), ...(it.task.done ? { done: 1 } : {}) };
   if (it.ink && it.ink.length) o.k = it.ink.map(encodeItem);
   return "N" + JSON.stringify(o);
@@ -6817,6 +7096,7 @@ function mmDec(s) {
   if (isBgId(o.im)) it.im = o.im; if (o.f) it.f = 1; if (typeof o.tx === "string" && o.tx) it.tx = o.tx; if (typeof o.r === "string" && o.r) it.r = o.r;
   if (o.bd) it.bd = 1; if (typeof o.sm === "string" && o.sm) it.sm = o.sm.slice(0, 120);
   if (o.pd && +o.pd.id > 0) it.pd = { id: +o.pd.id, t: String(o.pd.t || "").slice(0, 120) };
+  if (o.crm && typeof o.crm.id === "string" && /^[\w-]{1,64}$/.test(o.crm.id)) it.crm = { id: o.crm.id, t: String(o.crm.t || "").slice(0, 200) };
   if (o.task && typeof o.task.id === "string") it.task = { id: o.task.id, l: String(o.task.l || "chat"), due: o.task.due ? String(o.task.due) : "", done: !!o.task.done };
   return it;
 }
@@ -7026,9 +7306,9 @@ function drawMindmap(ctx, pg, s, o = {}) {
     if (n.f && N.kids.length) { const cnt = mmSubtree(L, N.id).size - 1, r = 12 * S, fx = N.lv === 0 ? x1 + r + 4 * S : N.dir > 0 ? x1 + r + 4 * S : x0 - r - 4 * S, fy = (y0 + y1) / 2;
       ctx.fillStyle = "#fff"; ctx.strokeStyle = col; ctx.lineWidth = Math.max(0.8, 1.6 * S); ctx.beginPath(); ctx.arc(fx, fy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = col; ctx.font = `700 ${11 * S}px Manrope, system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("+" + cnt, fx, fy + 0.5 * S); ctx.textAlign = "left"; }
-    if (n.pd) { const r = 9 * S, px2 = x1 - r * 0.9, py2 = y1 - r * 0.5; // Pipedrive-Deal
+    if (n.crm || n.pd) { const r = 9 * S, px2 = x1 - r * 0.9, py2 = y1 - r * 0.5; // Deal: D im CRM, P in Pipedrive
       ctx.fillStyle = "#1a7a4c"; ctx.beginPath(); ctx.arc(px2, py2, r, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#fff"; ctx.font = `800 ${11 * S}px Manrope, system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("P", px2, py2 + 0.5 * S); ctx.textAlign = "left"; }
+      ctx.fillStyle = "#fff"; ctx.font = `800 ${11 * S}px Manrope, system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(n.crm ? "D" : "P", px2, py2 + 0.5 * S); ctx.textAlign = "left"; }
     if (dim) ctx.restore();
   }
   ctx.restore();
@@ -7382,7 +7662,7 @@ function mmBarSync() {
     totext: () => b(MMI.totext, "In Text", (t) => mmTextPop(t), !on),
     focus: () => MMS.focus ? b(MMI.focus, "Ganze Map", () => mmFocus(null), false, "act") : b(MMI.focus, "Fokus", () => mmFocus(S.pg, S.id), !on || isRoot),
     make: () => b(MMI.ideas, "Aus Text/Foto", () => mmMakeDialog(pg)),
-    deal: () => b(MMI.deal, "Deal", (t) => mmDealPop(t), !on, node?.pd ? "has" : ""),
+    deal: () => b(MMI.deal, "Deal", (t) => mmDealPop(t), !on, node?.crm || node?.pd ? "has" : ""),
     tasks: () => b(ICON.task, "Aufgaben", () => mmTasksSheet(pg), false, MMS.hlTasks ? "has" : ""),
     show: () => b(MMI.show, "Präsentieren", () => mmShow(pg)),
     frame: () => b(MMI.frame, "Rahmen", () => mmUpdate(S.pg, S.id, { bd: node.bd ? undefined : 1 }), !on, node?.bd ? "has" : ""),
@@ -7516,7 +7796,7 @@ async function mmOutlineRows(pg) {
   for (const [N, d] of all) {
     let t = ""; try { t = await mmRecognize(pg, N.id); } catch {}
     const n = mmItem(pg, N.id) || N.n; if (!t && n.ink.length) { t = "(Handschrift)"; miss++; }
-    rows.push({ d, t: t || "…", sym: n.s ? MM_SYM[n.s][0] : "", task: n.task ? (n.task.done ? "erledigt" : "offen") : "", note: n.n || "", deal: n.pd ? n.pd.t || "Deal " + n.pd.id : "", sm: n.sm || "", bd: !!n.bd });
+    rows.push({ d, t: t || "…", sym: n.s ? MM_SYM[n.s][0] : "", task: n.task ? (n.task.done ? "erledigt" : "offen") : "", note: n.n || "", deal: n.crm ? n.crm.t || "Deal" : n.pd ? n.pd.t || "Deal " + n.pd.id : "", sm: n.sm || "", bd: !!n.bd });
   }
   const name = (id) => { const n = mmItem(pg, id); return mmLabel(n) || "(Handschrift)"; };
   const links = mmItems(pg).links.filter((l) => L.nodes.has(l.a) && L.nodes.has(l.b)).map((l) => name(l.a) + " → " + name(l.b) + (l.tx ? " (" + l.tx + ")" : ""));
@@ -7809,8 +8089,25 @@ async function mmTasksSheet(pg) {
   render();
   ChatTasks.start().then((I) => { who.replaceChildren(el("option", { value: "", text: "Ich" }), ...(I.personen || []).filter((q) => q.email && !q.ich).map((q) => el("option", { value: q.email, text: q.name || q.email }))); who.disabled = false; }).catch(() => {});
 }
-// ---------- Pipedrive-Deal an einen Knoten
+// ---------- Deal an einen Knoten: ein Verweis, er überträgt nichts. Übertragen wird die ganze Notiz, wenn sie selbst verknüpft ist (openCrmDeals).
 function mmDealPop(anchor) {
+  if (dealZiel() === "pd") return mmPdPop(anchor);
+  const S = MMS.sel; if (!S) return; const n = mmItem(S.pg, S.id), note = state.note; if (!n || !note) return;
+  const zu = () => $("#mmpop")?.remove(), cur = n.crm || n.pd;
+  const set = (d) => { zu(); mmUpdate(S.pg, S.id, { crm: d ? { id: d.id, t: d.t || "" } : undefined, pd: undefined }); if (d) toast(`Deal „${d.t}“ am Knoten vermerkt ✓`, 2500); };
+  const row = (d) => el("button", { type: "button", class: "mmopt", onclick: () => set(d) }, el("b", { text: d.t }), el("span", { text: d.p || "" }));
+  const res = el("div", {}), q = el("input", { type: "search", placeholder: "Deal suchen …", autocomplete: "off", class: "mmdq", "aria-label": "Deal suchen" });
+  let timer = 0, seq = 0; q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(async () => { const t = q.value.trim(), my = ++seq; if (t.length < 2) return;
+    try { const r = await CRM.call("suchen", { suche: t }); if (my === seq) res.replaceChildren(...(r.deals.length ? r.deals.slice(0, 8).map((d) => row({ id: d.id, t: d.titel, p: [d.kontakt, d.pipeline].filter(Boolean).join(" · ") })) : [el("p", { class: "phint", text: "Kein Deal gefunden, den du sehen darfst." })])); } catch (e) { if (my === seq) res.replaceChildren(el("p", { class: "phint", text: CRM.why(e) })); } }, 300); });
+  const L = crmAktiv(note), kids = [el("div", { class: "psub", text: "CRM-Deal am Knoten" })];
+  if (cur) { kids.push(el("a", { class: "mmopt", href: dealUrl(cur), target: "_blank", rel: "noopener", onclick: zu }, el("b", { text: "Im CRM öffnen" }), el("span", { text: cur.t || "Deal " + cur.id })));
+    if (!L.some((l) => l.id === (n.crm ? n.crm.id : "pd-deal-" + n.pd.id))) kids.push(el("button", { type: "button", class: "mmopt", onclick: () => { zu(); openCrmDeals({ d: n.crm ? { deal: n.crm.id } : { pipedriveId: n.pd.id }, t: cur.t || "Deal" }); } }, el("b", { text: "Ganze Notiz an den Deal …" }), el("span", { text: "Der Knoten allein überträgt nichts" })));
+    kids.push(el("button", { type: "button", class: "mmopt", onclick: () => set(null) }, el("b", { text: "Vom Knoten lösen" }), el("span", { text: "Der Deal selbst bleibt unverändert" }))); }
+  if (L.some((d) => d.id !== n.crm?.id)) kids.push(el("div", { class: "psub", text: "Deals dieser Notiz" }), ...L.filter((d) => d.id !== n.crm?.id).map(row));
+  if (CRM.frei) kids.push(q, res); else kids.push(el("button", { type: "button", class: "mmopt", onclick: () => { zu(); openCrmDeals(); } }, el("b", { text: "Mit dem CRM verbinden" }), el("span", { text: "Einmal je Gerät" })));
+  mmPop(anchor, ...kids); if (CRM.frei && !cur && !L.length) setTimeout(() => q.focus(), 30);
+}
+function mmPdPop(anchor) {
   const S = MMS.sel; if (!S) return; const n = mmItem(S.pg, S.id), note = state.note; if (!n || !note) return;
   const set = (d) => { $("#mmpop")?.remove(); mmUpdate(S.pg, S.id, { pd: d ? { id: d.id, t: d.title || d.t || "" } : undefined }); if (d) toast(`Deal „${d.title || d.t}“ verknüpft ✓`, 2000); };
   const row = (d) => el("button", { type: "button", class: "mmopt", onclick: () => set(d) }, el("b", { text: d.title }), el("span", { text: d.org || "" }));

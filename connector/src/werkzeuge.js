@@ -262,6 +262,7 @@ function sitzung(ctx) {
     L.push("Titel: " + (rec.title || ""), `Notizbuch: ${e.nb.name} · Ordner: ${ordnerPfad(lib, rec.folder) || "(oberste Ebene)"}`,
       `Erstellt: ${zeit(rec.created)} · Geändert: ${zeit(rec.updated)}${rec.by ? " (" + rec.by + ")" : ""}${rec.trashed ? " · im Papierkorb der App" : ""}`, "Link: " + link(e.id), "ID: " + e.id);
     for (const d of rec.pd || []) L.push(`Pipedrive-Deal: ${d.title}${d.org ? " (" + d.org + ")" : ""}${d.id ? " – Deal " + d.id : ""}`);
+    for (const d of rec.crm || []) if (!d.aus) L.push(`CRM-Deal: ${d.t}${d.p ? " (" + d.p + ")" : ""} – die Notiz wird als Kopie ins CRM übertragen (https://imh-crm.web.app/#karte/${d.id})`);
     const bilder = [];
     rec.pages.forEach((p, i) => {
       if (wahl && !wahl.has(i + 1)) return;
