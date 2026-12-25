@@ -369,6 +369,7 @@ body{-webkit-touch-callout:none}
 .crmt{display:flex;flex-direction:column;gap:2px;flex:1 1 180px;min-width:0;overflow-wrap:anywhere}.crmt span{font-size:.8rem;color:var(--muted)}.crmk{display:flex;gap:6px;flex-wrap:wrap}
 .crmlink.ok .crms{color:#2e7d4f;font-weight:600}.crmlink.err .crms{color:var(--danger);font-weight:600}
 .crmwer{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:10px;border:1px solid var(--gold,#b8894a);font-size:.92rem;line-height:1.45}.crmwer p{margin:0}
+.crmwahl{width:100%;border:1px solid var(--line);justify-content:center}
 .crmsheet .pdrow:disabled{opacity:.55}
 .crmchip{display:inline-flex;align-items:center;gap:6px;flex:none;height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--muted);font-size:.75rem;font-weight:600;white-space:nowrap;cursor:pointer;max-width:300px;overflow:hidden}
 .crmchip[hidden]{display:none}.crmchip i{width:8px;height:8px;border-radius:50%;background:#d49a1c;flex:none}.crmchip.ok i{background:#3a9a5b}.crmchip.err i{background:var(--danger)}.crmchip.err{color:var(--danger);border-color:currentColor}.crmchip .kurz{display:none}
@@ -5204,7 +5205,8 @@ function openCustShare() {
    Verknüpfte Notizen gehen als Kopie (PDF, Text, Gesprächszusammenfassungen; nie Tonaufnahmen) ans IMH CRM: nur sie, nur nach ausdrücklicher Bestätigung und danach
    nach jeder Bearbeitung. Das CRM holt nie etwas aus Drive. Beschrieben in IMH-CRM, docs/notizbuch.md.
    n.crm = [{ id: Deal, t: Titel, p: Pipeline, von: E-Mail, v: Verknüpfung, am, aus?: gelöst am, w?: „behalten“ | „entfernen“ }]. Gelöste bleiben als Merker stehen, damit sie beim
-   Zusammenführen zweier Geräte nicht wiederkommen. Übertragen wird erst, was in Drive gesichert ist: Dessen Versionsnummer entscheidet im CRM, welche Fassung die neuere ist. */
+   Zusammenführen zweier Geräte nicht wiederkommen. Die Notizdatei ist kein Beleg (in geteilten Notizbüchern schreiben andere mit): Bestätigt wird beim CRM („verknuepfen“), vor jeder
+   Übertragung fragt „stand“ danach. Kopien löscht nur, was auf diesem Gerät im Dialog beauftragt wurde (kv crmweg), auch wenn die Notiz selbst schon gelöscht ist. Übertragen wird erst, was in Drive gesichert ist: Dessen Versionsnummer entscheidet im CRM, welche Fassung die neuere ist. */
 const CRM_URL = "https://europe-west3-imh-chat.cloudfunctions.net/crmNotizbuch", CRM_APP = "https://imh-crm.web.app";
 const EMAIL_SCOPE = "https://www.googleapis.com/auth/userinfo.email";
 const CRM_RUHE = 60000, CRM_PDF_MAX = 20 * 1048576, CRM_MAX = { text: 30000, erkannt: 30000, zusammenfassung: 20000 };
@@ -5223,10 +5225,11 @@ function crmMerge(a, b) {
   return l.filter((x) => !viel.includes(x));
 }
 const CRM = {
-  busy: "", again: false, timer: 0, st: null, eilig: "",
-  // st je Verknüpfung (nur auf diesem Gerät): h zuletzt übertragener Inhalt, f/ver geprüfte Drive-Fassung, at Stand im CRM, err Meldung, next frühester neuer Versuch, n Versuche, done gelöst gemeldet
-  async load() { if (!this.st) { const s = await kvGet("crmst"); this.st = s && s.email === Auth.email ? s.m : {}; } return this.st; },
-  save() { return kvPut("crmst", { email: Auth.email, m: this.st }); },
+  busy: "", again: false, timer: 0, st: null, weg: null, eilig: "",
+  // st je Verknüpfung (nur auf diesem Gerät): h zuletzt übertragener Inhalt, f/ver geprüfte Drive-Fassung, at Stand im CRM, err Meldung, next frühester neuer Versuch, n Versuche; weg: Aufträge zum Lösen [{ mail, id, t, notiz, v, w, n, err, next }]
+  async load() { if (!this.weg) this.weg = (await kvGet("crmweg")) || []; if (!this.st) { const s = await kvGet("crmst"); this.st = s && s.email === Auth.email ? s.m : {}; } return this.st; },
+  save() { return Promise.all([kvPut("crmst", { email: Auth.email, m: this.st }), kvPut("crmweg", this.weg)]); },
+  auftraege() { return (this.weg || []).filter((x) => x.mail === Auth.email); },
   mine: (l) => !!Auth.email && l.von === Auth.email.toLowerCase(),
   async call(aktion, data = {}) {
     if (navigator.onLine === false) throw { code: "offline" };
@@ -5252,7 +5255,7 @@ const CRM = {
     if (!Auth.email) return Promise.reject({ code: "signedout" });
     if (!Auth.client) { Auth.load().catch(() => {}); return Promise.reject({ code: "http", msg: "Bitte noch einmal tippen." }); }
     Auth.needsTap = false;
-    return Auth._request({ scope: Cloud.scopes(false) + " " + EMAIL_SCOPE, include_granted_scopes: true, login_hint: Auth.email, prompt: "" }, 180000).then(() => { localStorage.setItem("imh:crmid", "1"); });
+    return Auth._request({ scope: Cloud.scopes(false) + " " + EMAIL_SCOPE, include_granted_scopes: true, login_hint: Auth.email, prompt: "" }, 180000).then(async () => { localStorage.setItem("imh:crmid", "1"); await this.load(); for (const x of [...Object.values(this.st), ...this.weg]) { x.next = 0; x.n = 0; x.err = ""; } }); // Liegengebliebenes gleich noch einmal
   },
   // Verknüpfungen einer Notiz ändern (geöffnet oder nicht)
   async setLinks(id, fn) {
@@ -5281,24 +5284,33 @@ const CRM = {
   // Notizen mit eigener Verknüpfung, bei denen etwas aussteht (nur Kachel-Daten, ohne jede Notiz zu lesen)
   offen(m) {
     const S = this.st || {}, l = (m.crm || []).filter((x) => this.mine(x));
-    return { loesen: l.filter((x) => x.aus && !S[x.v]?.done), senden: m.tr || m.deleted ? [] : l.filter((x) => !x.aus && !(S[x.v]?.h && S[x.v].f === m.dr?.i && S[x.v].ver === m.dr?.v)) };
+    return m.tr || m.deleted ? [] : l.filter((x) => !x.aus && !(S[x.v]?.h && S[x.v].f === m.dr?.i && S[x.v].ver === m.dr?.v));
   },
   async run() {
     if (this.busy) { this.again = true; return; }
     if (!Auth.email || navigator.onLine === false) { this.refresh(); return; }
     await this.load(); let wait = Infinity, halt = false;
     const spaeter = (ms) => { wait = Math.min(wait, ms); };
+    for (const a of this.auftraege()) {
+      if (halt || (a.next || 0) > Date.now()) continue;
+      try {
+        const r = await this.call("loesen", { deal: a.id, notiz: a.notiz, verknuepfung: a.v, kopie: a.w });
+        this.weg = this.weg.filter((x) => x !== a); if (state.note?.id === a.notiz) toast(r.kopie === "entfernt" ? `Kopie aus „${a.t}“ entfernt ✓` : `Verknüpfung mit „${a.t}“ gelöst ✓`, 3500);
+      } catch (e) {
+        if (e?.code === "offline" || e?.code === "auth" || e?.code === "signedout") halt = true;
+        else if (e?.grund === "fremd") this.weg = this.weg.filter((x) => x !== a);
+        else { a.n = (a.n || 0) + 1; a.err = this.why(e); a.next = Date.now() + (e?.status && e.status < 500 ? 6 * 3600000 : Math.min(1800000, 30000 * 2 ** (a.n - 1))); } // fehlt nur das Recht, kann es wiederkommen
+      }
+      await this.save(); this.refresh();
+    }
+    for (const a of this.auftraege()) if (a.next > Date.now()) spaeter(a.next - Date.now());
     for (const m of [...state.notes.values()]) {
       if (halt || !(m.crm || []).length) continue;
-      const S = this.st, faellig = (l) => { const a = S[l.v], t = (a?.next || 0) - Date.now(); if (t <= 0 || (!l.aus && a.fv !== m.dr?.v)) return true; spaeter(t); return false; } /* neue Fassung: gleich versuchen */, o = this.offen(m), L = o.loesen.filter(faellig), T = o.senden.filter(faellig);
-      if (!L.length && !T.length) continue;
+      const S = this.st, faellig = (l) => { const a = S[l.v], t = (a?.next || 0) - Date.now(); if (t <= 0 || a.fv !== m.dr?.v) return true; spaeter(t); return false; } /* neue Fassung: gleich versuchen */, T = this.offen(m).filter(faellig);
+      if (!T.length) continue;
       this.busy = m.id; this.refresh();
       try {
-        for (const l of L) await this.versuch(l, async () => {
-          const r = await this.call("loesen", { deal: l.id, notiz: m.id, verknuepfung: l.v, kopie: l.w === "entfernen" ? "entfernen" : "behalten" });
-          S[l.v] = { done: 1 }; if (state.note?.id === m.id) toast(r.kopie === "entfernt" ? `Kopie aus „${l.t}“ entfernt ✓` : `Verknüpfung mit „${l.t}“ gelöst ✓`, 3500);
-        });
-        if (T.length) {
+        {
           // erst in Drive sichern; während des Schreibens in Ruhe lassen
           if (m.dirty || !m.dr?.i || !m.dr.v) { spaeter(20000); continue; }
           const ruhe = CRM_RUHE - (Date.now() - (state.notes.get(state.note?.id)?.updated || 0)), schreibt = state.view === "edit" && !!state.note && (openBusy(state.note.id) || state.note.ver !== state.note.savedVer);
@@ -5308,7 +5320,7 @@ const CRM = {
       } catch (e) { if (e?.code === "offline" || e?.code === "auth" || e?.code === "signedout") halt = true; else console.warn("CRM", e?.code || e); }
       finally { this.busy = ""; await this.save(); this.refresh(); }
     }
-    for (const m of state.notes.values()) for (const l of m.crm || []) { const t = (this.st[l.v]?.next || 0) - Date.now(); if (t > 0 && this.mine(l) && !this.st[l.v].done) spaeter(t); }
+    for (const m of state.notes.values()) for (const l of m.crm || []) { const t = (this.st[l.v]?.next || 0) - Date.now(); if (t > 0 && this.mine(l) && !l.aus) spaeter(t); }
     if (this.again) { this.again = false; wait = Math.min(wait, 500); }
     if (wait < Infinity && !halt) this.soon(Math.max(500, Math.min(wait, 1800000)));
   },
@@ -5319,10 +5331,8 @@ const CRM = {
     catch (e) {
       if (e?.code === "offline") throw e;
       const a = S[l.v] || {}, n = (a.n || 0) + 1;
-      if (e?.grund === "geloest") { S[l.v] = { ...a, done: 1, err: "", next: 0 }; return "geloest"; }
-      const err = e?.code === "bg" ? "Ein Bild oder PDF dieser Notiz ist noch nicht auf diesem Gerät." : this.why(e);
-      // Gelöst wird endgültig nichts mehr, wenn der Deal für die Person nicht mehr erreichbar ist
-      if (l.aus && (e?.status === 404 || e?.grund === "fremd")) { S[l.v] = { ...a, done: 1, err: "", fehl: err }; return ""; }
+      if (e?.grund === "geloest") { S[l.v] = { ...a, err: "", next: 0 }; return "geloest"; }
+      const err = e?.code === "ocr" ? "Handschrift wird noch erkannt, dann wird übertragen." : e?.code === "bg" ? "Ein Bild oder PDF dieser Notiz ist noch nicht auf diesem Gerät." : this.why(e);
       const lang = e?.status && e.status < 500 && e.status !== 409; // braucht einen Menschen: selten von selbst wiederholen
       S[l.v] = { ...a, n, err, fv: ver, next: e?.code === "auth" || e?.code === "signedout" ? 0 : Date.now() + (lang ? 3600000 : Math.min(1800000, 30000 * 2 ** (n - 1))) };
       if (e?.code === "auth" || e?.code === "signedout") throw e;
@@ -5333,13 +5343,13 @@ const CRM = {
     const S = this.st, rec = await Store.get("notes", id); if (!rec || rec.dirty || rec.trashed || rec.deleted || !rec.drive?.id) return;
     const f = rec.drive.id, ver = String(rec.drive.version), h = await this.hash(rec), gut = (l, at) => { S[l.v] = { h, f, ver, at }; }, T = [];
     for (const l of links) {
-      if (S[l.v]?.h === h) { gut(l, S[l.v].at); continue; } // nur verschoben, angeheftet o. Ä.
-      if (S[l.v]?.h) { T.push(l); continue; }
-      const g = await this.versuch(l, async () => { const k = (await this.call("stand", { deal: l.id, notiz: id })).kopie; if (k?.eigene && k.verknuepft && k.hash === h) gut(l, k.am); else T.push(l); }, ver); // ein anderes Gerät war schneller
+      // Bestätigt? Neuer als das, was dort liegt? Oder schon da (nur verschoben, angeheftet, anderes Gerät war schneller)? Vor der Antwort geht kein Inhalt hinaus
+      const g = await this.versuch(l, async () => { const a = await this.call("stand", { deal: l.id, notiz: id, verknuepfung: l.v, datei: f, version: Number(ver), geaendert: rec.updated || 0, hash: h }); if (a.schonDa) gut(l, a.am); else T.push(l); }, ver);
       if (g === "geloest") await this.beendet(id, l);
     }
     if (!T.length) return;
-    if (Cloud.on()) await Ocr.note(rec);
+    // Klappt die Erkennung gerade nicht, zweimal später versuchen, dann ohne erkannten Text (das PDF ist vollständig)
+    if (Cloud.on() && !(await Ocr.note(rec)) && T.every((l) => (S[l.v]?.n || 0) < 2)) { for (const l of T) await this.versuch(l, async () => { throw { code: "ocr" }; }, ver); return; }
     const daten = this.texte(rec); let r = null, pdf = "";
     for (const k of [{}, { W: 1000, q: 0.7 }]) {
       try { r = await notePdfFile(id, () => {}, k); } catch (e) { for (const l of T) await this.versuch(l, async () => { throw e; }, ver); return; }
@@ -5396,12 +5406,12 @@ async function openCrmDeals(vorwahl) {
   const zeile = (d) => [d.kontakt && d.kontakt !== d.titel ? d.kontakt : "", d.pipeline, d.phase, d.status === "gewonnen" || d.status === "verloren" ? d.status : ""].filter(Boolean).join(" · ");
   const links = el("div", { class: "crmlinks" });
   function linked() {
-    const l = crmAktiv(n), weg = (n.crm || []).filter((x) => x.aus && x.w === "entfernen" && CRM.mine(x) && (!CRM.st[x.v]?.done || CRM.st[x.v]?.fehl)), da = new Set(l.map((x) => x.id)), alt = (n.pd || []).filter((d) => !da.has("pd-deal-" + d.id));
+    const l = crmAktiv(n), weg = CRM.auftraege().filter((x) => x.notiz === n.id && x.w === "entfernen"), da = new Set(l.map((x) => x.id)), alt = (n.pd || []).filter((d) => !da.has("pd-deal-" + d.id));
     links.replaceChildren(...[
       l.length ? el("div", { class: "psub", text: "Verknüpft" }) : null,
       ...l.map((x) => { const s = CRM.stand(n.id, x); return el("div", { class: "crmlink " + s.k }, el("div", { class: "crmt" }, el("b", { text: x.t }), el("span", { text: x.p || "" }), el("span", { class: "crms", text: s.t })),
         el("div", { class: "crmk" }, s.k === "err" ? btn("Erneut", () => { const a = CRM.st[x.v]; if (a) { a.next = 0; a.n = 0; } CRM.eilig = n.id; CRM.run(); }, "small") : null, el("a", { class: "btn small", href: crmDealUrl(x.id), target: "_blank", rel: "noopener", text: "Öffnen" }), CRM.mine(x) ? btn("Lösen", () => loesen(x), "small") : null)); }),
-      ...weg.map((x) => el("p", { class: "phint", style: "color:var(--danger)", text: CRM.st[x.v]?.fehl ? `Die Kopie an „${x.t}“ konnte nicht entfernt werden: ${CRM.st[x.v].fehl}` : `Die Kopie an „${x.t}“ ist noch nicht entfernt${CRM.st[x.v]?.err ? ": " + CRM.st[x.v].err : navigator.onLine === false ? ": offline, wird nachgeholt." : " …"}` })),
+      ...weg.map((x) => el("p", { class: "phint", style: "color:var(--danger)", text: `Die Kopie an „${x.t}“ ist noch nicht entfernt${x.err ? ": " + x.err : navigator.onLine === false ? ": offline, wird nachgeholt." : " …"}` })),
       alt.length ? el("div", { class: "psub", text: "Bisher mit Pipedrive verknüpft" }) : null,
       ...alt.map((d) => el("div", { class: "crmlink" }, el("div", { class: "crmt" }, el("b", { text: d.title }), el("span", { text: "noch nicht im CRM – überträgt nichts" })), el("div", { class: "crmk" }, btn("Im CRM verknüpfen", () => pruefen({ pipedriveId: d.id }, d.title), "small")))),
     ].filter(Boolean));
@@ -5420,7 +5430,7 @@ async function openCrmDeals(vorwahl) {
   function liste() {
     ansicht = "liste"; linked(); const err = errP();
     const frei = CRM.frei ? [q, res] : [el("p", { class: "phint", text: "Einmal je Gerät: Google fragt, ob das Notizbuch deine E-Mail-Adresse bestätigen darf. Daran erkennt dich das CRM und zeigt nur Deals, die du sehen darfst." }), err,
-      btn("Mit dem CRM verbinden", async (ev) => { const b = ev.currentTarget; b.disabled = true; try { await CRM.freigeben(); CRM.soon(200); vorwahl ? pruefen(vorwahl.d, vorwahl.t) : liste(); } catch (e) { b.disabled = false; err.hidden = false; err.textContent = e?.code === "auth" ? "Die Freigabe wurde nicht erteilt." : CRM.why(e); } }, "primary")];
+      btn("Mit dem CRM verbinden", async (ev) => { const b = ev.currentTarget; b.disabled = true; try { await CRM.freigeben(); CRM.eilig = n.id; CRM.soon(200); vorwahl ? pruefen(vorwahl.d, vorwahl.t) : liste(); } catch (e) { b.disabled = false; err.hidden = false; err.textContent = e?.code === "auth" ? "Die Freigabe wurde nicht erteilt." : CRM.why(e); } }, "primary")];
     body.replaceChildren(kopf("Mit CRM-Deal verknüpfen"), links, ...frei, el("div", { class: "row split" }, btn("Pipedrive benutzen", () => { setDealZiel("pd"); zu(); openPdAttach(); }), btn("Schließen", zu)));
     if (CRM.frei && !Native) setTimeout(() => q.focus(), 50);
   }
@@ -5430,22 +5440,25 @@ async function openCrmDeals(vorwahl) {
     let r; try { if (!CRM.frei) { vorwahl = { d: ziel, t: titel }; return liste(); } r = await CRM.call("deal", { ...ziel, notiz: n.id }); }
     catch (e) { const p = errP(); zeige(p, e?.status === 404 ? { msg: "Diesen Deal gibt es im CRM nicht, oder du darfst ihn nicht sehen." } : e); if (!CRM.frei) { vorwahl = { d: ziel, t: titel }; return liste(); } return body.replaceChildren(kopf("Mit Deal verknüpfen?"), p, el("div", { class: "row" }, btn("Zurück", liste))); }
     if (!scrim.isConnected) return; vorwahl = null;
-    const d = r.deal, fremd = r.kopie && !r.kopie.eigene, P = r.personen, geteilt = !!spaceOfFolder(n.folder || ""), voll = crmAktiv(n).length >= 10;
+    const d = r.deal, fremd = r.kopie && !r.kopie.eigene, P = r.personen, spId = spaceOfFolder(n.folder || ""), geteilt = !!spId, lesend = geteilt && (Sync.spaces || []).find((x) => x.id === spId)?.canEdit === false, voll = crmAktiv(n).length >= 10;
     body.replaceChildren(...[kopf("Mit Deal verknüpfen?"), el("div", { class: "pdpick" }, el("b", { text: d.titel }), el("span", { text: zeile(d) })),
-      fremd ? el("p", { style: "margin:0", text: `Diese Notiz ist mit dem Deal schon verknüpft, und zwar von ${r.kopie.von}.` }) : voll ? el("p", { style: "margin:0", text: "Mehr als zehn Deals je Notiz gehen nicht." }) : el("div", { class: "crmwer" },
+      lesend ? el("p", { style: "margin:0", text: "In diesem geteilten Notizbuch darfst du nur lesen. Verknüpfen geht deshalb nicht." }) : fremd ? el("p", { style: "margin:0", text: `Diese Notiz ist mit dem Deal schon verknüpft, und zwar von ${r.kopie.von}.` }) : voll ? el("p", { style: "margin:0", text: "Mehr als zehn Deals je Notiz gehen nicht." }) : el("div", { class: "crmwer" },
         el("p", {}, el("b", { text: "Danach sehen diese Notiz alle, die den Deal sehen dürfen" }), ` – zurzeit ${P.length === 1 ? "nur " : ""}${P.slice(0, 12).join(", ")}${P.length > 12 ? ` und ${P.length - 12} weitere` : ""} (Pipeline „${d.pipeline}“).`),
         el("p", { text: `Übertragen wird eine Kopie: Titel, Text, alle Seiten als PDF${(n.au || []).length ? " und Gesprächszusammenfassungen" : ""} – jetzt und automatisch nach jeder Änderung${geteilt ? ", auch nach Änderungen der anderen in diesem geteilten Notizbuch" : ""}.` }),
         el("p", { text: "Nicht übertragen werden Tonaufnahmen und deine anderen Notizen. Auf dein Drive greift das CRM nicht zu." })),
-      el("div", { class: "row split" }, btn("Zurück", liste), fremd || voll ? null : btn("Verknüpfen und übertragen", async () => {
+      el("div", { class: "row split" }, btn("Zurück", liste), fremd || voll || lesend ? null : btn("Verknüpfen und übertragen", async (ev) => {
         const l = { id: d.id, t: d.titel.slice(0, 200), p: d.pipeline, von: Auth.email.toLowerCase(), v: crypto.randomUUID(), am: Date.now() };
+        const b = ev.currentTarget; b.disabled = true; try { await CRM.call("verknuepfen", { deal: l.id, notiz: n.id, verknuepfung: l.v }); } catch (e) { b.disabled = false; const p = errP(); zeige(p, e); body.querySelector("[role=alert]")?.remove(); body.append(p); return; }
         CRM.eilig = n.id; await CRM.setLinks(n.id, (x) => [...x, l]); if (state.note === n) { clearTimeout(n.saveTimer); await saveNote(n); } Sync.soon(200); CRM.refresh(); liste();
       }, "primary"))].filter(Boolean));
   }
   function loesen(x) {
     ansicht = "loesen";
-    const tu = (w) => async () => { await CRM.setLinks(n.id, (l) => l.map((y) => (y.id === x.id && !y.aus && CRM.mine(y) ? { ...y, aus: Date.now(), w } : y))); if (state.note === n) { clearTimeout(n.saveTimer); await saveNote(n); } CRM.refresh(); CRM.soon(50); liste(); };
+    const tu = (w) => async () => {
+      for (const y of crmAktiv(n)) if (y.id === x.id && CRM.mine(y)) CRM.weg.push({ mail: Auth.email, id: y.id, t: y.t, notiz: n.id, v: y.v, w });
+      await CRM.save(); await CRM.setLinks(n.id, (l) => l.map((y) => (y.id === x.id && !y.aus && CRM.mine(y) ? { ...y, aus: Date.now(), w } : y))); if (state.note === n) { clearTimeout(n.saveTimer); await saveNote(n); } CRM.refresh(); CRM.soon(50); liste(); };
     body.replaceChildren(kopf("Verknüpfung lösen"), el("p", { style: "margin:0", text: `Die Notiz wird nicht mehr an „${x.t}“ übertragen. Was soll mit der Kopie im CRM geschehen?` }),
-      btn("Kopie behalten", tu("behalten"), "primary"), el("p", { class: "phint", text: "Der letzte Stand bleibt für alle am Deal lesbar." }), btn("Kopie entfernen", tu("entfernen")), el("p", { class: "phint", text: "Text und PDF werden im CRM gelöscht. Deine Notiz bleibt." }), el("div", { class: "row" }, btn("Abbrechen", liste)));
+      btn("Kopie behalten", tu("behalten"), "crmwahl"), el("p", { class: "phint", text: "Der letzte Stand bleibt für alle am Deal lesbar." }), btn("Kopie entfernen", tu("entfernen"), "crmwahl"), el("p", { class: "phint", text: "Text und PDF werden im CRM gelöscht. Deine Notiz bleibt." }), el("div", { class: "row" }, btn("Abbrechen", liste)));
   }
   window.addEventListener("imh-crm", neu);
   document.body.append(scrim); if (vorwahl && CRM.frei) pruefen(vorwahl.d, vorwahl.t); else liste();
@@ -6124,13 +6137,13 @@ const Ocr = {
   hashOf(p) { return hashStr(JSON.stringify([p.items, p.bg])); },
   // eine Notiz sofort (für die Kopie ans CRM); was nicht gelingt, fehlt im Text und steht nur im PDF
   async note(r) {
-    await this.load(); let ch = false;
+    await this.load(); let ch = false, gut = true;
     for (const p of r.pages || []) {
       if (!this.needs(p)) continue; const h = this.hashOf(p); if (this.map[p.id]?.h === h) continue;
       try { const pg = newPage(p); pg.items = (p.items || []).map(decodeItem).filter(Boolean); this.map[p.id] = { h, t: (await visionText((await renderPreview(pg)).blob)).replace(/\s+/g, " ").slice(0, 6000) }; ch = true; }
-      catch (e) { if (e?.code === "offline" || e?.code === "auth") break; }
+      catch (e) { if (e?.code === "vision") { this.map[p.id] = { h, t: "" }; ch = true; continue; } gut = false; break; }
     }
-    if (ch) this.save();
+    if (ch) this.save(); return gut;
   },
   soon(ms = 5000) { clearTimeout(this.timer); this.timer = setTimeout(() => this.run().catch(() => {}), ms); },
   async run(budget = 25) {
